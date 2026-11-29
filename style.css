@@ -3626,3 +3626,83 @@ body.resizing {
 .lvl-box.master > b:first-child {
   background: var(--violet);
 }
+
+/* Formation « Réseaux sans fil » (documentation) */
+.f-err,
+.f-ex,
+.f-ret {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border-left: 4px solid var(--warn);
+  border-radius: 6px;
+  background: var(--panel-2);
+}
+.f-ex {
+  border-left-color: var(--accent);
+}
+.f-ret {
+  border-left-color: var(--ok);
+}
+.f-ret ul {
+  margin: 4px 0 0;
+}
+.f-err > b:first-child {
+  color: var(--t-warn);
+}
+.f-ex > b:first-child {
+  color: var(--accent);
+}
+.f-ret > b:first-child {
+  color: var(--t-ok);
+}
+figure.f-fig {
+  margin: 12px 0;
+  text-align: center;
+  color: var(--text);
+}
+figure.f-fig svg {
+  max-width: 100%;
+  height: auto;
+}
+figure.f-fig figcaption {
+  font-size: 12px;
+  color: var(--muted);
+  font-style: italic;
+}
+.f-quiz > li {
+  margin: 10px 0;
+}
+.f-quiz details summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.f-fiche th {
+  width: 120px;
+}
+.f-sub {
+  color: var(--muted);
+}
+.f-prof {
+  border-left: 4px solid var(--violet);
+  padding-left: 12px;
+}
+.f-unlock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+.f-unlock input {
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+  color: var(--text);
+  font: inherit;
+}
+.f-unlock-err {
+  flex-basis: 100%;
+  color: var(--t-err);
+  min-height: 1.2em;
+}

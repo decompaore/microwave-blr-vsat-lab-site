@@ -5592,12 +5592,86 @@
         openDocs(x.dataset.doc, x.dataset.sec);
       })
     );
+    const unlock = $('form[data-formation-unlock]', content);
+    if (unlock) bindFormationUnlock(unlock);
     openModal('modal-docs');
     if (sectionId) {
       const t = document.getElementById('doc-' + sectionId);
       if (t) t.scrollIntoView({ block: 'start' });
     }
     stat('doc_' + cur.id);
+  }
+  /* --- Formation réservée : contenu chiffré (AES-GCM, clé PBKDF2), déchiffré dans le navigateur --- */
+  const FORM_STORE = 'mbv-formation-cle';
+  const b64u8 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  async function formationOpen(key) {
+    const enc = MBV.FormationEnc;
+    const [iv, ct] = enc.blob.split('.');
+    const src = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64u8(iv) }, key, b64u8(ct)));
+    new Function(src)(); // le module source définit MBV.Formation
+    if (!MBV.Formation) throw new Error('formation illisible');
+    MBV.Docs.rebuild();
+  }
+  async function formationKey(password) {
+    const enc = MBV.FormationEnc;
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64u8(enc.salt), iterations: enc.iterations, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, true, ['decrypt']);
+  }
+  function forgetFormationKey() {
+    try {
+      sessionStorage.setItem(FORM_STORE, '');
+    } catch (x) {
+      /* stockage indisponible */
+    }
+  }
+  function bindFormationUnlock(form) {
+    const err = form.querySelector('.f-unlock-err');
+    const btn = form.querySelector('button');
+    if (!window.crypto || !crypto.subtle) {
+      err.textContent = 'Navigateur trop ancien : utilisez une version récente de Chrome, Edge ou Firefox.';
+      btn.disabled = true;
+      return;
+    }
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      form.pending = tryUnlock(); // promesse exposée (tests)
+    });
+    async function tryUnlock() {
+      btn.disabled = true;
+      err.textContent = '';
+      try {
+        const key = await formationKey(form.querySelector('input[type=password]').value);
+        await formationOpen(key);
+        const raw = new Uint8Array(await crypto.subtle.exportKey('raw', key));
+        try {
+          sessionStorage.setItem(FORM_STORE, JSON.stringify({ salt: MBV.FormationEnc.salt, key: btoa(String.fromCharCode(...raw)) }));
+        } catch (x) {
+          /* stockage indisponible : le mot de passe sera redemandé */
+        }
+        log('🔓 Formation déverrouillée pour cette session.', 'ok');
+        stat('formationUnlock');
+        openDocs('formation-programme');
+      } catch (x) {
+        btn.disabled = false;
+        err.textContent = 'Mot de passe incorrect.';
+      }
+    }
+  }
+  /** Au démarrage : formation déjà déverrouillée dans cette session du navigateur ? */
+  async function formationResume() {
+    if (!MBV.FormationEnc || MBV.Formation || !window.crypto || !crypto.subtle) return;
+    let o = null;
+    try {
+      o = JSON.parse(sessionStorage.getItem(FORM_STORE) || 'null');
+    } catch (x) {
+      return;
+    }
+    if (!o || o.salt !== MBV.FormationEnc.salt) return;
+    try {
+      await formationOpen(await crypto.subtle.importKey('raw', b64u8(o.key), 'AES-GCM', false, ['decrypt']));
+    } catch (x) {
+      forgetFormationKey();
+    }
   }
   /** Sommaire par rubriques ; filtré par la recherche. */
   function renderDocsNav() {
@@ -5982,6 +6056,7 @@
     update();
     applyView();
     log('Bienvenue dans MicroWave, BLR & VSAT Lab. Glissez des équipements sur le canevas ou ouvrez un TP.', 'info');
+    formationResume();
     restoreSession();
     if (labsList().length) log(`${labsList().length} TP disponibles : bouton « Travaux Pratiques (TP) ».`, 'info');
     document.body.classList.add(TEACHER ? 'ed-enseignant' : 'ed-eleve');

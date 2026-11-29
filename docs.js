@@ -413,6 +413,7 @@
           id: 'image',
           title: 'Illustrer un compte rendu',
           html: `<ul><li>Le bouton <b>image</b> (à droite de Sauvegarder) exporte le schéma du réseau en <b>SVG</b> : il s’insère dans un traitement de texte et reste net à l’impression.</li>
+            
             <li>Le bilan pas à pas, le profil de Fresnel et l’aide au pointage peuvent être recopiés ou capturés (outil Capture d’écran de Windows : ${kbd('Win')} + ${kbd('Maj')} + ${kbd('S')}).</li></ul>`,
         },
       ],
@@ -753,18 +754,94 @@
   /* =================================================================
    * Assemblage : guide + mesures + fiches + cours (labs.js)
    * ================================================================= */
+  /* =================================================================
+   * 5. FORMATION « RÉSEAUX SANS FIL » (accès réservé, contenu chiffré)
+   *   Tant que le mot de passe n'a pas été saisi, un seul chapitre
+   *   d'accès ; une fois MBV.Formation déchiffré (app.js), les modules.
+   * ================================================================= */
+  const G_FORM = 'Formation : réseaux sans fil';
+  const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const LETTRES = ['a', 'b', 'c', 'd', 'e'];
+  function quizHtml(quiz) {
+    return (
+      '<ol class="f-quiz">' +
+      quiz
+        .map(
+          (x) =>
+            `<li><p>${esc(x.q)}</p><ol type="a">${x.choix.map((c) => `<li>${esc(c)}</li>`).join('')}</ol><details><summary>Voir la réponse</summary><p><b>${LETTRES[x.bonne]}) ${esc(x.choix[x.bonne])}</b> — ${esc(x.expl)}</p></details></li>`
+        )
+        .join('') +
+      '</ol>'
+    );
+  }
+  function ficheHtml(m) {
+    return `<table class="f-fiche"><tr><th>Durée</th><td>${esc(m.duree)}</td></tr><tr><th>Public</th><td>${esc(m.public)}</td></tr><tr><th>Prérequis</th><td>${m.prerequis.map(esc).join(' ; ')}</td></tr><tr><th>Objectifs</th><td><ul>${m.objectifs.map((o) => `<li>${esc(o)}</li>`).join('')}</ul></td></tr></table>`;
+  }
+  function formationChapters(F) {
+    const names = Object.fromEntries(F.modules.map((m) => [m.id, m.num + ' — ' + m.title]));
+    const prog = {
+      id: 'formation-programme',
+      group: G_FORM,
+      title: 'Programme et parcours de formation',
+      intro: '<p>Formation « Réseaux sans fil, de la théorie au terrain » : chaque module comprend un cours détaillé, des activités dans le simulateur, un quiz corrigé et des notes pour le formateur. Le livret imprimable du formateur est <code>formation-imprimable.html</code>.</p>',
+      sections: [
+        { id: 'modules', title: 'Modules disponibles', html: `<table><tr><th>Module</th><th>Contenu</th><th>Durée</th></tr>${F.modules.map((m) => `<tr><td>${link('form-' + m.id, '', esc(m.num + ' — ' + m.title))}</td><td>${esc(m.subtitle)}</td><td>${esc(m.duree)}</td></tr>`).join('')}</table>` },
+        { id: 'parcours', title: 'Parcours', html: `<table><tr><th>Parcours</th><th>Public</th><th>Modules</th></tr>${(F.parcours || []).map((p) => `<tr><td><b>${esc(p.title)}</b></td><td>${esc(p.public)}</td><td>${p.modules.map((id) => esc(names[id] ? names[id].split(' — ')[0] : id.toUpperCase())).join(', ')}</td></tr>`).join('')}</table><p class="small-muted">Les modules non encore rédigés figurent dans les parcours et seront ajoutés au fil des versions.</p>` },
+      ],
+    };
+    return [prog].concat(
+      F.modules.map((m) => ({
+        id: 'form-' + m.id,
+        group: G_FORM,
+        title: `${m.num} — ${m.title}`,
+        intro: `<p class="f-sub">${esc(m.subtitle)}</p>${ficheHtml(m)}`,
+        sections: m.sections
+          .concat([
+            { id: m.id + '-simulateur', title: 'Dans le simulateur', html: m.simulateur },
+            { id: m.id + '-quiz', title: 'Auto-évaluation', html: quizHtml(m.quiz) },
+          ])
+          .concat(m.formateur ? [{ id: m.id + '-formateur', title: 'Notes du formateur', html: `<div class="f-prof">${m.formateur}</div>` }] : [])
+          .map((x) => Object.assign({}, x, { id: x.id.startsWith(m.id) ? x.id : m.id + '-' + x.id })),
+      }))
+    );
+  }
+  function lockedFormation() {
+    return [
+      {
+        id: 'formation-acces',
+        group: G_FORM,
+        title: 'Formation : accès réservé',
+        intro: '<p>Le programme de formation « Réseaux sans fil, de la théorie au terrain » est chiffré : il n’est lisible qu’avec le mot de passe de son auteur.</p>',
+        sections: [
+          {
+            id: 'acces',
+            title: 'Déverrouiller la formation',
+            html: '<form class="f-unlock" data-formation-unlock autocomplete="off"><label for="f-mdp">Mot de passe</label><input type="password" id="f-mdp" required><button type="submit" class="btn btn-accent">Ouvrir la formation</button><div class="f-unlock-err" role="alert"></div></form><p class="small-muted">Contenu chiffré (AES-256). Le mot de passe est demandé une fois par session du navigateur.</p>',
+          },
+        ],
+      },
+    ];
+  }
+
   const COURSE_GROUPS = { memo: G_MEMO };
   function build() {
     const course = (MBV.Course && Array.isArray(MBV.Course.chapters) ? MBV.Course.chapters : []).filter((c) => c.id !== 'guide');
     course.forEach((c) => {
       if (!c.group) c.group = COURSE_GROUPS[c.id] || G_COURS;
     });
-    return GUIDE.concat(MESURES, FICHES, course, PRINT);
+    const form = MBV.Formation && Array.isArray(MBV.Formation.modules) ? formationChapters(MBV.Formation) : MBV.FormationEnc ? lockedFormation() : [];
+    return GUIDE.concat(MESURES, FICHES, course, form, PRINT);
   }
   const chapters = build();
+  const groups = () => GROUPS.slice(0, 5).concat(chapters.some((c) => c.group === G_FORM) ? [G_FORM] : [], GROUPS.slice(5));
   MBV.Docs = {
-    groups: GROUPS,
+    groups: groups(),
     chapters,
     find: (id) => chapters.find((c) => c.id === id) || null,
+    /** Reconstruit la documentation (après le déverrouillage de la formation). */
+    rebuild() {
+      chapters.splice(0, chapters.length, ...build());
+      MBV.Docs.groups = groups();
+    },
   };
 })(typeof window !== 'undefined' ? window : globalThis);
