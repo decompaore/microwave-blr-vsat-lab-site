@@ -305,17 +305,20 @@
     const k1 = Math.round(c15.k * 10000) / 10000;
     const a1 = Math.round(c15.alpha * 1000) / 1000;
     const g1 = k1 * Math.pow(50, a1);
-    const d0b = 35 * Math.exp(-0.015 * 50);
-    const de2 = 15 / (1 + 15 / d0b);
+    const rFact = (d, f, R, alpha) => 1 / (0.477 * Math.pow(d, 0.633) * Math.pow(R, 0.073 * alpha) * Math.pow(f, 0.123) - 10.579 * (1 - Math.exp(-0.024 * d)));
+    const r2 = rFact(15, 15, 50, a1);
+    const de2 = 15 * r2;
     const a3 = g1 * de2;
     const c8 = RP ? RP.rainCoefficients(8, 'V') : { k: 0.00345, alpha: 1.3797 };
     const c18 = RP ? RP.rainCoefficients(18, 'V') : { k: 0.07708, alpha: 1.0025 };
     const g8 = c8.k * Math.pow(60, c8.alpha);
     const g18 = c18.k * Math.pow(60, c18.alpha);
-    const d04 = 35 * Math.exp(-0.015 * 60);
-    const de4 = 25 / (1 + 25 / d04);
-    const A8 = g8 * de4;
-    const A18 = g18 * de4;
+    const r8 = rFact(25, 8, 60, c8.alpha);
+    const r18 = rFact(25, 18, 60, c18.alpha);
+    const de8 = 25 * r8;
+    const de18 = 25 * r18;
+    const A8 = g8 * de8;
+    const A18 = g18 * de18;
     return {
       id: 's4',
       num: 'S4',
@@ -333,13 +336,13 @@
         {
           id: 's4e2',
           title: 'Longueur effective sous la pluie',
-          statement: '<p>Une cellule orageuse ne couvre pas tout le bond. Calculez la longueur effective d’un bond de <b>15 km</b> sous une pluie de <b>50 mm/h</b>.</p><div class="formula">d0 = 35·e^(−0,015·R)    d_eff = d / (1 + d/d0)</div>',
+          statement: `<p>Une cellule orageuse ne couvre pas tout le bond. Calculez le facteur de distance <b>r</b> (UIT-R P.530) puis la longueur effective d’un bond de <b>15 km</b> à <b>15 GHz</b> (α = ${fmt(a1, 3)}) sous une pluie de <b>50 mm/h</b>.</p><div class="formula">r = 1 / (0,477·d^0,633·R^(0,073·α)·f^0,123 − 10,579·(1 − e^(−0,024·d)))    d_eff = d × r</div>`,
           fields: [
-            { label: 'd0', unit: 'km', answer: d0b, tol: 0.1 },
-            { label: 'd_eff', unit: 'km', answer: de2, tol: 0.1 },
+            { label: 'r', unit: '', answer: r2, tol: 0.01 },
+            { label: 'd_eff', unit: 'km', answer: de2, tol: 0.15 },
           ],
-          hint: 'e^(−0,75) ≈ 0,472.',
-          correction: `<p>d0 = 35 × e^(−0,75) = <b>${fmt(d0b)} km</b> ; d_eff = 15 / (1 + 15 / ${fmt(d0b)}) = <b>${fmt(de2)} km</b>.</p>`,
+          hint: 'Calculez séparément les deux termes du dénominateur : d^0,633 ≈ 5,55 et e^(−0,36) ≈ 0,698.',
+          correction: `<p>1er terme : 0,477 × 15^0,633 × 50^(0,073 × ${fmt(a1, 3)}) × 15^0,123 = ${fmt(0.477 * Math.pow(15, 0.633) * Math.pow(50, 0.073 * a1) * Math.pow(15, 0.123), 3)} ; 2e terme : 10,579 × (1 − e^(−0,36)) = ${fmt(10.579 * (1 - Math.exp(-0.36)), 3)}.</p><p>r = <b>${fmt(r2, 3)}</b> ; d_eff = 15 × ${fmt(r2, 3)} = <b>${fmt(de2)} km</b>.</p>`,
         },
         {
           id: 's4e3',
@@ -352,14 +355,15 @@
         {
           id: 's4e4',
           title: '8 GHz ou 18 GHz sur 25 km ?',
-          statement: `<p>Bond de <b>25 km</b>, pluie de <b>60 mm/h</b>, polarisation verticale. Atténuations spécifiques : <b>γ(8 GHz) = ${fmt(g8, 3)} dB/km</b> et <b>γ(18 GHz) = ${fmt(g18, 2)} dB/km</b>. Calculez la longueur effective puis l’atténuation de pluie dans chaque bande.</p><p>Les deux liaisons ont une marge de 30 dB : laquelle tient ?</p>`,
+          statement: `<p>Bond de <b>25 km</b>, pluie de <b>60 mm/h</b>, polarisation verticale. Atténuations spécifiques : <b>γ(8 GHz) = ${fmt(g8, 3)} dB/km</b> et <b>γ(18 GHz) = ${fmt(g18, 2)} dB/km</b>. Facteurs de distance (UIT-R P.530) : <b>r(8 GHz) = ${fmt(r8, 3)}</b> et <b>r(18 GHz) = ${fmt(r18, 3)}</b>. Calculez les longueurs effectives puis l’atténuation de pluie dans chaque bande.</p><p>Les deux liaisons ont une marge de 30 dB : laquelle tient ?</p>`,
           fields: [
-            { label: 'd_eff', unit: 'km', answer: de4, tol: 0.1 },
+            { label: 'd_eff 8 GHz', unit: 'km', answer: de8, tol: 0.1 },
+            { label: 'd_eff 18 GHz', unit: 'km', answer: de18, tol: 0.1 },
             { label: 'A_pluie 8 GHz', unit: 'dB', answer: A8, tol: 0.2 },
             { label: 'A_pluie 18 GHz', unit: 'dB', answer: A18, tol: 0.5 },
           ],
-          hint: 'd0 = 35·e^(−0,9).',
-          correction: `<p>d0 = 35 × e^(−0,9) = ${fmt(d04)} km ; d_eff = 25 / (1 + 25 / ${fmt(d04)}) = <b>${fmt(de4)} km</b>.</p><p>8 GHz : ${fmt(g8, 3)} × ${fmt(de4)} = <b>${fmt(A8, 1)} dB</b> ; 18 GHz : ${fmt(g18, 2)} × ${fmt(de4)} = <b>${fmt(A18, 1)} dB</b>.</p><p>Avec 30 dB de marge, seule la liaison <b>8 GHz</b> tient : la liaison 18 GHz est coupée pendant l’orage.</p>`,
+          hint: 'd_eff = d × r, puis A = γ × d_eff.',
+          correction: `<p>d_eff(8 GHz) = 25 × ${fmt(r8, 3)} = <b>${fmt(de8)} km</b> ; d_eff(18 GHz) = 25 × ${fmt(r18, 3)} = <b>${fmt(de18)} km</b>.</p><p>8 GHz : ${fmt(g8, 3)} × ${fmt(de8)} = <b>${fmt(A8, 1)} dB</b> ; 18 GHz : ${fmt(g18, 2)} × ${fmt(de18)} = <b>${fmt(A18, 1)} dB</b>.</p><p>Avec 30 dB de marge, seule la liaison <b>8 GHz</b> tient : la liaison 18 GHz est coupée pendant l’orage.</p>`,
           sim: { build: () => fhTopo(25, '8', 1.2, 29, { title: 'Exercice S4-4 : 25 km à 8 GHz sous la pluie', rain: 60 }), focus: ['Site A', 'Site B', 'budget'], note: 'Pluie réglée à 60 mm/h. Changez la bande des deux ODU en 18 GHz pour comparer.' },
         },
         {

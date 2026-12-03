@@ -598,8 +598,13 @@
       const tx = (E, partner, q, p) => ({ linkId: link.id, node: E.node, partner, fGHz: q.txGHz, chMHz: chA, txDbm: p, lossDb: num(E.rf.props.lossDb, 0.5), diamM: E.ant.diameterM, pol: E.ant.polarization, azErr: E.ant.azErrDeg, half: q.half, ch: q.ch, name: endName(E.node), toName: endName(partner) });
       return { tx: [endDead(A) ? null : tx(A, nb, freq.A, txA), endDead(B) ? null : tx(B, na, freq.B, txB)].filter(Boolean) };
     }
+    // Bande E : duplex de 10 GHz, chaque sens est calculé à sa propre fréquence (sinon, centre de bande)
+    const eBand = RP.isEBand(bandA.id);
+    const fAb = eBand ? freq.A.txGHz : f;
+    const fBa = eBand ? freq.B.txGHz : f;
     const gA = RP.dishGainDbi(A.ant.diameterM, f);
     const gB = RP.dishGainDbi(B.ant.diameterM, f);
+    const gain = (E, fr) => RP.dishGainDbi(E.ant.diameterM, fr);
     const bwA = RP.dishBeamwidthDeg(A.ant.diameterM, f);
     const bwB = RP.dishBeamwidthDeg(B.ant.diameterM, f);
     const pointing = RP.pointingLossDb(A.ant.azErrDeg, bwA) + RP.pointingLossDb(B.ant.azErrDeg, bwB);
@@ -649,8 +654,8 @@
     };
     const interf = interferenceOn() ? { atB: interferenceAt(link, B, na, freq.A.txGHz, chA), atA: interferenceAt(link, A, nb, freq.B.txGHz, chA) } : null;
     const iLvl = (at) => (at && at.list.length ? at.iDbm : undefined);
-    const ab = RP.computeLinkBudget(Object.assign({}, common, { txPowerDbm: txA, gTxDbi: gA, gRxDbi: gB, lossTxDb: num(A.rf.props.lossDb, 0.5), lossRxDb: num(B.rf.props.lossDb, 0.5), nfDb: bandB.nf, xpic: !!mB.xpic, interferenceDbm: iLvl(interf && interf.atB), hiddenLossDb: hiddenLoss - recetteDelta(link, A.node, B.node, 'ab') }));
-    const ba = RP.computeLinkBudget(Object.assign({}, common, { txPowerDbm: txB, gTxDbi: gB, gRxDbi: gA, lossTxDb: num(B.rf.props.lossDb, 0.5), lossRxDb: num(A.rf.props.lossDb, 0.5), nfDb: bandA.nf, xpic: !!mA.xpic, interferenceDbm: iLvl(interf && interf.atA), hiddenLossDb: hiddenLoss - recetteDelta(link, B.node, A.node, 'ba') }));
+    const ab = RP.computeLinkBudget(Object.assign({}, common, { fGHz: fAb, txPowerDbm: txA, gTxDbi: gain(A, fAb), gRxDbi: gain(B, fAb), lossTxDb: num(A.rf.props.lossDb, 0.5), lossRxDb: num(B.rf.props.lossDb, 0.5), nfDb: bandB.nf, xpic: !!mB.xpic, interferenceDbm: iLvl(interf && interf.atB), hiddenLossDb: hiddenLoss - recetteDelta(link, A.node, B.node, 'ab') }));
+    const ba = RP.computeLinkBudget(Object.assign({}, common, { fGHz: fBa, txPowerDbm: txB, gTxDbi: gain(B, fBa), gRxDbi: gain(A, fBa), lossTxDb: num(B.rf.props.lossDb, 0.5), lossRxDb: num(A.rf.props.lossDb, 0.5), nfDb: bandA.nf, xpic: !!mA.xpic, interferenceDbm: iLvl(interf && interf.atA), hiddenLossDb: hiddenLoss - recetteDelta(link, B.node, A.node, 'ba') }));
     const nameA = endName(na);
     const nameB = endName(nb);
     if (interf) {
@@ -697,9 +702,9 @@
     // Disponibilité annuelle (UIT-R P.530)
     const cl = climate();
     const iClr = (at) => (at && at.list.length ? at.iClearDbm : undefined);
-    const avail = (bud, dv, at) =>
-      RP.computeAvailability({ dKm: d, fGHz: f, polarization: pol, heA: A.ground + A.height, heB: B.ground + B.height, dN1: cl.dN1, r001: cl.r001, latDeg: cl.lat, rslClearDbm: bud.rslClear, noiseDbm: bud.noise, interferenceDbm: iClr(at), thresholds: bud.thresholds, maxModulation: bud.maxModulation.id, acm, diversity: dv ? { sM: div.sM, vDb: dv.vDb } : null, objectivePct: cl.objective });
-    const availability = { ab: avail(ab, div && div.ab, interf && interf.atB), ba: avail(ba, div && div.ba, interf && interf.atA) };
+    const avail = (bud, dv, at, fr) =>
+      RP.computeAvailability({ dKm: d, fGHz: fr, polarization: pol, heA: A.ground + A.height, heB: B.ground + B.height, dN1: cl.dN1, r001: cl.r001, latDeg: cl.lat, rslClearDbm: bud.rslClear, noiseDbm: bud.noise, interferenceDbm: iClr(at), thresholds: bud.thresholds, maxModulation: bud.maxModulation.id, acm, diversity: dv ? { sM: div.sM, vDb: dv.vDb } : null, objectivePct: cl.objective });
+    const availability = { ab: avail(ab, div && div.ab, interf && interf.atB, fAb), ba: avail(ba, div && div.ba, interf && interf.atA, fBa) };
     if (profile.verdict === 'blocked') issues.push({ level: 'error', text: `Visibilité directe obstruée : diffraction ${fmt(profile.diffractionLossDb, 1)} dB.` });
     else if (profile.verdict === 'partial') issues.push({ level: 'warn', text: `1ère zone de Fresnel dégagée à ${fmt(profile.minRatio * 100, 0)} % seulement (objectif ≥ 60 %).` });
     if (pointing > 0.5) issues.push({ level: 'warn', text: `Dépointage d’antenne : ${fmt(pointing, 1)} dB de pertes.` });
@@ -1376,6 +1381,7 @@
 
   /* --- Recette réaliste : écarts de terrain reproductibles (graine), fiche et rapport de recette --- */
   const RECETTE_TOL = 3; // écart toléré entre mesure et calcul (dB)
+  const RECETTE_ECART_MAX = 2.5; // écart de terrain maximal d'une liaison saine (dB), sous la tolérance par défaut
   function recetteCfg() {
     return S.topo.settings.recette || null;
   }
@@ -1399,12 +1405,14 @@
   /**
    * Écart réel − calcul (dB, > 0 = mieux que le calcul) d'une liaison FH ou BLR, de l'émetteur tx vers le récepteur rx :
    * tolérance de puissance d'émission, gains réels des antennes, pertes de branchement, propagation par ciel clair.
+   * Borné à ± RECETTE_ECART_MAX : une liaison sans défaut reste conforme avec la tolérance par défaut.
    */
   function recetteDelta(link, txNode, rxNode, dir) {
     if (!recetteOn() || !txNode || !rxNode) return 0;
     const g = (n) => recU('g' + n.id, -0.6, 0.3);
     const br = (n) => recU('b' + n.id, -0.2, 0.7);
-    return recU('tx' + txNode.id, -1, 1) + g(txNode) + g(rxNode) - br(txNode) - br(rxNode) + recU('air' + link.id + dir, -0.5, 0.5);
+    const e = recU('tx' + txNode.id, -1, 1) + g(txNode) + g(rxNode) - br(txNode) - br(rxNode) + recU('air' + link.id + dir, -0.5, 0.5);
+    return U.clamp(e, -RECETTE_ECART_MAX, RECETTE_ECART_MAX);
   }
   /** Écarts réels d'une station VSAT (montant : BUC et antenne ; descendant : LNB et antenne). */
   function recetteVsat(ant, buc, lnb) {
@@ -3490,7 +3498,7 @@
 
   function freqPlanFields(n) {
     const chans = [];
-    for (let c = 1; c <= RP.FH_CHANNELS_PER_HALF; c++) chans.push([String(c), 'Canal ' + c]);
+    for (let c = 1; c <= Math.max(RP.fhChannelCount(n.props.band, num(n.props.channelMHz, 28)), Math.round(num(n.props.channelNo, 1))); c++) chans.push([String(c), 'Canal ' + c]);
     return [
       { key: 'channelNo', label: 'Canal (plan de fréquences)', kind: 'select', options: chans, hint: 'Les deux extrémités d’un bond utilisent le même numéro de canal.' },
       { key: 'txHalf', label: 'Demi-bande d’émission', kind: 'select', options: [['auto', 'Automatique (opposée à l’autre extrémité)'], ['low', 'Basse (émet en bas, reçoit en haut)'], ['high', 'Haute (émet en haut, reçoit en bas)']], hint: 'Règle du site : toutes les ODU d’un même pylône émettent dans la même demi-bande.' },

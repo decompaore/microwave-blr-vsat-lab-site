@@ -2860,7 +2860,9 @@
           {
             id: 'pluie',
             title: 'Atténuation par la pluie',
-            html: `<div class="formula">γR = k·R^α (dB/km)      A_pluie = γR × d_eff      d_eff = d / (1 + d/d0), d0 = 35·e^(−0,015·R)</div>
+            html: `<div class="formula">γR = k·R^α (dB/km)      A_pluie = γR × d_eff      d_eff = d × r
+r = 1 / (0,477·d^0,633·R^(0,073·α)·f^0,123 − 10,579·(1 − e^(−0,024·d)))   (UIT-R P.530-19, éq. 32 ; f ≥ 6 GHz, d ≤ 30 km, R ≥ 3 mm/h dans r)</div>
+              <p>Le facteur <b>r</b> traduit le fait qu’un orage ne couvre pas tout un bond long (r &lt; 1). Sur un bond de quelques kilomètres, r peut dépasser 1 : c’est un facteur <b>statistique</b>, car R0,01 est mesurée en un seul point et l’averse peut être plus forte ailleurs sur le trajet. L’UIT définit r pour R0,01 ; le simulateur l’applique aussi à la pluie du curseur.</p>
               <p>Les coefficients k et α (recommandation UIT-R P.838) augmentent fortement avec la fréquence et dépendent de la polarisation (la polarisation <b>verticale</b> est moins atténuée).</p>
               <table><tr><th>Pluie 50 mm/h, 10 km</th><th>7 GHz</th><th>15 GHz</th><th>23 GHz</th><th>80 GHz</th></tr><tr><td>Atténuation spécifique</td><td>≈ 0,5 dB/km</td><td>≈ 3 dB/km</td><td>≈ 6 dB/km</td><td>≈ 18 dB/km</td></tr></table>
               <div class="warning">En Afrique de l’Ouest, les orages dépassent fréquemment 80 à 100 mm/h : les bandes hautes ne conviennent qu’aux bonds courts.</div>`,

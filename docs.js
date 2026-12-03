@@ -559,7 +559,7 @@
             <tr><td>Seuil QPSK / 256QAM (28 MHz, NF 4,5 dB)</td><td>−86 dBm / −67,5 dBm</td></tr>
             <tr><td>Marge au fading (seuil QPSK)</td><td>≈ <b>50 dB</b> ; en 256QAM ≈ 32 dB</td></tr>
             <tr><td>Rayon de Fresnel à mi-bond / renflement (k = 4/3)</td><td>16,1 m / 9,2 m</td></tr>
-            <tr><td>Pluie 80 mm/h sur 25 km à 7,2 GHz</td><td>≈ 7,5 dB (à 18 GHz : bien davantage)</td></tr></table>
+            <tr><td>Pluie 80 mm/h sur 25 km à 7,2 GHz</td><td>≈ 9,6 dB (à 18 GHz : bien davantage)</td></tr></table>
             <p>À vérifier dans le simulateur : TP 1 (choix 7 GHz / 18 GHz, diamètre d’antenne).</p>`,
         },
       ],
@@ -693,7 +693,7 @@
           title: 'Dans le simulateur',
           html: `<ul><li><b>Fiche de recette</b> : onglet <b>Bilan de liaison</b>, sans sélection (cliquez sur le fond du canevas). Une ligne par sens de chaque liaison FH ou BLR (RSL reçu) et par station VSAT (Es/N0 voie aller) : saisissez la valeur mesurée, l’écart et la conclusion s’affichent.</li>
             <li>Où lire la mesure : sélectionnez la liaison, onglet Bilan de liaison ; en recette réaliste, le bilan affiche « RSL calculé » puis « RSL mesuré sur l’équipement de réception » (pour le satellite, la valeur Es/N0 du bilan est celle du modem).</li>
-            <li>En mode <b>recette réaliste</b>, chaque liaison réelle s’écarte un peu du calcul, de façon reproductible, comme sur le terrain. Combinée à des pannes cachées, la recette fait apparaître les liaisons <b>non conformes</b>.</li>
+            <li>En mode <b>recette réaliste</b>, chaque liaison réelle s’écarte un peu du calcul (± 2,5 dB au plus pour une liaison sans défaut), de façon reproductible, comme sur le terrain. Combinée à des pannes cachées, la recette fait apparaître les liaisons <b>non conformes</b>.</li>
             <li><b>Rapport de recette</b> (bouton de la fiche) : document imprimable avec chaque mesure, l’écart, la conclusion et la conclusion générale (conforme, non conforme, incomplète). Les mesures sont enregistrées avec le fichier, reprises dans le dossier technique et jointes à la copie d’examen.</li></ul>
             `,
         },
@@ -786,7 +786,7 @@
       intro: '<p>Formation « Réseaux sans fil, de la théorie au terrain » : chaque module comprend un cours détaillé, des activités dans le simulateur, un quiz corrigé et des notes pour le formateur. Le livret imprimable du formateur est <code>formation-imprimable.html</code>.</p>',
       sections: [
         { id: 'modules', title: 'Modules disponibles', html: `<table><tr><th>Module</th><th>Contenu</th><th>Durée</th></tr>${F.modules.map((m) => `<tr><td>${link('form-' + m.id, '', esc(m.num + ' — ' + m.title))}</td><td>${esc(m.subtitle)}</td><td>${esc(m.duree)}</td></tr>`).join('')}</table>` },
-        { id: 'parcours', title: 'Parcours', html: `<table><tr><th>Parcours</th><th>Public</th><th>Modules</th></tr>${(F.parcours || []).map((p) => `<tr><td><b>${esc(p.title)}</b></td><td>${esc(p.public)}</td><td>${p.modules.map((id) => esc(names[id] ? names[id].split(' — ')[0] : id.toUpperCase())).join(', ')}</td></tr>`).join('')}</table><p class="small-muted">Les modules non encore rédigés figurent dans les parcours et seront ajoutés au fil des versions.</p>` },
+        { id: 'parcours', title: 'Parcours', html: `<table><tr><th>Parcours</th><th>Public</th><th>Modules</th><th>Durée</th></tr>${(F.parcours || []).map((p) => `<tr><td><b>${esc(p.title)}</b></td><td>${esc(p.public)}</td><td>${p.modules.map((id) => esc(names[id] ? names[id].split(' — ')[0] : id.toUpperCase())).join(', ')}</td><td>${esc(p.duree || '')}</td></tr>`).join('')}</table>` },
       ],
     };
     return [prog].concat(

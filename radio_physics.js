@@ -187,44 +187,20 @@
   const XPIC_IMPROVEMENT_DB = 20; // gain d'annulation du XPIC (XPIF)
 
   /* ------------------------------------------------------------------
-   * 4. COEFFICIENTS DE PLUIE — UIT-R P.838-3 (valeurs arrondies)
-   *    f (GHz), kH, αH, kV, αV
+   * 4. COEFFICIENTS DE PLUIE — UIT-R P.838-3 (éq. 2 et 3, tables 1 à 4)
+   *    log10 kH, log10 kV, αH, αV = Σ a·exp(−((log10 f − b)/c)²) + m·log10 f + c0
    * ------------------------------------------------------------------ */
-  const RAIN_COEFFS = [
-    [1, 0.0000259, 0.9691, 0.0000308, 0.8592],
-    [2, 0.0000847, 1.0664, 0.0000998, 0.949],
-    [3, 0.000139, 1.2322, 0.0001942, 1.0688],
-    [4, 0.0001071, 1.6009, 0.0002461, 1.2476],
-    [5, 0.0002162, 1.6969, 0.0002428, 1.5317],
-    [6, 0.0007056, 1.59, 0.0004878, 1.5728],
-    [7, 0.001915, 1.481, 0.001425, 1.4745],
-    [8, 0.004115, 1.3905, 0.00345, 1.3797],
-    [9, 0.007535, 1.3155, 0.006691, 1.2895],
-    [10, 0.01217, 1.2571, 0.01129, 1.2156],
-    [11, 0.01772, 1.214, 0.01731, 1.1617],
-    [12, 0.02386, 1.1825, 0.02455, 1.1216],
-    [13, 0.03041, 1.1586, 0.03266, 1.0901],
-    [14, 0.03738, 1.1396, 0.04126, 1.0646],
-    [15, 0.04481, 1.1233, 0.05008, 1.044],
-    [16, 0.05282, 1.1086, 0.05899, 1.0273],
-    [17, 0.06146, 1.0949, 0.06797, 1.0137],
-    [18, 0.07078, 1.0818, 0.07708, 1.0025],
-    [19, 0.08084, 1.0691, 0.08642, 0.993],
-    [20, 0.09164, 1.0568, 0.09611, 0.9847],
-    [22, 0.1155, 1.0335, 0.117, 0.97],
-    [23, 0.1286, 1.0224, 0.1284, 0.963],
-    [25, 0.1571, 1.0011, 0.1533, 0.9491],
-    [28, 0.2051, 0.9718, 0.194, 0.929],
-    [30, 0.2403, 0.9485, 0.2291, 0.9129],
-    [35, 0.3374, 0.9047, 0.3224, 0.8761],
-    [40, 0.4431, 0.8673, 0.4274, 0.8421],
-    [50, 0.66, 0.8084, 0.6472, 0.7871],
-    [60, 0.8606, 0.7656, 0.8515, 0.7486],
-    [70, 1.0315, 0.7345, 1.0253, 0.7215],
-    [80, 1.1704, 0.7115, 1.1668, 0.7021],
-    [90, 1.2807, 0.6944, 1.2795, 0.6876],
-    [100, 1.3671, 0.6815, 1.368, 0.6765],
-  ];
+  const P838 = {
+    kH: { g: [[-5.3398, -0.10008, 1.13098], [-0.35351, 1.2697, 0.454], [-0.23789, 0.86036, 0.15354], [-0.94158, 0.64552, 0.16817]], m: -0.18961, c: 0.71147 },
+    kV: { g: [[-3.80595, 0.56934, 0.81061], [-3.44965, -0.22911, 0.51059], [-0.39902, 0.73042, 0.11899], [0.50167, 1.07319, 0.27195]], m: -0.16398, c: 0.63297 },
+    aH: { g: [[-0.14318, 1.82442, -0.55187], [0.29591, 0.77564, 0.19822], [0.32177, 0.63773, 0.13164], [-5.3761, -0.9623, 1.47828], [16.1721, -3.2998, 3.4399]], m: 0.67849, c: -1.95537 },
+    aV: { g: [[-0.07771, 2.3384, -0.76284], [0.56727, 0.95545, 0.54039], [-0.20238, 1.1452, 0.26809], [-48.2991, 0.791669, 0.116226], [48.5833, 0.791459, 0.116479]], m: -0.053739, c: 0.83433 },
+  };
+  function p838(id, fGHz) {
+    const x = Math.log10(fGHz);
+    const t = P838[id];
+    return t.g.reduce((v, [a, b, c]) => v + a * Math.exp(-Math.pow((x - b) / c, 2)), 0) + t.m * x + t.c;
+  }
 
   /**
    * Atténuation spécifique des gaz atmosphériques (O₂ + vapeur d'eau),
@@ -270,7 +246,10 @@
     { id: 'custom', label: 'Personnalisé (dN1 et R0,01 saisis)', dN1: null, r001: null },
   ];
   /** Écart duplex (GHz) entre demi-bande basse et demi-bande haute, par bande FH. */
-  const FH_DUPLEX_GHZ = { 6: 0.252, 7: 0.161, 8: 0.311, 11: 0.49, 13: 0.266, 15: 0.42, 18: 1.01, 23: 1.232, 70: 0.25, 80: 0.25 };
+  const FH_DUPLEX_GHZ = { 6: 0.252, 7: 0.161, 8: 0.311, 11: 0.49, 13: 0.266, 15: 0.42, 18: 1.01, 23: 1.232, 70: 10, 80: 10 };
+  /** Bande E : une seule paire 71–76 / 81–86 GHz (duplex 10 GHz), pour les deux libellés du catalogue. */
+  const EBAND_CENTER_GHZ = 78.5;
+  const EBAND_USABLE_MHZ = 4750;
   const FH_CHANNELS_PER_HALF = 8;
   const SECONDS_PER_YEAR = 365.25 * 86400;
   /** Discrimination de polarisation hors axe (antennes V et H en visée oblique). */
@@ -372,20 +351,13 @@
       return Util.interp(GAS_TABLE, fGHz);
     },
 
-    /** Coefficients k et α de pluie (UIT-R P.838-3), interpolés en log(f). */
+    /** Coefficients k et α de pluie (UIT-R P.838-3, éq. 2 et 3), de 1 à 1 000 GHz. */
     rainCoefficients(fGHz, polarization = 'V') {
-      const f = Util.clamp(fGHz, 1, 100);
-      let i = 0;
-      while (i < RAIN_COEFFS.length - 2 && RAIN_COEFFS[i + 1][0] < f) i++;
-      const a = RAIN_COEFFS[i];
-      const b = RAIN_COEFFS[i + 1];
-      const t = (Math.log10(f) - Math.log10(a[0])) / (Math.log10(b[0]) - Math.log10(a[0]));
-      const lerpLog = (ya, yb) => Math.pow(10, Math.log10(ya) + t * (Math.log10(yb) - Math.log10(ya)));
-      const lerp = (ya, yb) => ya + t * (yb - ya);
-      const kH = lerpLog(a[1], b[1]);
-      const aH = lerp(a[2], b[2]);
-      const kV = lerpLog(a[3], b[3]);
-      const aV = lerp(a[4], b[4]);
+      const f = Util.clamp(fGHz, 1, 1000);
+      const kH = Math.pow(10, p838('kH', f));
+      const kV = Math.pow(10, p838('kV', f));
+      const aH = p838('aH', f);
+      const aV = p838('aV', f);
       if (polarization === 'H') return { k: kH, alpha: aH };
       if (polarization === 'V') return { k: kV, alpha: aV };
       // Polarisation circulaire (satellite) : moyenne UIT-R P.838 (τ = 45°)
@@ -400,22 +372,25 @@
       return k * Math.pow(rainMmH, alpha);
     },
     /**
-     * Longueur effective du trajet sous la pluie (km) :
-     * d_eff = d / (1 + d/d0), avec d0 = 35·e^(−0,015·R) (UIT-R P.530, R ≤ 100 mm/h).
-     * Les cellules orageuses ne couvrent pas tout le bond.
+     * Facteur de distance r sous la pluie (UIT-R P.530-19, éq. 32) :
+     * r = 1 / (0,477·d^0,633·R^(0,073·α)·f^0,123 − 10,579·(1 − e^(−0,024·d))),
+     * avec, dans cette équation seulement, f ≥ 6 GHz, d ≤ 30 km et R ≥ 3 mm/h.
+     * L'équation est établie pour R0,01 ; le simulateur l'applique aussi à la pluie du curseur
+     * (convention pédagogique). r > 1 sur les bonds courts : c'est un facteur statistique.
      */
-    rainEffectivePathKm(dKm, rainMmH) {
-      if (rainMmH <= 0) return 0;
-      const d0 = 35 * Math.exp(-0.015 * Math.min(rainMmH, 100));
-      return dKm / (1 + dKm / d0);
+    rainDistanceFactor(dKm, fGHz, rainMmH, alpha) {
+      const d = Math.min(Math.max(dKm, 1e-3), 30);
+      const f = Math.max(fGHz, 6);
+      const R = Math.max(rainMmH, 3);
+      return 1 / (0.477 * Math.pow(d, 0.633) * Math.pow(R, 0.073 * alpha) * Math.pow(f, 0.123) - 10.579 * (1 - Math.exp(-0.024 * d)));
     },
     /** Atténuation totale due à la pluie sur un bond terrestre, avec étapes. */
     rainAttenuation(dKm, fGHz, rainMmH, polarization = 'V') {
       const pol = polarization === 'H' ? 'H' : 'V';
       const { k, alpha } = RadioPhysics.rainCoefficients(fGHz, pol);
       const gamma = RadioPhysics.rainSpecificDbPerKm(fGHz, rainMmH, pol);
-      const d0 = 35 * Math.exp(-0.015 * Math.min(rainMmH, 100));
-      const deff = RadioPhysics.rainEffectivePathKm(dKm, rainMmH);
+      const r = RadioPhysics.rainDistanceFactor(dKm, fGHz, rainMmH, alpha);
+      const deff = rainMmH > 0 ? dKm * r : 0;
       const total = gamma * deff;
       const steps = [];
       if (rainMmH > 0) {
@@ -429,15 +404,16 @@
           ),
           Util.step(
             'Longueur effective sous la pluie',
-            'd_eff = d / (1 + d/d0)   avec d0 = 35·e^(−0,015·R)',
-            `d0 = ${f2(d0)} km ; d_eff = ${f2(dKm)} / (1 + ${f2(dKm)}/${f2(d0)})`,
+            'd_eff = d × r   avec r = 1 / (0,477·d^0,633·R^(0,073·α)·f^0,123 − 10,579·(1 − e^(−0,024·d)))   (UIT-R P.530-19, éq. 32)',
+            `r = ${Util.fmt(r, 3)} ; d_eff = ${f2(dKm)} × ${Util.fmt(r, 3)}`,
             deff,
-            'km'
+            'km',
+            r > 1 ? 'r > 1 sur un bond court : facteur statistique, et non une longueur réelle.' : ''
           ),
           Util.step('Atténuation due à la pluie', 'A_pluie = γR × d_eff', `A_pluie = ${f2(gamma)} × ${f2(deff)}`, total, 'dB')
         );
       }
-      return { gamma, deff, total, k, alpha, steps };
+      return { gamma, r, deff, total, k, alpha, steps };
     },
 
     /**
@@ -671,7 +647,7 @@
     },
 
     /**
-     * Évanouissements par trajets multiples (UIT-R P.530 méthode de planification rapide).
+     * Évanouissements par trajets multiples (UIT-R P.530-17, méthode de planification rapide : la P.530-18/19 la remplace par un modèle à cartes mondiales LogK et dN75, non embarquées).
      * @param {object} p dKm, fGHz, heA, heB (altitudes des antennes, m), dN1, latDeg, marginDb
      */
     multipathFading(p) {
@@ -689,7 +665,7 @@
       const dG = Math.min(10.8, 10.5 - 5.6 * Math.log10(1.1 + (lat <= 45 ? c2 : -c2)) - 2.7 * Math.log10(d) + 1.7 * Math.log10(1 + eps));
       const toYear = Math.pow(10, -dG / 10);
       const steps = [
-        Util.step('Facteur géoclimatique K', 'K = 10^(−4,6 − 0,0027·dN1)   (UIT-R P.530, éq. 5)', `dN1 = ${f1(p.dN1)} N/km`, K * 1e4, '×10⁻⁴'),
+        Util.step('Facteur géoclimatique K', 'K = 10^(−4,6 − 0,0027·dN1)   (UIT-R P.530-17, planification rapide)', `dN1 = ${f1(p.dN1)} N/km`, K * 1e4, '×10⁻⁴'),
         Util.step('Inclinaison du trajet |εp|', '|εp| = |hr − he| / d   (altitudes des antennes)', `|εp| = |${f1(p.heB)} − ${f1(p.heA)}| / ${f2(d)}`, eps, 'mrad'),
         Util.step(
           'Facteur d’occurrence des trajets multiples p0',
@@ -751,11 +727,11 @@
     },
 
     /**
-     * Pourcentage annuel du temps où la pluie dépasse la marge (UIT-R P.530 § 2.4.1, éq. 34 à 36).
+     * Pourcentage annuel du temps où la pluie dépasse la marge (UIT-R P.530-19 § 2.4.1, éq. 32 à 36).
      */
     rainOutage(p) {
       const a001 = RadioPhysics.rainAttenuation(p.dKm, p.fGHz, p.r001, p.polarization).total;
-      const C0 = p.fGHz >= 10 ? 0.12 + 0.4 * Math.log10(Math.pow(p.fGHz / 10, 0.8)) : 0.12;
+      const C0 = p.fGHz >= 10 ? 0.12 + 0.4 * Math.pow(Math.log10(p.fGHz / 10), 0.8) : 0.12;
       const C1 = Math.pow(0.07, C0) * Math.pow(0.12, 1 - C0);
       const C2 = 0.855 * C0 + 0.546 * (1 - C0);
       const C3 = 0.139 * C0 + 0.043 * (1 - C0);
@@ -778,7 +754,7 @@
         a001,
         pct,
         steps: [
-          Util.step('Atténuation dépassée 0,01 % du temps', 'A0,01 = γ(R0,01) · d_eff', `R0,01 = ${f1(p.r001)} mm/h`, a001, 'dB'),
+          Util.step('Atténuation dépassée 0,01 % du temps', 'A0,01 = γ(R0,01) · d · r   (UIT-R P.530-19, éq. 33)', `R0,01 = ${f1(p.r001)} mm/h`, a001, 'dB'),
           Util.step(
             'Pourcentage annuel où la pluie dépasse la marge',
             'A_p / A0,01 = C1 · p^−(C2 + C3·log p)   (éq. 34), résolu pour A_p = marge',
@@ -849,12 +825,23 @@
 
     FH_CHANNELS_PER_HALF,
     OFFAXIS_XPD_DB,
-    /** Fréquence d'émission (GHz) d'un canal : demi-bande basse ou haute, canal n (1 à 8). */
+    /** Fréquence d'émission (GHz) d'un canal : demi-bande basse ou haute, canal n (1 à fhChannelCount). */
     fhChannelGHz(bandId, half, channelNo, channelMHz) {
       const band = RadioPhysics.getFhBand(bandId);
       const duplex = FH_DUPLEX_GHZ[band.id] || 0.3;
-      const n = Util.clamp(Math.round(channelNo) || 1, 1, FH_CHANNELS_PER_HALF);
-      return band.f + (half === 'high' ? duplex / 2 : -duplex / 2) + ((n - (FH_CHANNELS_PER_HALF + 1) / 2) * channelMHz) / 1000;
+      const center = RadioPhysics.isEBand(band.id) ? EBAND_CENTER_GHZ : band.f;
+      const count = RadioPhysics.fhChannelCount(band.id, channelMHz);
+      const n = Util.clamp(Math.round(channelNo) || 1, 1, count);
+      return center + (half === 'high' ? duplex / 2 : -duplex / 2) + ((n - (count + 1) / 2) * channelMHz) / 1000;
+    },
+    isEBand(bandId) {
+      return bandId === '70' || bandId === '80';
+    },
+    /** Nombre de canaux par demi-bande : 8 au plus, sans chevauchement des deux demi-bandes. */
+    fhChannelCount(bandId, channelMHz) {
+      const id = RadioPhysics.getFhBand(bandId).id;
+      const span = RadioPhysics.isEBand(id) ? EBAND_USABLE_MHZ : (FH_DUPLEX_GHZ[id] || 0.3) * 1000;
+      return Util.clamp(Math.floor(span / channelMHz), 1, FH_CHANNELS_PER_HALF);
     },
     /**
      * Diagramme de rayonnement de référence d'une parabole (UIT-R F.699), gain hors axe en dBi.
