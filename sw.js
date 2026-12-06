@@ -1,0 +1,150 @@
+/* =====================================================================
+ * MicroWave, BLR & VSAT Lab — sw.js (site élève seulement)
+ * Généré à partir de tools/pwa/sw.js : VERSION et FICHIERS sont remplis à la construction.
+ *
+ * - Chaque version du site est gardée entière dans son propre cache : jamais
+ *   de mélange entre deux versions. Un fichier dont l'empreinte est fausse
+ *   (publication en cours) fait échouer l'installation, reprise plus tard.
+ * - La version servie est celle du « pointeur ». Elle ne change que sur demande
+ *   de la page (pwa.js), jamais pendant un examen ou un TP.
+ * - Seuls les fichiers listés sont servis : le dossier enseignant/ n'est ni
+ *   intercepté ni mis en cache.
+ * ===================================================================== */
+'use strict';
+const VERSION = '41e7014f4aac';
+const FICHIERS = {
+ "app.js": "87625aaac848e1f5c795d50f2157b5132b548cc8aacb14f7081fc745173f1cd8",
+ "carte.js": "bb050ec48b60c7f5be9a307315f0d474b06a916f8088476a3dc0823d72e455ab",
+ "cartes-uit.js": "3c36fbdb163818cf305e5bd0e684d33a83f5dcdb5089bf19022e4ff54af29839",
+ "d2d_physics.js": "a6296fc619bc73a94234611705ee09b861c0faa9105b8770b10405e56e065a59",
+ "docs.js": "bc588fccbe66797f8a195ba9e31b8611287faf4891748ad07159ee8a04b523be",
+ "docs/captures/activites-tp.png": "376948e2098e8790ddf7945f034322dc249ff484b3a319572224500f36dbd50c",
+ "docs/captures/anneau-flux.png": "6001340885786b520d48ba5c778c8bce6e1fb8e4b523c5390cdc4f73459b318a",
+ "docs/captures/barre-superieure.png": "2b8b5e43fcd14bad8abea370dc40e837f6b2e9e2a3ce872dbfd9d1087752d4ef",
+ "docs/captures/bilan-fh.png": "b0f9f0c4ca268252177d305889112b82d4e566fe3d16a9190137843e17a06fbb",
+ "docs/captures/blr-vlan.png": "ca8762eac3bfd8d1d0dd693e7de0d178aa432738a498d22feb3fe5b36d812591",
+ "docs/captures/boite-a-outils.png": "1e0218763c20a1a5dcf471978928e1e77304c4b3571e99ea94f80a1749bbdacc",
+ "docs/captures/depannage-interventions.png": "864fc9f716eb52e1a9145e6a9e92e1734825ed585e4c85bdf106dc999410a070",
+ "docs/captures/documentation.png": "db650c97576256c60e1e7ac8500db43e656f32ae3803ff0f588d7603b2b36455",
+ "docs/captures/fiche-recette.png": "acda3bc9e8030d54726bae5153027f9a4043e2a6589933b6c63b4df375727da1",
+ "docs/captures/inspecteur-parametres.png": "58bed134bb1fa7da565de7542c2b28128490ec97bd80094d2ef44f63faca8d5f",
+ "docs/captures/interface.png": "e9e4bf96538b19003d078571f0eed8e458cdaab4f619cb6c493a878d81393f07",
+ "docs/captures/leo-defilant.png": "cfdc2e63ab6dd7cb97aca9c6b74ba078b5df44f11fbdc88aeee8b9631b8ae86d",
+ "docs/captures/pluie-acm.png": "516d31b79df102125fb20910df0c979b025c302d41ef7e05bdd3ab7cb4f4f278",
+ "docs/captures/profil-fresnel.png": "7c1dab982a105dfee18a686a8cf235535214baf63751d5115667401b7e0c31ed",
+ "docs/captures/tp1-faisceau.png": "ce71019b84b757cf1b5336ba9019254fe9c2eba65d67345d02d44740f89ddf47",
+ "docs/captures/vsat-pointage.png": "229722655292be3024ae81f93077ff6f04eee391ad93ff82fa4577b83d77196d",
+ "edition.js": "8b135e9186a3e650f0af4ac3feb3ce29106cc682ab642d65be16ddc98fba47cf",
+ "exam.js": "778d80bdbde6721b0a4ecf09bdcc11b23b9d8ac836f92fd4e02f55f94ad088f9",
+ "exercices-imprimables.html": "7b1ef565af8753ee9b74ea483342313db5c0be3784c93fb6fb9ae3536d0a6da0",
+ "exercises.js": "d23b9a722018635fe40392cf824d30cb3ab8e27c7e69c24eac95e2962ebf9404",
+ "icone-192.png": "e41d1cb166afc7724410ae4405e0edc0e84aed53a3eb2c2e5025757296bbc62c",
+ "icone-512.png": "68598855e5d1bdc64f32f0c3db02e4cce9e3eabaa10818166ae92060f363a492",
+ "icone-apple-180.png": "c440fb582869b7076b286c01b419381365f9f43ad984160b39044055bb442817",
+ "icone-masque-512.png": "f0f32c5de511d66e85914844e3a2c8819baa29fef4c60c0d2f0b955d173ed8a3",
+ "index.html": "6925024776f1764b1365e149b8eb2c131683bf356e3ff0b1a650ed69c2eb25b5",
+ "ip_network.js": "4e1bc9e253d11f46152fae9518d410727e9c7fbb20699d7237870c45fa88d668",
+ "labs.js": "b1cab2ff009e0457d76c82a38e1cc82f3f7f7a88b4b34f103a3fb347eec6ae3e",
+ "manifest.webmanifest": "0161c5001c3577b18abfd245ba6ed9bc1ae40e04bfb4d99c1ddb0d618fd77bd6",
+ "moteur.js": "41f067f587dd11536430a4c408ed29e4b3945b8ba2f70804a580521997647c7d",
+ "pannes.js": "4b08dec033f9a9972f40594d13876db760b1d91b2c9882b3de5a53fd8d7edb73",
+ "projet.js": "35aa1959b90748d6fd9a16e2864873d05fdc8a25f151fe2824305a8d72b829cc",
+ "pwa.js": "d3385b263b8d9dab45e5736232089e531454bb99d020daac64045f253f4138ef",
+ "radio_physics.js": "6031e1b91212f0a24e4b63a29d93f2e1e0aee0d608364f4fa3591addd4785813",
+ "sat_physics.js": "e5bb6da1c77584d579bc43f7ce953520eb8ff176b9315a92a2798f984575ad6d",
+ "style.css": "16fca4995b9183841b08f93001e3f04b3a535818e31bf5d639458751c50a4912",
+ "terrain.js": "22ab9e1da12dfd9c9738d03db2af557afb28a06bd44b96138e896bf09bb1f83f",
+ "tp-complementaires-imprimables.html": "b7fa37317599501320abe06163588f60fddcd666f906ce8b1ef598a3160a9a02",
+ "tutorials.js": "10d5e9e31995baff2eb1a38a212b21d6f860e182d1833279831e7fca37c73116",
+ "tutoriels-imprimables.html": "caf64f593e1c845a5a1f7ed32556d583582e23418027d8c54cc3bfbc49bca544"
+};
+const PREFIXE = 'mbv-eleve-';
+const CACHE = PREFIXE + VERSION;
+const ETAT = PREFIXE + 'etat';
+const BASE = new URL('./', self.location).href;
+const CLE = BASE + '__pointeur';
+
+async function lirePointeur() {
+  const r = await (await caches.open(ETAT)).match(CLE);
+  return r ? r.text() : null;
+}
+async function ecrirePointeur(v) {
+  await (await caches.open(ETAT)).put(CLE, new Response(v));
+}
+async function empreinte(buf) {
+  const h = await crypto.subtle.digest('SHA-256', buf);
+  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+async function telecharger() {
+  const cache = await caches.open(CACHE);
+  try {
+    for (const [f, sha] of Object.entries(FICHIERS)) {
+      const r = await fetch(BASE + f, { cache: 'no-cache' });
+      if (!r.ok) throw new Error(f + ' : ' + r.status);
+      const buf = await r.clone().arrayBuffer();
+      if ((await empreinte(buf)) !== sha) throw new Error(f + ' : empreinte différente');
+      await cache.put(BASE + f, new Response(buf, { headers: { 'Content-Type': r.headers.get('Content-Type') || 'application/octet-stream' } }));
+    }
+  } catch (err) {
+    await caches.delete(CACHE);
+    throw err;
+  }
+}
+/** Le pointeur désigne-t-il un cache encore présent ? (le navigateur peut vider les caches) */
+async function versionServie() {
+  const v = await lirePointeur();
+  return v && (await caches.has(PREFIXE + v)) ? v : null;
+}
+async function nettoyer() {
+  const garder = [ETAT, CACHE, PREFIXE + (await lirePointeur())];
+  for (const k of await caches.keys()) if (k.startsWith(PREFIXE) && !garder.includes(k)) await caches.delete(k);
+}
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(
+    (async () => {
+      if (!((await versionServie()) === VERSION)) await telecharger();
+      if (!(await versionServie())) await ecrirePointeur(VERSION);
+      await self.skipWaiting(); // le code du service change, pas la version servie
+    })()
+  );
+});
+self.addEventListener('activate', (e) => e.waitUntil(nettoyer()));
+
+self.addEventListener('message', (e) => {
+  const port = e.ports[0];
+  const m = e.data && e.data.type;
+  e.waitUntil(
+    (async () => {
+      if (m === 'adopter' && (await caches.has(CACHE))) {
+        await ecrirePointeur(VERSION);
+        await nettoyer();
+      }
+      if (port) port.postMessage({ servie: await versionServie(), prete: (await caches.has(CACHE)) ? VERSION : null });
+    })()
+  );
+});
+
+// Version attribuée à chaque page à son ouverture : ses fichiers viennent tous de la même
+const versionDe = new Map();
+async function servir(e, nom) {
+  let v = e.clientId ? versionDe.get(e.clientId) : null;
+  if (!v) v = await versionServie();
+  if (e.request.mode === 'navigate' && e.resultingClientId && v) {
+    versionDe.set(e.resultingClientId, v);
+    if (versionDe.size > 50) versionDe.delete(versionDe.keys().next().value);
+  }
+  if (v) {
+    // caches.match avec cacheName : n'ouvre pas (donc ne recrée pas) le cache d'une version effacée
+    const r = await caches.match(BASE + nom, { cacheName: PREFIXE + v });
+    if (r) return r;
+  }
+  return fetch(e.request);
+}
+self.addEventListener('fetch', (e) => {
+  if (e.request.method !== 'GET' || !e.request.url.startsWith(BASE)) return;
+  const u = new URL(e.request.url);
+  const nom = (u.origin + u.pathname).slice(BASE.length) || 'index.html';
+  if (!Object.prototype.hasOwnProperty.call(FICHIERS, nom)) return; // enseignant/, autres : réseau
+  e.respondWith(servir(e, nom));
+});

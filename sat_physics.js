@@ -429,12 +429,12 @@
      * Atténuation par la pluie sur un trajet oblique (UIT-R P.618 simplifié).
      * Ls = (hR − hs)/sin E ; facteur de réduction horizontale r ; A = γR·Ls·r.
      */
-    slantRainAttenuation(fGHz, rainMmH, elevationDeg, stationAltKm = 0.3, polarization = 'C') {
+    slantRainAttenuation(fGHz, rainMmH, elevationDeg, stationAltKm = 0.3, polarization = 'C', hRKm = null) {
       const el = Math.max(elevationDeg, 5);
       if (rainMmH <= 0) return { total: 0, gamma: 0, Ls: 0, r: 1, steps: [] };
       const pol = polarization === 'circulaire' ? 'C' : polarization === 'linéaire' ? 'V' : polarization;
       const gamma = RP.rainSpecificDbPerKm(fGHz, rainMmH, pol);
-      const hR = RAIN_HEIGHT_TROPICAL_KM;
+      const hR = hRKm || RAIN_HEIGHT_TROPICAL_KM; // modèles UIT : hR = h0 + 0,36 km (P.839)
       const Ls = Math.max(0, (hR - stationAltKm) / Math.sin(Util.deg2rad(el)));
       const LG = Ls * Math.cos(Util.deg2rad(el));
       const r = 1 / (1 + 0.78 * Math.sqrt((LG * gamma) / fGHz) - 0.38 * (1 - Math.exp(-2 * LG)));
@@ -450,7 +450,7 @@
         ),
         Util.step(
           'Longueur du trajet oblique dans la pluie',
-          'Ls = (hR − hs) / sin E   (hR ≈ 5 km en zone tropicale)',
+          hRKm ? 'Ls = (hR − hs) / sin E   (hR = h0 + 0,36 km, UIT-R P.839)' : 'Ls = (hR − hs) / sin E   (hR ≈ 5 km en zone tropicale)',
           `Ls = (${f1(hR)} − ${f2(stationAltKm)}) / sin ${f1(el)}°`,
           Ls,
           'km'
@@ -465,6 +465,203 @@
       ];
       return { total, gamma, Ls, r: rr, steps };
     },
+    /* ---------------- Modèles UIT complets (P.618-14, P.840-9) ---------------- */
+
+    /** Coefficients k et α de la pluie sur un trajet d'élévation θ et d'inclinaison de polarisation τ (UIT-R P.838-3, éq. 4 et 5). */
+    coeffP838Oblique(fGHz, elDeg, tauDeg) {
+      const kH = RP.rainCoefficients(fGHz, 'H');
+      const kV = RP.rainCoefficients(fGHz, 'V');
+      const c = Math.pow(Math.cos(Util.deg2rad(elDeg)), 2) * Math.cos(Util.deg2rad(2 * tauDeg));
+      const k = (kH.k + kV.k + (kH.k - kV.k) * c) / 2;
+      const alpha = (kH.k * kH.alpha + kV.k * kV.alpha + (kH.k * kH.alpha - kV.k * kV.alpha) * c) / (2 * k);
+      return { k, alpha };
+    },
+
+    /**
+     * Affaiblissement dû à la pluie dépassé p % de l'année moyenne sur un trajet Terre-espace
+     * (UIT-R P.618-14 § 2.2.1.1, éq. 1 à 8).
+     * @param {object} o fGHz, elDeg, hsKm (altitude de la station), hRKm (hauteur de pluie P.839),
+     *   latDeg, r001 (mm/h, P.837), tauDeg (inclinaison de polarisation : 45° circulaire), p (%)
+     */
+    pluieP618(o) {
+      const th = o.elDeg;
+      const s = Math.sin(Util.deg2rad(th));
+      const dh = o.hRKm - o.hsKm;
+      const nul = { A: 0, A001: 0, Ls: 0, LG: 0, gR: 0, r001: 0, v001: 0, LE: 0, steps: [] };
+      if (dh <= 0 || !(o.r001 > 0)) return nul;
+      const Re = 8500;
+      const Ls = th >= 5 ? dh / s : (2 * dh) / (Math.sqrt(s * s + (2 * dh) / Re) + s); // éq. 1 et 2
+      const LG = Ls * Math.cos(Util.deg2rad(th)); // éq. 3
+      const { k, alpha } = SatPhysics.coeffP838Oblique(o.fGHz, th, o.tauDeg);
+      const gR = k * Math.pow(o.r001, alpha); // éq. 4
+      const r001 = 1 / (1 + 0.78 * Math.sqrt((LG * gR) / o.fGHz) - 0.38 * (1 - Math.exp(-2 * LG))); // éq. 5
+      const zeta = Util.rad2deg(Math.atan(dh / (LG * r001)));
+      const LR = zeta > th ? (LG * r001) / Math.cos(Util.deg2rad(th)) : dh / s;
+      const chi = Math.abs(o.latDeg) < 36 ? 36 - Math.abs(o.latDeg) : 0;
+      const v001 = 1 / (1 + Math.sqrt(s) * ((31 * (1 - Math.exp(-(th / (1 + chi)))) * Math.sqrt(LR * gR)) / (o.fGHz * o.fGHz) - 0.45));
+      const LE = LR * v001; // éq. 6
+      const A001 = gR * LE; // éq. 7
+      const p = o.p;
+      let beta;
+      if (p >= 1 || Math.abs(o.latDeg) >= 36) beta = 0;
+      else if (th >= 25) beta = -0.005 * (Math.abs(o.latDeg) - 36);
+      else beta = -0.005 * (Math.abs(o.latDeg) - 36) + 1.8 - 4.25 * s;
+      const A = A001 * Math.pow(p / 0.01, -(0.655 + 0.033 * Math.log(p) - 0.045 * Math.log(A001) - beta * (1 - p) * s)); // éq. 8
+      const steps = [
+        Util.step('Longueur du trajet oblique sous la hauteur de pluie', th >= 5 ? 'Ls = (hR − hs) / sin θ   (UIT-R P.618-14, éq. 1)' : 'Ls = 2(hR − hs) / (√(sin²θ + 2(hR − hs)/Re) + sin θ)   (éq. 2)', `hR = ${f2(o.hRKm)} km (P.839) · hs = ${f2(o.hsKm)} km · θ = ${f1(th)}°`, Ls, 'km'),
+        Util.step('Atténuation spécifique γR', 'γR = k·R0,01^α   (P.838-3, k et α selon θ et τ, éq. 4)', `R0,01 = ${f1(o.r001)} mm/h · τ = ${f1(o.tauDeg)}° · k = ${Util.fmt(k, 5)} · α = ${Util.fmt(alpha, 4)}`, gR, 'dB/km'),
+        Util.step('Facteurs de réduction horizontale et d’ajustement vertical', 'r0,01 = 1 / (1 + 0,78·√(LG·γR/f) − 0,38·(1 − e^(−2LG))) ; ν0,01 = 1 / (1 + √sin θ·(31·(1 − e^(−θ/(1+χ)))·√(LR·γR)/f² − 0,45))   (éq. 5 et étape 7)', `LG = ${f2(LG)} km · r0,01 = ${Util.fmt(r001, 3)} · LR = ${f2(LR)} km · χ = ${f1(chi)}°`, v001, ''),
+        Util.step('Affaiblissement dépassé 0,01 % de l’année', 'A0,01 = γR · LR · ν0,01   (éq. 6 et 7)', `LE = ${f2(LE)} km`, A001, 'dB'),
+        Util.step(`Affaiblissement dépassé ${Util.fmt(p, 3)} % de l’année`, 'Ap = A0,01·(p/0,01)^−(0,655 + 0,033 ln p − 0,045 ln A0,01 − β(1 − p) sin θ)   (éq. 8)', `β = ${Util.fmt(beta, 4)}`, A, 'dB'),
+      ];
+      return { A, A001, Ls, LG, gR, k, alpha, r001, zeta, LR, chi, v001, LE, beta, steps };
+    },
+
+    /**
+     * Évanouissement par scintillation troposphérique dépassé p % du temps (UIT-R P.618-14 § 2.4.1,
+     * éq. 42 à 49), élévation ≥ 5°, 0,01 < p ≤ 50 %. o : fGHz, elDeg, dM (diamètre), eta (rendement,
+     * 0,5 par défaut), nwet (terme humide médian, P.453), p.
+     */
+    scintillationP618(o) {
+      const th = Util.deg2rad(Math.max(o.elDeg, 5));
+      const s = Math.sin(th);
+      const sref = 3.6e-3 + 1e-4 * o.nwet; // éq. 42
+      const L = (2 * 1000) / (Math.sqrt(s * s + 2.35e-4) + s); // éq. 43, hL = 1 000 m
+      const Deff = Math.sqrt(o.eta || 0.5) * o.dM; // éq. 44
+      const x = (1.22 * Deff * Deff * o.fGHz) / L; // éq. 46
+      const arg = 3.86 * Math.pow(x * x + 1, 11 / 12) * Math.sin((11 / 6) * Math.atan(1 / x)) - 7.08 * Math.pow(x, 5 / 6);
+      if (!(arg > 0)) return { A: 0, sigma: 0, g: 0, steps: [] };
+      const g = Math.sqrt(arg); // éq. 45
+      const sigma = (sref * Math.pow(o.fGHz, 7 / 12) * g) / Math.pow(s, 1.2); // éq. 47
+      const lp = Math.log10(Math.min(o.p, 50)); // éq. 48 appliquée telle quelle sous 0,01 % (comme les exemples de validation de l’UIT)
+      const a = -0.061 * lp * lp * lp + 0.072 * lp * lp - 1.71 * lp + 3.0; // éq. 48
+      const A = a * sigma; // éq. 49
+      return {
+        A,
+        sigma,
+        g,
+        steps: [Util.step('Scintillation troposphérique', 'σ = σref·f^(7/12)·g(x) / (sin θ)^1,2 avec σref = 3,6·10⁻³ + 10⁻⁴·Nwet ; A(p) = a(p)·σ   (UIT-R P.618-14, éq. 42 à 49)', `Nwet = ${f1(o.nwet)} (P.453) · D = ${f2(o.dM)} m · η = ${f2(o.eta || 0.5)} · g(x) = ${Util.fmt(g, 3)}`, A, 'dB')],
+      };
+    },
+
+    /** Coefficient d'absorption de l'eau liquide des nuages Kl (UIT-R P.840-9, éq. 2 à 10), (dB/km)/(g/m³). */
+    klP840(fGHz, TK) {
+      const th = 300 / TK;
+      const e0 = 77.66 + 103.3 * (th - 1);
+      const e1 = 0.0671 * e0;
+      const e2 = 3.52;
+      const fp = 20.2 - 146 * (th - 1) + 316 * (th - 1) * (th - 1);
+      const fs = 39.8 * fp;
+      const f = fGHz;
+      const e2s = (f * (e0 - e1)) / (fp * (1 + (f / fp) * (f / fp))) + (f * (e1 - e2)) / (fs * (1 + (f / fs) * (f / fs)));
+      const e1s = (e0 - e1) / (1 + (f / fp) * (f / fp)) + (e1 - e2) / (1 + (f / fs) * (f / fs)) + e2;
+      const eta = (2 + e1s) / e2s;
+      return (0.819 * f) / (e2s * (1 + eta * eta));
+    },
+    /** Coefficient d'absorption massique KL (UIT-R P.840-9, éq. 12), dB/mm. */
+    kLP840(fGHz) {
+      const f = fGHz;
+      return SatPhysics.klP840(f, 273.75) * (0.1522 * Math.exp(-Math.pow(f + 23.9589, 2) / 3.2991e3) + 11.51 * Math.exp(-Math.pow(f - 219.2096, 2) / 2.7595e6) - 10.4912);
+    },
+    /**
+     * Affaiblissement dû aux nuages dépassé p % du temps, approximation log-normale
+     * (UIT-R P.840-9 § 3.3, éq. 15) : mL, sL (paramètres log-normaux), PL (probabilité de nuages, %).
+     */
+    nuagesP840(fGHz, elDeg, p, mL, sL, PL) {
+      if (!(PL > 0.02) || p >= PL) return 0;
+      return (SatPhysics.kLP840(fGHz) * Math.exp(mL + sL * SatPhysics.qInv(p / PL))) / Math.sin(Util.deg2rad(Math.max(elDeg, 5)));
+    },
+    /** Fonction de répartition complémentaire de la loi normale réduite Q(x) et son inverse (UIT-R P.1057). */
+    qNormale(x) {
+      // erfc par développement de Chebyshev (Numerical Recipes, erreur relative < 1,2·10⁻⁷), affiné ci-dessous
+      const z = Math.abs(x) / Math.SQRT2;
+      const t = 1 / (1 + 0.5 * z);
+      const r = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+      const q = r / 2;
+      return x >= 0 ? q : 1 - q;
+    },
+    qInv(y) {
+      // Inverse de Q par la méthode de Newton sur ln Q (convergence en quelques itérations)
+      let x = y < 0.5 ? Math.sqrt(-2 * Math.log(y)) - 0.8 : 0;
+      for (let i = 0; i < 60; i++) {
+        const q = SatPhysics.qNormale(x);
+        const d = Math.exp((-x * x) / 2) / Math.sqrt(2 * Math.PI);
+        const dx = (q - y) / d;
+        x += dx;
+        if (Math.abs(dx) < 1e-12) break;
+      }
+      return x;
+    },
+    /**
+     * Affaiblissement total dépassé p % du temps (UIT-R P.618-14 § 2.5, éq. 65 à 68) :
+     * AT = AG + √((AR + AC)² + AS²) pour 0,001 ≤ p ≤ 5 % ; AG + √(AC² + AS²) pour 5 < p ≤ 50 %,
+     * avec AC(p) = AC(5 %) et AG = gaz moyen pour p < 5 %. comp(p) → { AR, AC, AS } ; AG constant.
+     */
+    totalP618(p, AG, comp) {
+      const c = comp(p);
+      const AC = p < 5 ? comp(5).AC : c.AC;
+      return p <= 5 ? AG + Math.sqrt((c.AR + AC) * (c.AR + AC) + c.AS * c.AS) : AG + Math.sqrt(AC * AC + c.AS * c.AS);
+    },
+    /** Pourcentage de l'année où l'affaiblissement total dépasse la marge (dB) : p tel que AT(p) = marge, 0,001 à 50 %. */
+    pourcentageP618(margeDb, AT) {
+      if (!(margeDb > 0)) return 100;
+      if (AT(50) >= margeDb) return 50;
+      if (AT(0.001) <= margeDb) return 0.001 * Math.pow(10, -(margeDb - AT(0.001)) / 10);
+      let lo = Math.log10(0.001);
+      let hi = Math.log10(50);
+      for (let i = 0; i < 60; i++) {
+        const m = (lo + hi) / 2;
+        if (AT(Math.pow(10, m)) > margeDb) lo = m;
+        else hi = m;
+      }
+      return Math.pow(10, (lo + hi) / 2);
+    },
+
+    /**
+     * Gaz moyen au-dessus d'une station (UIT-R P.676-13 annexe 1), avec mémoire des résultats :
+     * cl = { rho, TK } (P.836, P.1510 ; à défaut ρ = 7,5 g/m³ et T de la P.835).
+     */
+    gazStation(fGHz, elDeg, hsKm, cl) {
+      const sol = RP.atmosphereP835(hsKm * 1000);
+      const TK = cl.TK || sol.TK;
+      const cle = [fGHz, Math.round(elDeg * 100) / 100, cl.rho, hsKm, TK].join('|');
+      const m = SatPhysics._gaz || (SatPhysics._gaz = new Map());
+      if (!m.has(cle)) {
+        if (m.size > 500) m.clear();
+        m.set(cle, RP.gazObliqueP676(fGHz, Math.max(elDeg, 5), cl.rho, hsKm, { TK, pHpa: sol.pHpa }).A);
+      }
+      return m.get(cle);
+    },
+
+    /**
+     * Disponibilité d'une direction (UIT-R P.618-14) : pourcentage de l'année où l'affaiblissement
+     * total AT(p) (§ 2.5 : gaz, pluie, nuages, scintillation) à la station émettrice (montant) ou
+     * réceptrice (descendant) fait passer Es/N0 sous le seuil. Les deux sites étant indépendants,
+     * les pourcentages s'ajoutent. es(Aup, Adown) → Es/N0 total (dB) ; seuil (dB).
+     */
+    dispoDirection(o) {
+      const marge = (AT, cote) => {
+        // plus petit affaiblissement supplémentaire qui fait passer sous le seuil (Es/N0 décroît avec A)
+        if (o.es(0, 0) < o.seuil) return 0;
+        let lo = 0;
+        let hi = 60;
+        if ((cote === 'up' ? o.es(hi, 0) : o.es(0, hi)) >= o.seuil) return Infinity;
+        for (let i = 0; i < 50; i++) {
+          const m = (lo + hi) / 2;
+          if ((cote === 'up' ? o.es(m, 0) : o.es(0, m)) >= o.seuil) lo = m;
+          else hi = m;
+        }
+        return (lo + hi) / 2;
+      };
+      const mUp = marge(o.ATup, 'up');
+      const mDown = marge(o.ATdown, 'down');
+      // AT(p) − AG : l'affaiblissement moyen des gaz est déjà dans le bilan par ciel clair
+      const pUp = mUp === 0 ? 100 : mUp === Infinity ? 0 : SatPhysics.pourcentageP618(mUp + o.AGup, o.ATup);
+      const pDown = mDown === 0 ? 100 : mDown === Infinity ? 0 : SatPhysics.pourcentageP618(mDown + o.AGdown, o.ATdown);
+      const total = Math.min(100, pUp + pDown);
+      return { margeUp: mUp, margeDown: mDown, pUp, pDown, total, dispo: 100 - total };
+    },
+
     /** Absorption gazeuse sur trajet oblique (dB) : A ≈ γ_sol × h_eq / sin E. */
     slantGasAttenuationDb(fGHz, elevationDeg) {
       const el = Math.max(elevationDeg, 5);
@@ -636,14 +833,19 @@
       /* --- Atmosphère --- */
       const rainR = remote.rainMmH || 0;
       const rainH = hub.rainMmH || 0;
-      const rainRUp = SatPhysics.slantRainAttenuation(band.upGHz, rainR, geoR.elevation, remote.altKm || 0.3, band.polarization);
-      const rainRDown = SatPhysics.slantRainAttenuation(band.downGHz, rainR, geoR.elevation, remote.altKm || 0.3, band.polarization);
-      const rainHUp = SatPhysics.slantRainAttenuation(band.upGHz, rainH, geoH.elevation, hub.altKm || 0.3, band.polarization);
-      const rainHDown = SatPhysics.slantRainAttenuation(band.downGHz, rainH, geoH.elevation, hub.altKm || 0.3, band.polarization);
-      const gasRUp = SatPhysics.slantGasAttenuationDb(band.upGHz, geoR.elevation);
-      const gasRDown = SatPhysics.slantGasAttenuationDb(band.downGHz, geoR.elevation);
-      const gasHUp = SatPhysics.slantGasAttenuationDb(band.upGHz, geoH.elevation);
-      const gasHDown = SatPhysics.slantGasAttenuationDb(band.downGHz, geoH.elevation);
+      // Modèles UIT (p.uit) : gaz UIT-R P.676-13 annexe 1 au-dessus de chaque station, hauteur de pluie P.839
+      const U = p.uit || null;
+      const hRR = U && U.remote.hRKm;
+      const hRH = U && U.hub.hRKm;
+      const rainRUp = SatPhysics.slantRainAttenuation(band.upGHz, rainR, geoR.elevation, remote.altKm || 0.3, band.polarization, hRR);
+      const rainRDown = SatPhysics.slantRainAttenuation(band.downGHz, rainR, geoR.elevation, remote.altKm || 0.3, band.polarization, hRR);
+      const rainHUp = SatPhysics.slantRainAttenuation(band.upGHz, rainH, geoH.elevation, hub.altKm || 0.3, band.polarization, hRH);
+      const rainHDown = SatPhysics.slantRainAttenuation(band.downGHz, rainH, geoH.elevation, hub.altKm || 0.3, band.polarization, hRH);
+      const gaz = (f, geo, st, cl) => (cl ? SatPhysics.gazStation(f, geo.elevation, st.altKm || 0.3, cl) : SatPhysics.slantGasAttenuationDb(f, geo.elevation));
+      const gasRUp = gaz(band.upGHz, geoR, remote, U && U.remote);
+      const gasRDown = gaz(band.downGHz, geoR, remote, U && U.remote);
+      const gasHUp = gaz(band.upGHz, geoH, hub, U && U.hub);
+      const gasHDown = gaz(band.downGHz, geoH, hub, U && U.hub);
 
       /* --- G/T des stations (avec bruit de ciel dû à la pluie) --- */
       const gtOf = (rf, station, geo, rainDownDb, label) => {
@@ -805,7 +1007,7 @@
       };
 
       // ALLER (Forward / Outbound) : Hub → Satellite → VSAT
-      const forward = direction({
+      const cfgF = {
         txName: 'Hub, HPA ' + hub.hpaW + ' W',
         txPowerW: hub.hpaW,
         txRf: rfH,
@@ -822,9 +1024,10 @@
         polLoss: lossSkew,
         symbolRateMsps: (p.forward && p.forward.symbolRateMsps) || 30,
         maxModcod: (p.forward && p.forward.maxModcod) || '32APSK 9/10',
-      });
+      };
+      const forward = direction(cfgF);
       // RETOUR (Return / Inbound) : VSAT → Satellite → Hub
-      const ret = direction({
+      const cfgR = {
         txName: 'VSAT, BUC ' + remote.bucW + ' W',
         txPowerW: remote.bucW,
         txRf: rfR,
@@ -841,7 +1044,79 @@
         polLoss: lossSkew,
         symbolRateMsps: (p.ret && p.ret.symbolRateMsps) || 2,
         maxModcod: (p.ret && p.ret.maxModcod) || '8PSK 3/4',
-      });
+      };
+      const ret = direction(cfgR);
+
+      /* --- Modèles UIT : disponibilité annuelle de chaque direction (UIT-R P.618-14) --- */
+      if (U && !p._reference) {
+        const station = (f, geo, st, cl, dM) => {
+          const AG = gaz(f, geo, st, cl);
+          const el = geo.elevation;
+          const hs = st.altKm || 0.3;
+          const comp = (pp) => ({
+            AR: cl.r001 > 0 && cl.hRKm ? SatPhysics.pluieP618({ fGHz: f, elDeg: el, hsKm: hs, hRKm: cl.hRKm, latDeg: st.lat, r001: cl.r001, tauDeg: U.tauDeg, p: Math.min(pp, 5) }).A : 0,
+            AC: cl.nuages ? SatPhysics.nuagesP840(f, el, pp, cl.nuages.mL, cl.nuages.sL, cl.nuages.PL) : 0,
+            AS: cl.nwet > 0 ? SatPhysics.scintillationP618({ fGHz: f, elDeg: el, dM, eta: 0.5, nwet: cl.nwet, p: pp }).A : 0,
+          });
+          return { f, el, hs, cl, dM, AG, comp, AT: (pp) => SatPhysics.totalP618(pp, AG, comp) };
+        };
+        const etapes = (nom, s) => {
+          const r = s.cl.r001 > 0 && s.cl.hRKm ? SatPhysics.pluieP618({ fGHz: s.f, elDeg: s.el, hsKm: s.hs, hRKm: s.cl.hRKm, latDeg: s.lat, r001: s.cl.r001, tauDeg: U.tauDeg, p: 0.01 }) : null;
+          const c = s.comp(0.01);
+          const ac5 = s.comp(5).AC;
+          return (r ? r.steps.slice(0, 4).map((x) => Object.assign({}, x, { label: `${nom} — ${x.label}` })) : []).concat([
+            Util.step(
+              `${nom} — affaiblissement total dépassé 0,01 % de l’année`,
+              'AT = AG + √((AR + AC)² + AS²), AC = AC(5 %)   (UIT-R P.618-14, éq. 65 et 67)',
+              `f = ${f2(s.f)} GHz · AG = ${f2(s.AG)} dB (P.676-13 annexe 1) · AR = ${f2(c.AR)} dB · AC(5 %) = ${f2(ac5)} dB (P.840-9) · AS = ${f2(c.AS)} dB (scintillation)`,
+              s.AT(0.01),
+              'dB'
+            ),
+          ]);
+        };
+        for (const [dir, cfg, tx, rx, txCl, rxCl, rxRf, rxSt, rxNom, txNom] of [
+          [forward, cfgF, hub, remote, U.hub, U.remote, rfR, remote, 'VSAT', 'Hub'],
+          [ret, cfgR, remote, hub, U.remote, U.hub, rfH, hub, 'Hub', 'VSAT'],
+        ]) {
+          const sUp = Object.assign(station(band.upGHz, cfg.txGeo, tx, txCl, tx.dishM), { lat: tx.lat });
+          const sDown = Object.assign(station(band.downGHz, cfg.rxGeo, rx, rxCl, rx.dishM), { lat: rx.lat });
+          const acmDir = acm;
+          const seuil = (acmDir ? MODCODS[0] : SatPhysics.getModcod(cfg.maxModcod)).esn0 + IMPLEMENTATION_MARGIN_DB;
+          const es = (aUp, aDown) =>
+            direction(
+              Object.assign({}, cfg, {
+                rainUp: { total: aUp, steps: [] },
+                rainDown: { total: aDown, steps: [] },
+                rxGt: gtOf(rxRf, rxSt, cfg.rxGeo, aDown, rxNom),
+                hiddenUp: 0,
+                hiddenDown: 0,
+              })
+            ).cnTotal;
+          const d = SatPhysics.dispoDirection({ es, seuil, ATup: sUp.AT, ATdown: sDown.AT, AGup: sUp.AG, AGdown: sDown.AG });
+          d.seuil = seuil;
+          d.steps = etapes(`Montant (${txNom})`, sUp)
+            .concat(etapes(`Descendant (${rxNom})`, sDown))
+            .concat([
+              Util.step(
+                'Marges contre l’affaiblissement (ciel clair)',
+                `Affaiblissement supplémentaire qui fait passer Es/N0 sous ${f2(seuil)} dB (${acmDir ? 'MODCOD le plus robuste, ACM' : 'MODCOD fixe'}), bruit de ciel compris au descendant`,
+                `montant ${Number.isFinite(d.margeUp) ? f1(d.margeUp) + ' dB' : '> 60 dB'} · descendant ${Number.isFinite(d.margeDown) ? f1(d.margeDown) + ' dB' : '> 60 dB'}`,
+                Math.min(d.margeUp, d.margeDown),
+                'dB'
+              ),
+              Util.step(
+                'Indisponibilité annuelle de la direction',
+                'p = p_montant + p_descendant, avec AT(p) − AG = marge   (UIT-R P.618-14 § 2.5, sites indépendants)',
+                `p_montant = ${Util.fmt(d.pUp, 4)} % · p_descendant = ${Util.fmt(d.pDown, 4)} %`,
+                d.total,
+                '%',
+                `Disponibilité ${Util.fmt(d.dispo, 4)} %, soit ${RP.downtimeText((d.total / 100) * 365.25 * 86400)} de coupure par an.`
+              ),
+            ]);
+          dir.dispoUit = d;
+          dir.steps = dir.steps.concat(d.steps);
+        }
+      }
 
       /* --- Latence --- */
       const latency = SatPhysics.latency(orbit, geoR.slantRangeKm, geoH.slantRangeKm);

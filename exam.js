@@ -158,6 +158,18 @@
     });
   }
 
+  /** Vérifie un sujet à son chargement : un fichier abîmé est refusé avant l'épreuve (aucun détail du réseau n'est affiché). */
+  function controlerSujet(j) {
+    const casse = new Error('fichier abîmé : sujet incomplet ou illisible. Demandez une nouvelle copie du fichier.');
+    if (!Array.isArray(j.exercises) || !Array.isArray(j.tps) || !(Number(j.durationMin) > 0)) throw casse;
+    if (Number(j.version) > 1) throw new Error('ce sujet vient d’une version plus récente : mettez l’application à jour.');
+    if (!j.pratique) return;
+    try {
+      MBV.Projet.lire(dec(j.pratique.data).topo);
+    } catch (err) {
+      throw casse;
+    }
+  }
   /** Index des exercices : id → { exo, serie, num } (avec ou sans réponses selon la version). */
   function exoIndex() {
     const idx = {};
@@ -228,6 +240,7 @@
       try {
         const j = await readFile(f);
         if (j.format !== SUJET_FORMAT) throw new Error('ce fichier n’est pas un sujet d’examen MicroWave, BLR & VSAT Lab.');
+        controlerSujet(j);
         pendingSujet = j;
         render(ctx);
       } catch (err) {
@@ -344,6 +357,12 @@
     if (j.format === SUJET_FORMAT) {
       if (exam) {
         api.toast('Un examen est déjà en cours : rendez d’abord votre copie.', 'warn');
+        return true;
+      }
+      try {
+        controlerSujet(j);
+      } catch (err) {
+        api.toast('Sujet refusé : ' + err.message, 'error');
         return true;
       }
       pendingSujet = j;

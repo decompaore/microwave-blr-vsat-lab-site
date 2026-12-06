@@ -2429,6 +2429,156 @@
     },
   });
 
+  /* =================== TP 22 =================== */
+  const bond22 = (api) => st(api, 'ANT-OUAGA', 'ANT-ZINIARE');
+  const vsat22 = (api) => {
+    const l = api.link('Satellite GEO', 'Antenne VSAT Mine');
+    return l && l.state && l.state.result ? l.state.result : null;
+  };
+  const dispoTxt = (a) => (a ? `${f(a.nominal.availPct, 4)} % (${MBV.RadioPhysics.downtimeText(a.nominal.downtimeS)} par an)` : '—');
+  const uitTxt = () => {
+    const C = MBV.CartesUIT;
+    const n = C && C.magasin ? C.magasin.cartes.length : 0;
+    return n ? `${n} carte(s) UIT en mémoire` : 'aucune carte UIT en mémoire sur ce poste';
+  };
+  LABS.push({
+    id: 'tp22',
+    
+    num: 'TP 22',
+    title: 'Modèles UIT-R complets : du climat indicatif aux cartes de l’UIT',
+    subtitle: 'Bond FH de 33 km à 8 GHz et liaison VSAT Ku : cartes numériques, P.530-19, P.841, P.618-14',
+    duration: '3 h',
+    tags: ['fh', 'vsat'],
+    mode: 'design',
+    level: 'Master / Ingénieur',
+    context:
+      '<p>Un opérateur prolonge son réseau de transmission de <b>Ouagadougou</b> vers <b>Ziniaré</b> par un faisceau hertzien de <b>34 km</b> à 8 GHz (paraboles de 1,2 m, 256QAM, canal de 28 MHz). Il raccorde aussi une mine du Nord par <b>VSAT en bande Ku</b> depuis son téléport. Le contrat impose une <b>disponibilité annuelle de 99,99 %</b> sur chaque liaison.</p><p>L’avant-projet a été fait avec les <b>modèles pédagogiques</b> du simulateur (climat soudano-sahélien, valeurs indicatives). Le bureau d’études vous demande de le reprendre avec les <b>modèles complets de l’UIT-R</b> : cartes numériques de la pluie, de la réfractivité et du climat, méthode de la P.530-19 pour les trajets multiples, P.618-14 pour la liaison satellite.</p><p class="small-muted">Les cartes de l’UIT ne sont pas fournies avec l’application : elles s’importent sur chaque poste (réglages du projet → Gérer les cartes UIT…). Sans elles, le simulateur garde les valeurs du climat choisi et le signale : les étapes restent faisables, les valeurs différeront de celles du corrigé.</p>',
+    objectives: [
+      'Lire les paramètres climatiques d’un lieu dans les cartes numériques de l’UIT-R (P.837, P.839, P.453, P.530, P.836, P.1510, P.840).',
+      'Comparer un calcul de disponibilité « indicatif » et un calcul selon les recommandations complètes, et expliquer les écarts.',
+      'Interpréter la méthode des trajets multiples de la P.530-19 (log K, dN75, dégagement hc, paramètre vsr) et la conversion de la P.841.',
+      'Atteindre un objectif de disponibilité en combinant hauteur d’antennes et diversité.',
+      'Lire la disponibilité d’une liaison VSAT selon la P.618-14 (pluie, nuages, scintillation, gaz).',
+    ],
+    releves: [
+      ['Disponibilité du bond, modèles pédagogiques', '%'],
+      ['R0,01, log K et dN75 à Ouagadougou (cartes)', ''],
+      ['p0 du bond : P.530-17 (pédagogique) / P.530-19', '%'],
+      ['Dégagement moyen hc et paramètre vsr', 'm / —'],
+      ['Disponibilité du bond, modèles UIT', '%'],
+      ['Configuration retenue (hauteur, diversité)', ''],
+      ['Disponibilité finale du bond', '%'],
+      ['Disponibilité VSAT aller / retour (P.618-14)', '%'],
+    ],
+    steps: [
+      {
+        title: 'L’avant-projet en modèles pédagogiques',
+        html: '<p>Sélectionnez le bond <b>ANT-OUAGA ↔ ANT-ZINIARE</b>, onglet <b>Bilan de liaison</b>, section <b>Disponibilité annuelle</b>. Relevez la marge, le facteur K, p0, R0,01 et la disponibilité. Sélectionnez ensuite la liaison <b>Satellite GEO ↔ Antenne VSAT Mine</b> : quelle disponibilité est indiquée ?</p>',
+        question: 'L’objectif de 99,99 % est-il atteint ? D’où viennent les valeurs de dN1 et de R0,01 utilisées ici ? Que manque-t-il au bilan VSAT ?',
+        check: (api) => {
+          const s = bond22(api);
+          if (!s || !s.availability) return { ok: false, msg: 'Bond introuvable.' };
+          const a = s.availability.ab;
+          return { ok: !!api.stats().tab_budget && api.settings().modeles !== 'uit', msg: `Modèles ${api.settings().modeles === 'uit' ? 'UIT' : 'pédagogiques'} · marge ${f(a.nominal.margin, 1)} dB · p0 = ${f(a.nominal.mp.p0, 1)} % · disponibilité ${dispoTxt(a)}${api.stats().tab_budget ? '' : ' · ouvrez l’onglet Bilan de liaison'}` };
+        },
+      },
+      {
+        title: 'Lire les cartes de l’UIT à Ouagadougou',
+        html: '<p>Cliquez sur le <b>fond du canevas</b>, puis <b>Gérer les cartes UIT…</b>. Si la liste est vide, importez les archives fournies par l’enseignant (P.837-8, P.839-4, P.453-14, P.530-19, P.836-6, P.1510-1, P.840-9 partie 14). Saisissez la position de Ouagadougou (<b>12,37 ; −1,52</b>) puis <b>Lire les valeurs</b>.</p>',
+        question: 'Relevez R0,01, h0, Nwet, log K, dN75, ρ et T. Comparez R0,01 à la valeur indicative du climat soudano-sahélien. Pourquoi chaque recommandation précise-t-elle son mode d’interpolation (UIT-R P.1144) ?',
+        check: (api) => ({ ok: !!api.stats().uit_lire, msg: api.stats().uit_lire ? `Valeurs lues (${uitTxt()}).` : `Ouvrez « Gérer les cartes UIT… » et lisez les valeurs à Ouagadougou (${uitTxt()}).` }),
+      },
+      {
+        title: 'Passer en modèles UIT-R complets',
+        html: '<p>Dans les réglages du projet, choisissez <b>Modèles de propagation : UIT-R complets</b>. Revenez au bilan du bond : la section disponibilité a changé de méthode. Lisez les éventuels avertissements (cartes absentes).</p>',
+        question: 'Comparez K, p0, R0,01, l’affaiblissement par les gaz et la disponibilité avec l’avant-projet. Le résultat vous surprend-il ?',
+        check: (api) => {
+          const s = bond22(api);
+          const uit = api.settings().modeles === 'uit';
+          return { ok: uit && !!s && !!s.availability, msg: uit ? `Modèles UIT-R complets · disponibilité ${dispoTxt(s && s.availability && s.availability.ab)} · ${uitTxt()}` : 'Choisissez « UIT-R complets » dans les réglages du projet.' };
+        },
+      },
+      {
+        title: 'Comprendre la méthode de la P.530-19',
+        html: '<p>Dans la disponibilité du bond, relevez <b>hc</b>, <b>vsr</b>, p0, pw (mois le plus défavorable) et sa conversion à l’année.</p><div class="formula">hc = (hr + he)/2 − d²/102 − ht   ;   vsr = min[(dN75/50)^1,8 · exp(−hc/(2,5·√d)), vsr,limite]<br>p0 = K · d^3,51 · (f² + 13)^0,447 · 10^(−0,376·tanh((hc − 147)/125) − 0,334·|εp|^0,39 − 0,00027·hL + 17,85·vsr)</div>',
+        question: 'Que représente hc ? Calculez le facteur 10^(17,85·vsr) et le terme en tanh pour hc = 34 m. Comment passe-t-on de pw (mois le plus défavorable) à p (année) avec la P.841 ?',
+        check: (api) => {
+          const s = bond22(api);
+          const n = s && s.availability ? s.availability.ab.nominal : null;
+          const hc = n && n.mp && n.mp.hc;
+          return { ok: !!n && !!n.it && api.settings().modeles === 'uit', msg: !n ? 'Bond introuvable.' : n.it ? (hc !== undefined ? `hc = ${f(hc, 1)} m · vsr = ${f(n.mp.vsr, 3)} · p0 = ${f(n.mp.p0, 0)} % · pw = ${f(n.mp.pwPct, 3)} %` : `Cartes log K / dN75 absentes : méthode P.530-17 (p0 = ${f(n.mp.p0, 1)} %)`) : 'Passez en modèles UIT-R complets.' };
+        },
+      },
+      {
+        title: 'Atteindre 99,99 %',
+        html: '<p>Cherchez une configuration qui atteint <b>99,99 %</b> en modèles UIT-R. Essayez successivement : des <b>antennes plus grandes</b> (1,8 m, 2,4 m) ; des antennes <b>plus hautes</b> (pylônes et antennes, jusqu’à 100 m) ; la <b>diversité d’espace</b> (1+1 SD) ou <b>de fréquence</b> (1+1 FD, Δf = 500 MHz) dans les paramètres du bond ; une combinaison.</p>',
+        question: 'Présentez vos essais dans un tableau (configuration, p0, disponibilité). Quelle solution recommandez-vous ? Pourquoi le diamètre des antennes est-il ici un levier faible ?',
+        check: (api) => {
+          const s = bond22(api);
+          const l = api.link('ANT-OUAGA', 'ANT-ZINIARE');
+          const prot = (l && l.props && l.props.protection) || '1+0';
+          const a = s && s.availability ? s.availability.ab : null;
+          const div = prot === '1+1 SD' || prot === '1+1 FD';
+          const ok = api.settings().modeles === 'uit' && !!a && a.meets && div;
+          return { ok, msg: a ? `${prot} · disponibilité ${dispoTxt(a)}${a.meets ? ' ≥ 99,99 % ✔' : ' < objectif'}${div ? '' : ' · ajoutez une diversité'}` : 'Bond introuvable.' };
+        },
+      },
+      {
+        title: 'La liaison VSAT selon la P.618-14',
+        html: '<p>Sélectionnez la liaison <b>Satellite GEO ↔ Antenne VSAT Mine</b>. En modèles UIT, le bilan de l’aller et du retour se termine par les affaiblissements dépassés 0,01 % de l’année à chaque station, les marges et la <b>disponibilité P.618-14</b>.</p>',
+        question: 'Relevez, pour chaque direction, les marges montante et descendante et la disponibilité. Quel maillon limite la liaison ? Quelle part de l’affaiblissement total à 0,01 % vient de la pluie ? Que proposez-vous pour gagner en disponibilité ?',
+        check: (api) => {
+          const r = vsat22(api);
+          const ok = !!r && !!r.forward.dispoUit && !!r.ret.dispoUit;
+          return { ok, msg: !r ? 'Liaison VSAT introuvable.' : ok ? `Aller ${f(r.forward.dispoUit.dispo, 4)} % · retour ${f(r.ret.dispoUit.dispo, 4)} % (P.618-14)` : 'Passez en modèles UIT-R complets.' };
+        },
+      },
+    ],
+    conclusion:
+      '<p>Les modèles complets de l’UIT-R ne sont pas « plus pessimistes » ou « plus optimistes » : ils sont <b>locaux</b>. Ici, la pluie de Ouagadougou est moins forte que la valeur de zone, mais le climat du Sahel (dN75 élevé) rend les trajets bas très sensibles aux trajets multiples. La P.530-19 relie cette sensibilité au <b>dégagement moyen hc</b> : la hauteur des antennes devient le premier levier, avant le diamètre. Pour une liaison VSAT en bande Ku, la pluie domine, et la P.618-14 permet de chiffrer la disponibilité de chaque direction. Ces méthodes sont celles des logiciels professionnels de planification ; le banc de validation du simulateur les compare aux exemples de l’UIT.</p>',
+    build() {
+      const nodes = [];
+      const links = [];
+      nodes.push(
+        N('tower', 'Relais Ouaga', 100, 560, { heightM: 50, groundM: 305 }),
+        N('tower', 'Relais Ziniaré', 1100, 560, { heightM: 50, groundM: 300 })
+      );
+      fhSite(nodes, links, 'Relais Ouaga', 'OUAGA', 100, 560, 'left', { band: '8', txPowerDbm: 30, channelMHz: 28, lossDb: 0.3 }, { diameterM: 1.2, polarization: 'V', heightM: 45 }, { maxMod: '256QAM' });
+      fhSite(nodes, links, 'Relais Ziniaré', 'ZINIARE', 1100, 560, 'right', { band: '8', txPowerDbm: 30, channelMHz: 28, lossDb: 0.3 }, { diameterM: 1.2, polarization: 'V', heightM: 45 }, { maxMod: '256QAM' });
+      links.push(Lk('ANT-OUAGA', 'ANT-ZINIARE', { protection: '1+0' }));
+      nodes.push(N('router', 'Routeur Ouaga', 40, 700, { loopback: '10.255.0.1' }), N('router', 'Routeur Ziniaré', 1160, 700, { loopback: '10.255.0.2' }));
+      links.push(Lk('IDU-OUAGA', 'Routeur Ouaga'), Lk('IDU-ZINIARE', 'Routeur Ziniaré'));
+      nodes.push(N('server', 'Cœur réseau', 40, 830, { ip: '10.0.0.1' }), N('gnodeb', 'Sites mobiles Ziniaré', 1160, 830, { ip: '10.0.0.20' }));
+      links.push(Lk('Routeur Ouaga', 'Cœur réseau'), Lk('Routeur Ziniaré', 'Sites mobiles Ziniaré'));
+      // Liaison VSAT Ku du téléport vers une mine du Nord (pointage automatique)
+      nodes.push(
+        N('satellite', 'Satellite GEO', 620, 60, { orbit: 'GEO', band: 'Ku', lonDeg: 7, elevationDeg: 60 }),
+        N('hub', 'Téléport Ouaga', 320, 380, { coordMode: 'manual', lat: 12.37, lon: -1.53, dishM: 7.3, hpaW: 200, lnbNfDb: 0.6 }),
+        N('vsatAntenna', 'Antenne VSAT Mine', 860, 300, { coordMode: 'manual', lat: 14.2, lon: -0.4, dishM: 1.8, groundM: 280, autoPoint: true }),
+        N('buc', 'BUC 4 W', 800, 400, { powerW: 4 }),
+        N('lnb', 'LNB', 920, 400, { nfDb: 0.8 }),
+        N('vsatModem', 'Modem VSAT', 860, 480, { retSymbolRate: 2, retMaxModcod: '8PSK 3/4' }),
+        N('ruralSite', 'Site minier', 1000, 480, { ip: '10.20.0.10', prefix: 24, gateway: '10.20.0.1' })
+      );
+      links.push(
+        Lk('Satellite GEO', 'Téléport Ouaga'),
+        Lk('Satellite GEO', 'Antenne VSAT Mine'),
+        Lk('Antenne VSAT Mine', 'BUC 4 W'),
+        Lk('Antenne VSAT Mine', 'LNB'),
+        Lk('BUC 4 W', 'Modem VSAT'),
+        Lk('LNB', 'Modem VSAT'),
+        Lk('Modem VSAT', 'Site minier'),
+        Lk('Téléport Ouaga', 'Routeur Ouaga', { capacityMbps: 10000 }, 'fiber')
+      );
+      return {
+        settings: { scaleKm: 1.7, rainMmH: 0, climate: 'soudanien', availObjective: 99.99 },
+        nodes,
+        links,
+        flows: [Fl('Sites mobiles Ziniaré', 'Cœur réseau', 150, 'data', 'Trafic agrégé des sites mobiles'), Fl('Site minier', 'Cœur réseau', 2, 'data', 'Données de la mine')],
+      };
+    },
+  });
+
   /* --- Direct-to-Device : scénarios d'usage opérateur mobile --- */
   /**
    * Cœur d'un opérateur mobile : cœur EPC/5GC, serveur, station sol NTN (fibre) et,

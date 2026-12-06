@@ -69,6 +69,7 @@
   const UE_ANTENNA_TEMP_K = 290; // terminal omnidirectionnel (TR 38.821)
   const POL_MISMATCH_DB = 3; // antenne linéaire du terminal / polarisation circulaire du satellite
   const SHADOW_QUANTILE = 1.28; // marge d'ombrage couvrant 90 % des emplacements
+  const VTEC_HYPOTHESE = 5e17; // el/m² (50 TECU) : contenu électronique vertical de jour, zone équatoriale, activité solaire élevée (P.531 : 10¹⁶ à 10¹⁸)
   const SCAN_EXPONENT = 1.2; // perte de balayage d'un réseau actif : cos^n
   const RB_KHZ = 180; // bloc de ressources LTE / NR à 15 kHz : 12 × 15 kHz
   const OVERHEAD = 0.25; // signalisation, signaux de référence, préfixe cyclique
@@ -260,6 +261,44 @@
   ];
 
   /**
+   * 3GPP TR 38.811 V15.4.0 § 6.6 (modèles UIT complets) : probabilité de visibilité
+   * directe (tableau 6.6.1-1, %) et ombrage / encombrement (tableaux 6.6.2-1 à 6.6.2-3,
+   * dB) par scénario et par bande : [élévation, σ_SF LOS, σ_SF NLOS, CL NLOS].
+   */
+  const TR38811 = {
+    elevations: [10, 20, 30, 40, 50, 60, 70, 80, 90],
+    pLos: {
+      urbainDense: [28.2, 33.1, 39.8, 46.8, 53.7, 61.2, 73.8, 82.0, 98.1],
+      urbain: [24.6, 38.6, 49.3, 61.3, 72.6, 80.5, 91.9, 96.8, 99.2],
+      rural: [78.2, 86.9, 91.9, 92.9, 93.5, 94.0, 94.9, 95.2, 99.8],
+    },
+    sf: {
+      urbainDense: {
+        S: [[3.5, 15.5, 34.3], [3.4, 13.9, 30.9], [2.9, 12.4, 29.0], [3.0, 11.7, 27.7], [3.1, 10.6, 26.8], [2.7, 10.5, 26.2], [2.5, 10.1, 25.8], [2.3, 9.2, 25.5], [1.2, 9.2, 25.5]],
+        Ka: [[2.9, 17.1, 44.3], [2.4, 17.1, 39.9], [2.7, 15.6, 37.5], [2.4, 14.6, 35.8], [2.4, 14.2, 34.6], [2.7, 12.6, 33.8], [2.6, 12.1, 33.3], [2.8, 12.3, 33.0], [0.6, 12.3, 32.9]],
+      },
+      urbain: {
+        S: [[4, 6, 34.3], [4, 6, 30.9], [4, 6, 29.0], [4, 6, 27.7], [4, 6, 26.8], [4, 6, 26.2], [4, 6, 25.8], [4, 6, 25.5], [4, 6, 25.5]],
+        Ka: [[4, 6, 44.3], [4, 6, 39.9], [4, 6, 37.5], [4, 6, 35.8], [4, 6, 34.6], [4, 6, 33.8], [4, 6, 33.3], [4, 6, 33.0], [4, 6, 32.9]],
+      },
+      rural: {
+        S: [[1.79, 8.93, 19.52], [1.14, 9.08, 18.17], [1.14, 8.78, 18.42], [0.92, 10.25, 18.28], [1.42, 10.56, 18.63], [1.56, 10.74, 17.68], [0.85, 10.17, 16.5], [0.72, 11.52, 16.3], [0.72, 11.52, 16.3]],
+        Ka: [[1.9, 10.7, 29.5], [1.6, 10.0, 24.6], [1.9, 11.2, 21.9], [2.3, 11.6, 20.0], [2.7, 11.8, 18.7], [3.1, 10.8, 17.8], [3.0, 10.8, 17.2], [3.6, 10.8, 16.9], [0.4, 10.8, 16.8]],
+      },
+    },
+  };
+  const ZONES = {
+    urbainDense: 'Urbain dense',
+    urbain: 'Urbain',
+    rural: 'Suburbain ou rural',
+  };
+  /** Pénétration dans les bâtiments (UIT-R P.2109-2, tableau 1, vérifié sur le texte) : r, s, t, u, v, w, x, y, z. */
+  const P2109 = {
+    traditionnel: { r: 12.64, s: 3.72, t: 0.96, u: 9.6, v: 2.0, w: 9.1, x: -3.0, y: 4.5, z: -2.0 },
+    thermique: { r: 28.19, s: -3.0, t: 8.48, u: 13.5, v: 3.8, w: 27.8, x: -2.9, y: 9.4, z: -2.1 },
+  };
+
+  /**
    * Table CQI LTE (TS 36.213, tableau 7.2.3-1) : efficacité spectrale
    * (bit/s/Hz) et SNR requis indicatif (BLER 10 %, canal AWGN).
    */
@@ -405,6 +444,74 @@
       return 0.04 / Math.max(Math.sin(Util.deg2rad(elevationDeg)), 0.1);
     },
 
+    /* ---------------- Modèles UIT complets : 3GPP TR 38.811 § 6.6, UIT-R P.2109 ---------------- */
+
+    TR38811,
+    ZONES,
+    P2109,
+    /**
+     * Ombrage et encombrement du TR 38.811 (§ 6.6.1 et 6.6.2) : scénario (urbainDense, urbain, rural),
+     * bande S (< 6 GHz) ou Ka, valeurs à l'angle de référence le plus proche (10° à 90°, pas de 10°).
+     */
+    ombrageTR38811(elevationDeg, zone, fMHz, los = true) {
+      const z = TR38811.pLos[zone] ? zone : 'rural';
+      const i = Util.clamp(Math.round(elevationDeg / 10) - 1, 0, 8);
+      const bande = fMHz < 6000 ? 'S' : 'Ka';
+      const [sfLos, sfNlos, cl] = TR38811.sf[z][bande][i];
+      const sigma = los ? sfLos : sfNlos;
+      return { zone: z, bande, elRef: TR38811.elevations[i], pLos: TR38811.pLos[z][i], sigma, clutterDb: los ? 0 : cl, marginDb: SHADOW_QUANTILE * sigma };
+    },
+    /**
+     * Scintillation ionosphérique du TR 38.811 § 6.6.6.1.4 (modèle « Gigahertz ») : à moins de 20°
+     * de latitude, A_IS = P_fluc / √2 avec P_fluc = 1,1 dB à 4 GHz (99 %, courbe P3), ramené en
+     * (f / 4 GHz)^−1,5 (soit 2,2 dB à 2 GHz) ; nulle au-delà.
+     */
+    scintIonoTR38811(fMHz, latDeg) {
+      if (Math.abs(latDeg) > 20) return 0;
+      return (1.1 * Math.pow(fMHz / 4000, -1.5)) / Math.SQRT2;
+    },
+    /**
+     * Pénétration dans un bâtiment non dépassée pour la probabilité P (UIT-R P.2109-2, éq. 1 à 10),
+     * type 'traditionnel' ou 'thermique' (haute efficacité thermique), élévation θ (°).
+     */
+    penetrationP2109(fGHz, elDeg, P = 0.5, type = 'traditionnel') {
+      const c = P2109[type] || P2109.traditionnel;
+      const lf = Math.log10(fGHz);
+      const Lh = c.r + c.s * lf + c.t * lf * lf;
+      const Le = 0.212 * Math.abs(elDeg);
+      const mu1 = Lh + Le;
+      const mu2 = c.w + c.x * lf;
+      const s1 = c.u + c.v * lf;
+      const s2 = c.y + c.z * lf;
+      const Finv = -SP.qInv(P); // inverse de la loi normale cumulée : F⁻¹(P) = −Q⁻¹(P)
+      const A = Finv * s1 + mu1;
+      const B = Finv * s2 + mu2;
+      const C = -3.0;
+      return { L: 10 * Math.log10(Math.pow(10, 0.1 * A) + Math.pow(10, 0.1 * B) + Math.pow(10, 0.1 * C)), Lh, Le, mu1, mu2, s1, s2 };
+    },
+
+    /**
+     * Effets ionosphériques de la traversée (UIT-R P.531-16 § 4.3 et 4.4) pour un contenu électronique
+     * vertical vtec (el/m²) : facteur d'obliquité d'une couche mince à 350 km, N_T = vtec·M,
+     * retard de groupe t = 1,345·N_T/f²·10⁻⁷ s (f en Hz, éq. 6), rotation de Faraday
+     * θ = 2,36·10⁻¹⁴·B_av·N_T/f² rad (f en GHz, B_av = 50 µT, éq. 4), XPD = −20·log(tan θ) (éq. 5).
+     */
+    ionoP531(fMHz, elDeg, vtec = VTEC_HYPOTHESE) {
+      const R = 6371;
+      const hI = 350;
+      const c = ((R * Math.cos(Util.deg2rad(Math.max(elDeg, 0)))) / (R + hI)) ** 2;
+      const M = 1 / Math.sqrt(1 - c);
+      const NT = vtec * M;
+      const fHz = fMHz * 1e6;
+      const fGHz = fMHz / 1000;
+      const retardS = (1.345 * NT * 1e-7) / (fHz * fHz);
+      const theta = (2.36e-14 * 50e-6 * NT) / (fGHz * fGHz);
+      const tours = theta / (2 * Math.PI);
+      const thetaMod = Math.abs(((theta + Math.PI / 2) % Math.PI) - Math.PI / 2); // rotation équivalente ramenée à [0, 90°]
+      const xpd = -20 * Math.log10(Math.max(Math.tan(thetaMod), 1e-6));
+      return { M, NT, retardNs: retardS * 1e9, faradayDeg: Util.rad2deg(theta), tours, xpd };
+    },
+
     /* ---------------- Débit ---------------- */
 
     /** Meilleur CQI pour un SNR ; null si SNR sous le CQI 1. */
@@ -508,19 +615,37 @@
       /* --- Propagation --- */
       const fslDl = RP.fslDb(d, band.dlMHz / 1000);
       const fslUl = RP.fslDb(d, band.ulMHz / 1000);
-      const atm = D2D.atmosphericDb(geo.elevation);
-      const scDl = D2D.ionoScintillationDb(band.dlMHz, lat);
-      const scUl = D2D.ionoScintillationDb(band.ulMHz, lat);
-      const sh = D2D.shadowing(geo.elevation, los);
+      // Modèles UIT (p.uit = { zone, batiment, rho, TK, altKm, nwet }) : 3GPP TR 38.811 § 6.6, UIT-R P.2109, P.676, P.618
+      const U = p.uit || null;
+      const elG = Math.max(geo.elevation, 5);
+      const gazU = (fMHz) => SP.gazStation(fMHz / 1000, elG, U.altKm || 0.3, { rho: U.rho, TK: U.TK });
+      const tropoU = (fMHz) => (fMHz >= 6000 && U.nwet > 0 ? SP.scintillationP618({ fGHz: fMHz / 1000, elDeg: elG, dM: 0.1, eta: 0.5, nwet: U.nwet, p: 1 }).A : 0);
+      const atmDl = U ? gazU(band.dlMHz) : D2D.atmosphericDb(geo.elevation);
+      const atmUl = U ? gazU(band.ulMHz) : atmDl;
+      const atm = atmDl;
+      const scDl = U ? D2D.scintIonoTR38811(band.dlMHz, lat) + tropoU(band.dlMHz) : D2D.ionoScintillationDb(band.dlMHz, lat);
+      const scUl = U ? D2D.scintIonoTR38811(band.ulMHz, lat) + tropoU(band.ulMHz) : D2D.ionoScintillationDb(band.ulMHz, lat);
+      const sh = U ? D2D.ombrageTR38811(geo.elevation, U.zone, band.dlMHz, los) : D2D.shadowing(geo.elevation, los);
+      const bel = U && env.id === 'interieur' ? D2D.penetrationP2109(band.dlMHz / 1000, geo.elevation, 0.5, U.batiment) : null;
+      const envDb = bel ? bel.L : env.lossDb;
       add('Propagation', st('bac', 'Affaiblissement en espace libre (descendant)', 'FSL = 32,45 + 20·log(d_km) + 20·log(f_MHz)', `FSL = 32,45 + 20·log(${f0(d)}) + 20·log(${f0(band.dlMHz)})`, fslDl, 'dB'));
       add('Propagation', st('bac', 'Affaiblissement en espace libre (montant)', 'FSL = 32,45 + 20·log(d_km) + 20·log(f_MHz)', `FSL = 32,45 + 20·log(${f0(d)}) + 20·log(${f0(band.ulMHz)})`, fslUl, 'dB'));
-      add('Propagation', st('licence', 'Scintillation ionosphérique (descendant)', 'A_sc = A₀ × (f / 1500 MHz)^−1,5   (A₀ = 2 dB près de l’équateur magnétique)', `A_sc = ${Math.abs(lat) < 20 ? 2 : 0.5} × (${f0(band.dlMHz)} / 1500)^−1,5`, scDl, 'dB', 'Le Sahel est sous l’anomalie équatoriale : la scintillation y est forte le soir, aux équinoxes.'));
-      add('Propagation', st('master', 'Ombrage (marge à 90 % des emplacements, TR 38.811 rural)', 'M_SF = 1,28 × σ_SF' + (los ? '' : ' ; + perte d’encombrement NLOS'), `M_SF = 1,28 × ${f2(sh.sigma)}${los ? '' : ' ; CL = ' + f2(sh.clutterDb) + ' dB'}`, sh.marginDb + sh.clutterDb, 'dB', `Probabilité de visibilité directe à ${f0(geo.elevation)}° : ${f1(sh.pLos)} %.`));
-      add('Propagation', st('bac', 'Pertes côté terminal', 'L_term = L_polarisation + L_corps + L_environnement', `L_term = ${POL_MISMATCH_DB} + ${term.bodyLossDb} + ${env.lossDb}`, POL_MISMATCH_DB + term.bodyLossDb + env.lossDb, 'dB', 'Antenne linéaire du téléphone face à une polarisation circulaire : 3 dB perdus. ' + (env.lossDb >= 15 ? 'À l’intérieur, le service direct est en général impossible.' : '')));
+      if (U) {
+        add('Propagation', st('master', 'Absorption par les gaz (descendant)', 'UIT-R P.676-13 annexe 1, couche par couche au-dessus du terminal', `f = ${f0(band.dlMHz)} MHz · E = ${f1(geo.elevation)}° · ρ = ${f1(U.rho)} g/m³`, atmDl, 'dB'));
+        add('Propagation', st('licence', 'Scintillation (descendant)', band.dlMHz < 6000 ? 'A_IS = P_fluc/√2, P_fluc = 1,1 dB × (f / 4 GHz)^−1,5 à moins de 20° de latitude, 0 au-delà   (TR 38.811 § 6.6.6.1.4)' : 'A_IS (TR 38.811 § 6.6.6.1.4) + scintillation troposphérique dépassée 1 % du temps (UIT-R P.618-14 § 2.4.1)', `latitude ${f1(lat)}° · f = ${f0(band.dlMHz)} MHz`, scDl, 'dB', Math.abs(lat) <= 20 ? 'Zone de l’anomalie équatoriale (Sahel compris) : scintillation forte le soir, aux équinoxes.' : ''));
+        add('Propagation', st('master', `Ombrage et encombrement (TR 38.811, ${ZONES[sh.zone].toLowerCase()}, bande ${sh.bande})`, 'M_SF = 1,28 × σ_SF' + (los ? '' : ' ; + CL (encombrement NLOS)') + '   (tableaux 6.6.2, angle de référence le plus proche)', `E = ${f1(geo.elevation)}° → ${sh.elRef}° · σ_SF = ${f2(sh.sigma)} dB${los ? '' : ' · CL = ' + f2(sh.clutterDb) + ' dB'}`, sh.marginDb + sh.clutterDb, 'dB', `Probabilité de visibilité directe à ${sh.elRef}° (tableau 6.6.1-1) : ${f1(sh.pLos)} %.`));
+        const io = D2D.ionoP531(band.dlMHz, geo.elevation);
+        add('Propagation', st('master', 'Retard ionosphérique et rotation de Faraday (descendant)', 't = 1,345·N_T/f²·10⁻⁷ s ; θ = 2,36·10⁻¹⁴·B_av·N_T/f²   (UIT-R P.531-16, éq. 4 et 6)', `N_T = ${Util.fmt(VTEC_HYPOTHESE / 1e16, 0)} TECU × ${f2(io.M)} (obliquité, couche à 350 km ; hypothèse : jour, zone équatoriale) · B_av = 50 µT · θ = ${f0(io.faradayDeg)}°`, io.retardNs, 'ns', 'Sans effet sur le bilan : le satellite émet en polarisation circulaire, que la rotation de Faraday ne change pas. Le retard est compensé par l’avance temporelle du terminal.'));
+        if (bel) add('Propagation', st('master', `Pénétration dans le bâtiment (${U.batiment === 'thermique' ? 'haute efficacité thermique' : 'traditionnel'})`, 'L_BEL(P) = 10·log(10^(0,1A) + 10^(0,1B) + 10^(0,1C)), médiane P = 50 %   (UIT-R P.2109-2, TR 38.811 § 6.6.3)', `Lh = ${f2(bel.Lh)} dB · Le = 0,212·E = ${f2(bel.Le)} dB · μ2 = ${f2(bel.mu2)} dB`, bel.L, 'dB'));
+      } else {
+        add('Propagation', st('licence', 'Scintillation ionosphérique (descendant)', 'A_sc = A₀ × (f / 1500 MHz)^−1,5   (A₀ = 2 dB près de l’équateur magnétique)', `A_sc = ${Math.abs(lat) < 20 ? 2 : 0.5} × (${f0(band.dlMHz)} / 1500)^−1,5`, scDl, 'dB', 'Le Sahel est sous l’anomalie équatoriale : la scintillation y est forte le soir, aux équinoxes.'));
+        add('Propagation', st('master', 'Ombrage (marge à 90 % des emplacements, TR 38.811 rural)', 'M_SF = 1,28 × σ_SF' + (los ? '' : ' ; + perte d’encombrement NLOS'), `M_SF = 1,28 × ${f2(sh.sigma)}${los ? '' : ' ; CL = ' + f2(sh.clutterDb) + ' dB'}`, sh.marginDb + sh.clutterDb, 'dB', `Probabilité de visibilité directe à ${f0(geo.elevation)}° : ${f1(sh.pLos)} %.`));
+      }
+      add('Propagation', st('bac', 'Pertes côté terminal', 'L_term = L_polarisation + L_corps + L_environnement', `L_term = ${POL_MISMATCH_DB} + ${term.bodyLossDb} + ${U ? f1(envDb) : env.lossDb}`, POL_MISMATCH_DB + term.bodyLossDb + envDb, 'dB', 'Antenne linéaire du téléphone face à une polarisation circulaire : 3 dB perdus. ' + (envDb >= 15 ? 'À l’intérieur, le service direct est en général impossible.' : '')));
       const hidDl = p.hiddenLossDb || 0;
       const hidUl = p.hiddenUlDb != null ? p.hiddenUlDb : hidDl;
-      const commonDl = atm + scDl + sh.marginDb + sh.clutterDb + POL_MISMATCH_DB + term.bodyLossDb + env.lossDb;
-      const commonUl = atm + scUl + sh.marginDb + sh.clutterDb + POL_MISMATCH_DB + term.bodyLossDb + env.lossDb;
+      const commonDl = atmDl + scDl + sh.marginDb + sh.clutterDb + POL_MISMATCH_DB + term.bodyLossDb + envDb;
+      const commonUl = atmUl + scUl + sh.marginDb + sh.clutterDb + POL_MISMATCH_DB + term.bodyLossDb + envDb;
 
       /* --- Descendant --- */
       const pBeamDbw = Util.wattToDbw(Math.max(beamW, 1e-6));
@@ -536,7 +661,7 @@
       const rsrp = cDlTerm + 30 - Util.linToDb(12 * nRb);
       add('Descendant', st('bac', 'PIRE du faisceau (satellite)', 'PIRE = P_faisceau + G_sat − L_scan', `PIRE = 10·log(${f1(beamW)}) + ${f2(gDl)} − ${f2(scan)}`, eirp, 'dBW'));
       add('Descendant', st('licence', 'G/T du terminal', 'G/T = G − 10·log(T_ant + 290·(10^(NF/10) − 1))', `G/T = ${f1(term.gainDbi)} − 10·log(290 + 290 × (10^(${f1(term.nfDb)}/10) − 1))`, gtUe, 'dB/K', 'Antenne omnidirectionnelle qui « voit » la Terre à 290 K : un smartphone a un G/T d’environ −31,6 dB/K, contre ≈ +20 dB/K pour un VSAT de 1,2 m en Ku.'));
-      add('Descendant', st('bac', 'Puissance reçue par le terminal', 'C = PIRE − L_pos − FSL − A_atm − A_sc − M_SF − L_term + G_term', `C = ${f2(eirp)} − ${f2(posLoss)} − ${f2(fslDl)} − ${f2(atm)} − ${f2(scDl)} − ${f2(sh.marginDb + sh.clutterDb)} − ${f2(POL_MISMATCH_DB + term.bodyLossDb + env.lossDb)} + ${f1(term.gainDbi)}`, cDlTerm + 30, 'dBm'));
+      add('Descendant', st('bac', 'Puissance reçue par le terminal', 'C = PIRE − L_pos − FSL − A_atm − A_sc − M_SF − L_term + G_term', `C = ${f2(eirp)} − ${f2(posLoss)} − ${f2(fslDl)} − ${f2(atm)} − ${f2(scDl)} − ${f2(sh.marginDb + sh.clutterDb)} − ${f2(POL_MISMATCH_DB + term.bodyLossDb + envDb)} + ${f1(term.gainDbi)}`, cDlTerm + 30, 'dBm'));
       if (!isNb) add('Descendant', st('licence', 'RSRP (puissance par élément de ressource)', 'RSRP = C − 10·log(12 × N_RB)', `RSRP = ${f2(cDlTerm + 30)} − 10·log(12 × ${nRb})`, rsrp, 'dBm', 'Un réseau terrestre est correct au-dessus de −100 dBm ; le service satellite fonctionne vers −110 à −125 dBm.'));
       add('Descendant', st('licence', 'Bruit dans la bande occupée', 'N = k + 10·log(T) + 10·log(B)', `N = −228,6 + 10·log(${f0(tUe)}) + 10·log(${f0(bwDlKHz)}·10³)`, nDl + 30, 'dBm'));
       add('Descendant', st('bac', 'Rapport signal sur bruit (descendant)', 'SNR = C − N', `SNR = ${f2(cDlTerm + 30)} − (${f2(nDl + 30)})`, snrDl, 'dB'));
@@ -608,7 +733,7 @@
       if (geo.visible && dlRate.kbps && !ul.rate.kbps) messages.push({ level: 'err', text: 'Le terminal reçoit le satellite mais le satellite ne l’entend pas : liaison montante limitée.' });
       if (!dop.ulOk) messages.push({ level: 'err', text: 'Fréquence montante hors tolérance : le satellite ne peut pas démoduler le terminal.' });
       if (!tim.taOk) messages.push({ level: 'err', text: 'Synchronisation montante impossible (avance temporelle hors limite).' });
-      if (env.lossDb >= 15 && geo.visible) messages.push({ level: 'warn', text: 'Terminal à l’intérieur : sortir à l’extérieur, ciel dégagé.' });
+      if (envDb >= 15 && geo.visible) messages.push({ level: 'warn', text: 'Terminal à l’intérieur : sortir à l’extérieur, ciel dégagé.' });
       if (dlRate.reps > 1 || ul.rate.reps > 1) messages.push({ level: 'info', text: `Répétitions de couverture actives (${dlRate.reps} en descendant, ${ul.rate.reps || '—'} en montant).` });
 
       return {
@@ -622,7 +747,7 @@
         dl: { cDbm: cDlTerm + 30, rsrpDbm: isNb ? null : rsrp, nDbm: nDl + 30, snrDb: snrDl, sinrDb: sinrDl, ciBeamDb: ciBeam, ciTerrDb: ciTerr, nRb, bwKHz: bwDlKHz, rate: dlRate, gtDbK: gtUe, fslDb: fslDl },
         ul: { cDbm: cUl + 30, cn0DbHz: cn0Ul, snrDb: ul.snr, sinrDb: ul.sinr, bwKHz: bwUlKHz, rate: ul.rate, best: { bwKHz: best.bKHz, snrDb: best.snr, kbps: best.rate.kbps }, fslDb: fslUl },
         feeder,
-        losses: { atm, scintDlDb: scDl, scintUlDb: scUl, shadowDb: sh.marginDb, clutterDb: sh.clutterDb, terminalDb: POL_MISMATCH_DB + term.bodyLossDb + env.lossDb, posDb: posLoss, pLos: sh.pLos },
+        losses: { atm, scintDlDb: scDl, scintUlDb: scUl, shadowDb: sh.marginDb, clutterDb: sh.clutterDb, terminalDb: POL_MISMATCH_DB + term.bodyLossDb + envDb, posDb: posLoss, pLos: sh.pLos, ...(U ? { zone: sh.zone, bandeTR: sh.bande, penetrationDb: bel ? bel.L : null } : {}) },
         doppler: dop,
         timing: tim,
         ok: dlOk && ulOk,

@@ -3,9 +3,8 @@
  * MicroWave, BLR & VSAT Lab
  *
  * Contenu :
- *   1. Catalogue des équipements (valeurs par défaut, catégories)
+ *   1. Constantes de l'interface (catalogue et géométrie : projet.js)
  *   2. État de l'application, historique (annuler / rétablir)
- *   3. Règles de raccordement (déduction automatique du type de lien)
  *   4. Moteur de simulation : FH, BLR, VSAT → état des liens → réseau IP
  *   5. Rendu SVG du canevas (segment spatial / terrestre, liens, faisceaux)
  *   6. Interactions (glisser-déposer, outils, zoom, clavier)
@@ -13,8 +12,8 @@
  *   8. Console, journal, flux de trafic, animation des paquets
  *   9. Fichiers (JSON), export SVG, TP & documentation, API pour labs.js
  *
- * Dépend de : radio_physics.js, sat_physics.js, ip_network.js (et labs.js
- * si présent). Script classique : fonctionne en double-clic (file://).
+ * Dépend de : radio_physics.js, sat_physics.js, ip_network.js, projet.js (et
+ * labs.js si présent). Script classique : fonctionne en double-clic (file://).
  * ===================================================================== */
 (function (root) {
   'use strict';
@@ -24,8 +23,8 @@
   const RP = MBV.RadioPhysics;
   const SP = MBV.SatPhysics;
   const NET = MBV.IpNetwork;
-  if (!U || !RP || !SP || !NET) {
-    document.body.innerHTML = '<div class="noscript">Fichiers moteurs manquants (radio_physics.js, sat_physics.js, ip_network.js).</div>';
+  if (!U || !RP || !SP || !NET || !MBV.Projet || !MBV.Moteur) {
+    document.body.innerHTML = '<div class="noscript">Fichiers moteurs manquants (radio_physics.js, sat_physics.js, ip_network.js, projet.js, moteur.js).</div>';
     return;
   }
 
@@ -35,103 +34,21 @@
   const fmt = U.fmt;
   const esc = (s) =>
     String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const num = (v, d = 0) => {
-    const n = Number(v);
-    return Number.isFinite(n) ? n : d;
-  };
 
   /* ------------------------------------------------------------------
-   * 1. CONSTANTES & CATALOGUE
+   * 1. CONSTANTES
    * ------------------------------------------------------------------ */
+  const PROJET = MBV.Projet;
+  const { GRID, HORIZON_Y, GROUND_MIN_Y, ORBIT_Y, REF, TOWER_MIN_M, TOWER_MAX_M, SITE_TYPES, MOUNTABLE, D2D_TERMINALS, ENDPOINT_TYPES, RADIO_MEDIA, CATALOG, MEDIUM_LABEL, CLS_LABEL, num, emptyTopology } = PROJET;
+  const { C_KM_MS, RECETTE_TOL, D2D_MEDIA } = MBV.Moteur;
   /** Version de l'application (edition.js) : enseignant (complète) ou élève (paquet sans corrigés). */
   const TEACHER = !(MBV.Edition && MBV.Edition.role === 'eleve');
-  const GRID = 50; // px monde par carreau
-  const HORIZON_Y = 260; // séparation espace / sol
-  const GROUND_MIN_Y = 310;
-  const ORBIT_Y = { GEO: 60, MEO: 130, LEO: 200 };
-  const REF = { lat: 12.37, lon: -1.53 }; // Ouagadougou : origine du plan
-  const C_KM_MS = 299.792458; // km par ms
   const MAST_PX_PER_M = 0.9; // longueur du mât dessiné au-dessus d'un pylône (px par mètre)
   const OBST_PX_PER_M = 0.35; // jauge de hauteur d'un obstacle (px par mètre)
   const FLOOR_PX = 4; // jauge d'un immeuble (px par étage)
-  const TOWER_MIN_M = 15; // hauteur minimale d'un pylône (m)
-  const TOWER_MAX_M = 150; // hauteur maximale d'un pylône (m)
-  const STATUS_RANK = { optimal: 0, degraded: 1, down: 2 };
-  const SITE_TYPES = ['tower', 'building', 'obstacle'];
-  const MOUNTABLE = ['antenna', 'odu', 'fullOutdoor', 'blrBts', 'blrCpe', 'vsatAntenna', 'buc', 'lnb'];
-  const D2D_TERMINALS = ['ue', 'iotDevice', 'vehicle'];
-  const ENDPOINT_TYPES = ['gnodeb', 'ruralSite', 'bankAgency', 'pc', 'server', 'internet'].concat(D2D_TERMINALS);
-  const RADIO_MEDIA = ['fh', 'blr', 'vsat', 'd2d', 'feeder', 'cell'];
   const D2 = MBV.D2D;
   /** Niveau d'affichage des calculs (Bac Pro, Licence, Master / ingénieur). */
   const LEVEL_RANK = { bac: 0, licence: 1, master: 2 };
-
-  const CATALOG = {
-    tower: { label: 'Pylône', cat: 'site', size: 48, defaults: { groundM: 300, heightM: 40 } },
-    building: { label: 'Immeuble', cat: 'site', size: 48, defaults: { groundM: 300, floors: 8 } },
-    obstacle: { label: 'Obstacle', cat: 'site', size: 44, defaults: { kind: 'hill', heightM: 60, widthKm: 2 } },
-    idu: { label: 'IDU', cat: 'fh', size: 40, defaults: { acm: true, maxMod: '256QAM', xpic: false, vlans: 'all' } },
-    odu: { label: 'ODU', cat: 'fh', size: 38, defaults: { band: '18', txPowerDbm: 20, channelMHz: 28, lossDb: 0.5, channelNo: 1, txHalf: 'auto' } },
-    fullOutdoor: {
-      label: 'Full-Outdoor',
-      cat: 'fh',
-      size: 40,
-      defaults: { band: '23', txPowerDbm: 18, channelMHz: 56, diameterM: 0.6, polarization: 'V', acm: true, maxMod: '512QAM', xpic: false, uplink: 'rj45', vlans: 'all', heightM: 30, azErrDeg: 0, channelNo: 1, txHalf: 'auto' },
-    },
-    antenna: { label: 'Antenne FH', cat: 'fh', size: 38, defaults: { diameterM: 0.6, polarization: 'V', heightM: 35, azErrDeg: 0 } },
-    blrBts: {
-      label: 'BTS BLR',
-      cat: 'blr',
-      size: 42,
-      defaults: { band: '3.5', channelMHz: 20, txPowerDbm: 30, sectorDeg: 90, azimuthDeg: 90, heightM: 30, acm: true, maxMod: '256QAM 5/6', vlans: 'all' },
-    },
-    blrCpe: { label: 'CPE', cat: 'blr', size: 38, defaults: { install: 'outdoor', txPowerDbm: 23, heightM: 12, accessVlan: 0, azErrDeg: 0, wallLossDb: 12 } },
-    satellite: { label: 'Satellite', cat: 'vsat', size: 46, defaults: { orbit: 'GEO', band: 'Ku', lonDeg: 7, elevationDeg: 60, outputBackoffDb: 1, motion: 'fixed', satsPerPlane: 24, passMaxElevDeg: 75 } },
-    hub: {
-      label: 'Hub',
-      cat: 'vsat',
-      size: 46,
-      defaults: { dishM: 7.3, hpaW: 200, lnbNfDb: 0.6, coordMode: 'plan', lat: REF.lat, lon: REF.lon, groundM: 300, fwdSymbolRate: 30, fwdMaxModcod: '32APSK 9/10', localRain: false, vlans: 'all' },
-    },
-    vsatAntenna: {
-      label: 'Antenne VSAT',
-      cat: 'vsat',
-      size: 40,
-      defaults: { dishM: 1.8, coordMode: 'plan', lat: REF.lat, lon: REF.lon, groundM: 300, autoPoint: true, azimuthDeg: 0, elevationDeg: 0, skewDeg: 0 },
-    },
-    buc: { label: 'BUC', cat: 'vsat', size: 34, defaults: { powerW: 4 } },
-    lnb: { label: 'LNB', cat: 'vsat', size: 34, defaults: { nfDb: 0.8 } },
-    vsatModem: { label: 'Modem VSAT', cat: 'vsat', size: 40, defaults: { retSymbolRate: 2, retMaxModcod: '8PSK 3/4', acm: true, accessVlan: 0, vlans: 'all' } },
-    router: { label: 'Routeur', cat: 'ip', size: 44, defaults: { loopback: '', mpls: true, frr: true, interVlan: true, vlans: 'all' } },
-    switch: { label: 'Switch', cat: 'ip', size: 42, defaults: { vlans: 'all', erps: false, rplOwner: false, l3: false } },
-    gnodeb: { label: 'BTS/gNodeB', cat: 'ip', size: 42, defaults: { ip: '', prefix: 24, gateway: '', vlan: 0, cellBand: 'B20', cellTxDbm: 46, cellGainDbi: 17, cellHeightM: 30, cellChannelMHz: 10, terrain: 'rural' } },
-    ruralSite: { label: 'Site rural', cat: 'ip', size: 42, defaults: { ip: '', prefix: 24, gateway: '', vlan: 0 } },
-    bankAgency: { label: 'Agence', cat: 'ip', size: 42, defaults: { ip: '', prefix: 24, gateway: '', vlan: 0 } },
-    pc: { label: 'PC', cat: 'ip', size: 38, defaults: { ip: '', prefix: 24, gateway: '', vlan: 0 } },
-    server: { label: 'Serveur', cat: 'ip', size: 40, defaults: { ip: '', prefix: 24, gateway: '', vlan: 0 } },
-    internet: { label: 'Internet', cat: 'ip', size: 46, defaults: { ip: '', prefix: 24, gateway: '', vlan: 0 } },
-    // Direct-to-Device / NTN
-    d2dSat: { label: 'Satellite D2D', cat: 'd2d', size: 46, defaults: { profile: 'D2C_LTE', band: '', channelMHz: 0, beamPowerW: 0, reuse: 0, elevationDeg: 50, motion: 'fixed', satsPerPlane: 0, passMaxElevDeg: 80, satsTotal: 0, backgroundUsers: 30 } },
-    ntnGateway: { label: 'Station sol NTN', cat: 'd2d', size: 44, defaults: { groundM: 300, localRain: false, vlans: 'all' } },
-    mobileCore: { label: 'Cœur mobile', cat: 'd2d', size: 46, defaults: { loopback: '', mpls: false, frr: false, interVlan: true, vlans: 'all', ntnAgreement: true, thresholdDbm: -115 } },
-    ue: { label: 'Smartphone', cat: 'd2d', size: 38, defaults: { ip: '', prefix: 24, gateway: '', vlan: 0, terminal: 'smartphone', environment: 'exterieur', los: true, beamPos: 0.5, ulRb: 0, ntnChip: false, simNtn: true, coordMode: 'plan', lat: REF.lat, lon: REF.lon, motion: 'fixed', routeKm: 50, routeHeadingDeg: 90, speedKmh: 90 } },
-    iotDevice: { label: 'Capteur IoT', cat: 'd2d', size: 36, defaults: { ip: '', prefix: 24, gateway: '', vlan: 0, environment: 'exterieur', los: true, beamPos: 0.5, ulTonesKHz: 3.75, ntnChip: true, simNtn: true, reportsPerDay: 24, payloadBytes: 50, capacityMAh: 5000, gnssFixS: 5, rai: true, ephemerisAgeS: 60, coordMode: 'plan', lat: REF.lat, lon: REF.lon } },
-    vehicle: { label: 'Véhicule', cat: 'd2d', size: 40, defaults: { ip: '', prefix: 24, gateway: '', vlan: 0, antenna: 'toit', los: true, beamPos: 0.5, ulRb: 0, ntnChip: false, simNtn: true, coordMode: 'plan', lat: REF.lat, lon: REF.lon, motion: 'fixed', routeKm: 50, routeHeadingDeg: 90, speedKmh: 90 } },
-  };
-
-  const MEDIUM_LABEL = {
-    ethernet: 'Câble Ethernet (RJ45)',
-    fiber: 'Fibre optique',
-    if: 'Câble IF / montage direct',
-    coax: 'Câble coaxial (bande L)',
-    fh: 'Faisceau hertzien',
-    blr: 'Liaison BLR (PMP)',
-    vsat: 'Liaison satellite',
-    d2d: 'Liaison directe satellite ↔ terminal (NTN)',
-    feeder: 'Liaison de connexion satellite ↔ station sol (feeder)',
-    cell: 'Accès radio terrestre 4G (cellule)',
-  };
-  const CLS_LABEL = { voice: 'Voix', video: 'Vidéo', data: 'Données' };
 
   /* ------------------------------------------------------------------
    * 2. ÉTAT
@@ -165,12 +82,52 @@
     examActive: false,
     locked: false, // examen pratique : topologie verrouillée (réglages et interventions seulement)
     sim: { t: 0, playing: false, speed: 60, lastRecompute: 0 },
-    satTrack: {},
-    satHist: {},
-    satVis: {},
+    suivi: { track: {}, hist: {}, vis: {} }, // satellites défilants
     renderQueued: false,
     computeQueued: false,
   };
+
+  /** Modèle du projet ouvert (projet.js) : relit l'état courant à chaque appel. */
+  const etatProjet = {
+    get topo() {
+      return S.topo;
+    },
+    get t() {
+      return S.sim.t;
+    },
+    fhTx: [],
+    get prevLinkStatus() {
+      return S.prevLinkStatus;
+    },
+    get reseau() {
+      return S.engine;
+    },
+    set reseau(r) {
+      S.engine = r;
+    },
+    get analyse() {
+      return S.analysis;
+    },
+    set analyse(a) {
+      S.analysis = a;
+    },
+    get suivi() {
+      return S.suivi;
+    },
+    /** Événements du moteur : journal et compteurs des tutoriels / TP. */
+    evenement(ev) {
+      if (ev.type === 'coverageGap' || ev.type === 'handover') stat(ev.type);
+      log(ev.texte, ev.niveau);
+    },
+    get cable() {
+      return $('#link-medium').value;
+    },
+  };
+  const M = PROJET.modele(etatProjet);
+  const { kmPerPx, nodeById, linkById, catOf, sizeOf, isEndpoint, isSite, ensureDefaults, nextName, nextIp, clampPos, nodeName, siteOf, anchorOf, onRoute, routeKmAt, routePos, routeEnd, siteHeightM, groundOf, heightOf, distKm, bearingDeg, geoOf, neighbors, neighborOfType, radioLinksOf, decideMedium, obstaclesOnPath } = M;
+  /** Moteur de simulation (moteur.js) du projet ouvert. */
+  const MOT = MBV.Moteur.creer(etatProjet, M);
+  const { worst, rain, climate, interferenceOn, HALF_TXT, endName, failed, PN, hw, deadHw, cableCut, isDead, faultOf, isHidden, revealedIssue, downState, computeFh, computeBlr, recetteCfg, recetteOn, recetteDelta, recetteVsat, linkName, computeSatellite, constellationOf, satHist, clockTxt, isD2dTerm, d2dProfileOf, d2dConstellation, d2dMoving, d2dTermParams, ntnChip, computeFeeders, computeD2d, coreThreshold, rateTxt, fhLinkOfNode, faultCtx, healthSignature, worse, tirerPannes, recetteRows, recetteVerdict, recetteTol } = MOT;
 
   /** Compte une action de l'utilisateur (vérifiée par les tutoriels). */
   function stat(key) {
@@ -178,58 +135,8 @@
     if (S.lab) setTimeout(evaluateLab, 0);
   }
 
-  function emptyTopology() {
-    return {
-      nodes: [],
-      links: [],
-      flows: [],
-      settings: { title: 'Topologie sans titre', scaleKm: 2, rainMmH: 0, refLat: REF.lat, refLon: REF.lon, labId: null },
-    };
-  }
-
-  const kmPerPx = () => num(S.topo.settings.scaleKm, 2) / GRID;
-  const nodeById = (id) => S.topo.nodes.find((n) => n.id === id);
-  const linkById = (id) => S.topo.links.find((l) => l.id === id);
-  const catOf = (n) => (CATALOG[n.type] ? CATALOG[n.type].cat : 'ip');
-  const sizeOf = (n) => (CATALOG[n.type] ? CATALOG[n.type].size : 40) * (n.props && n.props.siteId ? 0.9 : 1);
-  const isEndpoint = (n) => ENDPOINT_TYPES.includes(n.type);
-  const isSite = (n) => SITE_TYPES.includes(n.type);
-
-  function ensureDefaults(n) {
-    const def = CATALOG[n.type] ? CATALOG[n.type].defaults : {};
-    n.props = Object.assign({}, JSON.parse(JSON.stringify(def)), n.props || {});
-    if (!n.name) n.name = nextName(n.type);
-    return n;
-  }
-
-  function nextName(type) {
-    const base = CATALOG[type] ? CATALOG[type].label : type;
-    let i = 1;
-    const names = new Set(S.topo.nodes.map((n) => n.name));
-    while (names.has(base + ' ' + i)) i++;
-    return base + ' ' + i;
-  }
-
-  function nextIp() {
-    const used = new Set(S.topo.nodes.map((n) => n.props && n.props.ip).filter(Boolean));
-    for (let i = 10; i < 250; i++) {
-      const ip = '10.0.0.' + i;
-      if (!used.has(ip)) return ip;
-    }
-    return '10.0.1.10';
-  }
-
   /* --- Historique --- */
-  function serialize() {
-    return {
-      format: 'mbv-lab',
-      version: 1,
-      settings: JSON.parse(JSON.stringify(S.topo.settings)),
-      nodes: S.topo.nodes.map((n) => ({ id: n.id, type: n.type, name: n.name, x: Math.round(n.x * 10) / 10, y: Math.round(n.y * 10) / 10, props: JSON.parse(JSON.stringify(n.props)) })),
-      links: S.topo.links.map((l) => ({ id: l.id, a: l.a, b: l.b, medium: l.medium, props: JSON.parse(JSON.stringify(l.props || {})) })),
-      flows: JSON.parse(JSON.stringify(S.topo.flows)),
-    };
-  }
+  const serialize = () => PROJET.ecrire(S.topo);
   /** Topologie verrouillée (examen pratique) : affiche un message et renvoie true. */
   function lockedMsg() {
     if (!S.locked) return false;
@@ -256,217 +163,8 @@
   }
 
   /* ------------------------------------------------------------------
-   * 3. GÉOMÉTRIE & RACCORDEMENTS
-   * ------------------------------------------------------------------ */
-  function siteOf(n) {
-    return n && n.props && n.props.siteId ? nodeById(n.props.siteId) : null;
-  }
-  function anchorOf(n) {
-    return siteOf(n) || (onRoute(n) ? routePos(n) : n);
-  }
-  /** Terminal mobile qui suit un trajet (aller-retour) au rythme de l'horloge de simulation. */
-  const onRoute = (n) => !!n && D2D_TERMINALS.includes(n.type) && n.props && n.props.motion === 'route' && num(n.props.routeKm, 0) > 0;
-  function routeKmAt(n, t = S.sim.t) {
-    const L = num(n.props.routeKm, 0);
-    const d = (Math.max(0, num(n.props.speedKmh, 60)) * t) / 3600;
-    const m = d % (2 * L);
-    return { s: m <= L ? m : 2 * L - m, back: m > L, L };
-  }
-  function routePos(n, t) {
-    const r = routeKmAt(n, t);
-    const hd = U.deg2rad(num(n.props.routeHeadingDeg, 90));
-    const px = r.s / kmPerPx();
-    return { id: n.id, type: n.type, name: n.name, props: n.props, x: n.x + px * Math.sin(hd), y: Math.max(GROUND_MIN_Y, n.y - px * Math.cos(hd)) };
-  }
-  function routeEnd(n) {
-    const hd = U.deg2rad(num(n.props.routeHeadingDeg, 90));
-    const px = num(n.props.routeKm, 0) / kmPerPx();
-    return { x: n.x + px * Math.sin(hd), y: Math.max(GROUND_MIN_Y, n.y - px * Math.cos(hd)) };
-  }
-  function siteHeightM(site) {
-    if (!site) return 0;
-    if (site.type === 'tower') return num(site.props.heightM, 40);
-    if (site.type === 'building') return (num(site.props.floors, 8) + 1) * 3;
-    return 0;
-  }
-  function groundOf(n) {
-    const s = siteOf(n);
-    if (s) return num(s.props.groundM, 300);
-    return num(n.props.groundM, 300);
-  }
-  function heightOf(n) {
-    const s = siteOf(n);
-    let h = num(n.props.heightM, 10);
-    if (s && s.type === 'tower') h = Math.min(h, siteHeightM(s));
-    if (s && s.type === 'building') h = Math.min(h, siteHeightM(s) + 10);
-    return Math.max(1, h);
-  }
-  function distKm(a, b) {
-    const pa = anchorOf(a);
-    const pb = anchorOf(b);
-    return Math.max(0.05, Math.hypot(pb.x - pa.x, pb.y - pa.y) * kmPerPx());
-  }
-  function bearingDeg(a, b) {
-    const pa = anchorOf(a);
-    const pb = anchorOf(b);
-    return U.bearingDeg({ x: pa.x, y: pa.y }, { x: pb.x, y: pb.y });
-  }
-  /** Coordonnées géographiques d'une station (depuis le plan ou saisies). */
-  function geoOf(n) {
-    if (n.props.coordMode === 'manual') return { lat: num(n.props.lat, REF.lat), lon: num(n.props.lon, REF.lon) };
-    const a = anchorOf(n);
-    const st = S.topo.settings;
-    const lat = num(st.refLat, REF.lat) - ((a.y - HORIZON_Y) * kmPerPx()) / 111.32;
-    const lon = num(st.refLon, REF.lon) + (a.x * kmPerPx()) / (111.32 * Math.cos(U.deg2rad(lat)));
-    return { lat, lon };
-  }
-  function neighbors(n, media) {
-    const out = [];
-    for (const l of S.topo.links) {
-      if (media && !media.includes(l.medium)) continue;
-      if (l.a === n.id) out.push({ link: l, node: nodeById(l.b) });
-      else if (l.b === n.id) out.push({ link: l, node: nodeById(l.a) });
-    }
-    return out.filter((x) => x.node);
-  }
-  function neighborOfType(n, type, media) {
-    const x = neighbors(n, media).find((v) => v.node.type === type);
-    return x ? x.node : null;
-  }
-  function radioLinksOf(n) {
-    return S.topo.links.filter((l) => RADIO_MEDIA.includes(l.medium) && (l.a === n.id || l.b === n.id));
-  }
-
-  /** Décide du type de lien entre deux équipements, ou renvoie une erreur pédagogique. */
-  function decideMedium(na, nb) {
-    const ta = na.type;
-    const tb = nb.type;
-    const has = (t) => ta === t || tb === t;
-    const pair = (x, y) => (ta === x && tb === y) || (ta === y && tb === x);
-    if (isSite(na) || isSite(nb)) {
-      return { error: 'Les sites et obstacles ne se relient pas : déposez les équipements SUR un pylône ou un immeuble pour les y fixer.' };
-    }
-    const FH = ['antenna', 'fullOutdoor'];
-    if (FH.includes(ta) && FH.includes(tb)) return { medium: 'fh' };
-    if (pair('blrBts', 'blrCpe')) return { medium: 'blr' };
-    if (pair('blrBts', 'blrBts')) return { error: 'Une liaison BLR relie une station de base BLR à un terminal abonné (CPE).' };
-    if (pair('blrCpe', 'blrCpe')) return { error: 'Deux CPE ne communiquent pas directement : chacun vise la station de base BLR.' };
-    if (has('d2dSat')) {
-      const other = ta === 'd2dSat' ? nb : na;
-      if (D2D_TERMINALS.includes(other.type)) return { medium: 'd2d' };
-      if (other.type === 'ntnGateway') return { medium: 'feeder' };
-      if (other.type === 'd2dSat' || other.type === 'satellite') return { error: 'Les liaisons inter-satellites ne sont pas simulées : chaque satellite descend vers une station sol NTN.' };
-      return { error: 'Un satellite Direct-to-Device dessert des terminaux (smartphone, capteur IoT, véhicule) et se raccorde à une station sol NTN (liaison de connexion).' };
-    }
-    if (D2D_TERMINALS.includes(ta) || D2D_TERMINALS.includes(tb)) {
-      const other = D2D_TERMINALS.includes(ta) ? nb : na;
-      if (other.type === 'gnodeb') return { medium: 'cell' };
-      if (D2D_TERMINALS.includes(other.type)) return { error: 'Deux terminaux mobiles ne communiquent pas directement : chacun passe par une cellule (BTS terrestre ou satellite D2D).' };
-      if (other.type === 'satellite') return { error: 'Un satellite VSAT demande une parabole et un modem : un terminal mobile se rattache à un « Satellite D2D ».' };
-      return { error: 'Un terminal mobile se rattache par radio : à une BTS / gNodeB terrestre (accès 4G) ou à un satellite D2D (liaison directe).' };
-    }
-    if (pair('ntnGateway', 'satellite')) return { error: 'La station sol NTN dialogue avec un « Satellite D2D », pas avec un satellite VSAT.' };
-    if (has('satellite')) {
-      const other = ta === 'satellite' ? nb : na;
-      if (other.type === 'vsatAntenna' || other.type === 'hub') return { medium: 'vsat' };
-      if (other.type === 'satellite') return { error: 'Les liaisons inter-satellites ne sont pas simulées.' };
-      return { error: 'Un satellite communique uniquement avec une antenne VSAT ou un Hub / Téléport.' };
-    }
-    if (pair('odu', 'antenna') || pair('odu', 'idu')) return { medium: 'if' };
-    if (has('odu')) return { error: 'L’ODU se raccorde uniquement à son IDU (câble IF) et à son antenne parabolique.' };
-    if (has('antenna')) return { error: 'L’antenne FH se raccorde à une ODU, ou vise une autre antenne FH / Full-Outdoor (faisceau).' };
-    if ((has('buc') || has('lnb')) && (has('vsatAntenna') || has('vsatModem'))) return { medium: 'coax' };
-    if (has('buc') || has('lnb')) return { error: 'BUC et LNB se raccordent en coaxial entre l’antenne VSAT et le modem satellite.' };
-    if (pair('vsatAntenna', 'vsatModem')) return { error: 'Placez un BUC (émission) et un LNB (réception) entre le modem et l’antenne VSAT.' };
-    if (has('vsatAntenna')) return { error: 'L’antenne VSAT vise un satellite et se raccorde au BUC / LNB (coaxial).' };
-    if (FH.includes(ta) && (tb === 'blrBts' || tb === 'blrCpe')) return { error: 'Équipements incompatibles : une radio FH ne peut pas viser un équipement BLR.' };
-    if (FH.includes(tb) && (ta === 'blrBts' || ta === 'blrCpe')) return { error: 'Équipements incompatibles : une radio FH ne peut pas viser un équipement BLR.' };
-    const sel = $('#link-medium').value;
-    return { medium: sel === 'fiber' ? 'fiber' : 'ethernet' };
-  }
-
-  /** Obstacles (et immeubles) qui coupent le trajet entre deux équipements. */
-  function obstaclesOnPath(na, nb) {
-    const A = anchorOf(na);
-    const B = anchorOf(nb);
-    const dx = B.x - A.x;
-    const dy = B.y - A.y;
-    const len2 = dx * dx + dy * dy;
-    const D = distKm(na, nb);
-    const out = [];
-    if (len2 < 1) return out;
-    for (const o of S.topo.nodes) {
-      if (o.type !== 'obstacle' && o.type !== 'building') continue;
-      if (o.id === A.id || o.id === B.id) continue;
-      const t = ((o.x - A.x) * dx + (o.y - A.y) * dy) / len2;
-      if (t <= 0.01 || t >= 0.99) continue;
-      const px = A.x + t * dx;
-      const py = A.y + t * dy;
-      const dPerpKm = Math.hypot(o.x - px, o.y - py) * kmPerPx();
-      const r = o.type === 'obstacle' ? num(o.props.widthKm, 2) / 2 : 0.06;
-      if (dPerpKm >= r) continue;
-      const chord = 2 * Math.sqrt(r * r - dPerpKm * dPerpKm);
-      out.push({
-        dKm: t * D,
-        heightM: o.type === 'obstacle' ? num(o.props.heightM, 60) : siteHeightM(o),
-        widthKm: Math.max(0.03, chord),
-        type: o.type === 'obstacle' ? o.props.kind || 'hill' : 'building',
-        name: o.name,
-      });
-    }
-    return out;
-  }
-
-  /* ------------------------------------------------------------------
    * 4. MOTEUR DE SIMULATION
    * ------------------------------------------------------------------ */
-  const worst = (...st) => st.reduce((w, s) => (STATUS_RANK[s] > STATUS_RANK[w] ? s : w), 'optimal');
-  const rain = () => num(S.topo.settings.rainMmH, 0);
-
-  /** Climat de propagation du projet (UIT-R P.453 / P.837) et objectif de disponibilité. */
-  function climate() {
-    const st = S.topo.settings;
-    const c = RP.getClimate(st.climate || 'soudanien');
-    const custom = c.id === 'custom';
-    return { id: c.id, label: c.label, dN1: custom ? num(st.dN1, -300) : c.dN1, r001: custom ? num(st.r001, 90) : c.r001, objective: num(st.availObjective, 99.99), lat: num(st.refLat, REF.lat) };
-  }
-  const interferenceOn = () => !!S.topo.settings.interference;
-  const angDiff = (a, b) => Math.abs(((((a - b) % 360) + 540) % 360) - 180);
-  const HALF_TXT = { low: 'basse', high: 'haute' };
-  const oppHalf = (h) => (h === 'high' ? 'low' : 'high');
-  /** Demi-bandes d'émission des deux extrémités d'un bond (null si les deux émettent dans la même). */
-  function resolveHalves(a, b) {
-    const ea = a === 'low' || a === 'high';
-    const eb = b === 'low' || b === 'high';
-    if (ea && eb) return a !== b ? { a, b } : null;
-    if (ea) return { a, b: oppHalf(a) };
-    if (eb) return { a: oppHalf(b), b };
-    return { a: 'low', b: 'high' };
-  }
-  const endName = (n) => (siteOf(n) ? siteOf(n).name : n.name);
-  /** Niveau de brouillage reçu par l'extrémité R (récepteur pointé vers « wanted ») sur la fréquence fRx. */
-  function interferenceAt(link, R, wanted, fRxGHz, ch) {
-    const list = [];
-    const pr = anchorOf(R.node);
-    for (const t of S.fhTx || []) {
-      if (t.linkId === link.id) continue;
-      const nfd = RP.nfd((t.fGHz - fRxGHz) * 1000, Math.max(ch, t.chMHz));
-      if (!nfd) continue;
-      const pt = anchorOf(t.node);
-      const raw = Math.hypot(pt.x - pr.x, pt.y - pr.y) * kmPerPx();
-      const coloc = raw < 0.06;
-      const dKm = coloc ? 0.01 : raw;
-      const offTx = coloc ? 90 : angDiff(bearingDeg(t.node, R.node), bearingDeg(t.node, t.partner) + t.azErr);
-      const offRx = coloc ? 90 : angDiff(bearingDeg(R.node, t.node), bearingDeg(R.node, wanted) + R.ant.azErrDeg);
-      const rp = R.ant.polarization;
-      const xpd = t.pol === 'V+H' || rp === 'V+H' || t.pol === rp ? 0 : RP.OFFAXIS_XPD_DB;
-      const lvl = RP.interferenceLevelDbm({ txDbm: t.txDbm, lossTxDb: t.lossDb, diamTxM: t.diamM, offTxDeg: offTx, dKm, fGHz: t.fGHz, diamRxM: R.ant.diameterM, offRxDeg: offRx, lossRxDb: num(R.rf.props.lossDb, 0.5), nfdDb: nfd.db, xpdDb: xpd });
-      const rainDb = coloc ? 0 : RP.rainAttenuation(dKm, t.fGHz, rain(), rp === 'H' ? 'H' : 'V').total;
-      list.push({ from: t.name, to: t.toName, coloc, dKm, offTx, offRx, gTx: lvl.gTx, gRx: lvl.gRx, nfd: nfd.label, nfdDb: nfd.db, xpdDb: xpd, half: t.half, ch: t.ch, iClearDbm: lvl.iDbm, iDbm: lvl.iDbm - rainDb });
-    }
-    list.sort((x, y) => y.iDbm - x.iDbm);
-    return { list, iDbm: RP.sumDbm(list.map((x) => x.iDbm)), iClearDbm: RP.sumDbm(list.map((x) => x.iClearDbm)) };
-  }
   /** Fréquences d'émission / réception d'une ODU (ou Full-Outdoor), lues dans l'état du bond. */
   function fhTxInfo(rf) {
     for (const l of S.topo.links) {
@@ -481,677 +179,16 @@
     }
     return 'raccordez l’équipement à un bond FH valide';
   }
-  const failed = (n) => !!(n && n.props && n.props.failed);
 
   /* --- Pannes du mode Dépannage (pannes.js) --- */
   let faultBarHook = () => {};
-  const PN = () => MBV.Pannes;
-  /** Effet physique d'une panne matérielle (cachée ou révélée) sur un équipement ou un câble. */
-  const hw = (o) => (PN() && o && PN().effects(o)) || {};
-  const deadHw = (o) => !!hw(o).dead;
-  const cableCut = (l) => !!(l && hw(l).cut);
-  const isDead = (n) => failed(n) || deadHw(n);
-  const faultOf = (o) => (o && o.props && o.props.fault) || null;
-  const isHidden = (o) => !!(faultOf(o) && faultOf(o).hidden);
-  /** Message d'une panne RÉVÉLÉE (version enseignant) ; une panne cachée n'est jamais nommée. */
-  function revealedIssue(o) {
-    const f = faultOf(o);
-    if (!f || f.hidden) return null;
-    const d = PN().def(f.type);
-    return { level: 'error', text: `Panne révélée : ${d ? d.label : f.type} — ${o.name || linkName(o)}.` };
-  }
-  /** Câbles IF de la chaîne radio d'une extrémité FH (antenne – ODU, ODU – IDU). */
-  function ifCablesOf(E) {
-    const ids = new Set();
-    const out = [];
-    for (const n of [E.node, E.rf]) {
-      if (!n || n.type === 'fullOutdoor') continue;
-      for (const x of neighbors(n, ['if'])) if (!ids.has(x.link.id)) ids.add(x.link.id) && out.push(x.link);
-    }
-    return out;
-  }
-  /** Extrémité FH sans émission ni réception (équipement mort, câble IF coupé). */
-  const endDead = (E) => isDead(E.rf) || (E.modem && E.modem !== E.rf && isDead(E.modem)) || ifCablesOf(E).some(cableCut);
-  /** Perte supplémentaire due à un dépointage caché (dB). */
-  const hiddenPointDb = (azVis, azHid, bw, cap) => (azHid ? RP.pointingLossDb(azVis + azHid, bw, cap) - RP.pointingLossDb(azVis, bw, cap) : 0);
-  function downState(kind, issues, extra) {
-    return Object.assign({ kind, up: false, status: 'down', capacityMbps: 0, capacityDir: { ab: 0, ba: 0 }, latencyMs: 0, issues }, extra || {});
-  }
-  function lowerMod(table, a, b) {
-    const ia = table.findIndex((m) => m.id === a);
-    const ib = table.findIndex((m) => m.id === b);
-    if (ia < 0) return b;
-    if (ib < 0) return a;
-    return table[Math.min(ia, ib)].id;
-  }
-
-  /** Résout une extrémité de faisceau FH : antenne (+ ODU + IDU) ou Full-Outdoor. */
-  function fhEnd(n) {
-    const r = { node: n, issues: [], equipment: [n] };
-    const p = n.props;
-    if (n.type === 'fullOutdoor') {
-      r.rf = n;
-      r.modem = n;
-      r.ant = { diameterM: num(p.diameterM, 0.6), polarization: p.polarization || 'V', azErrDeg: num(p.azErrDeg, 0) };
-    } else {
-      r.ant = { diameterM: num(p.diameterM, 0.6), polarization: p.polarization || 'V', azErrDeg: num(p.azErrDeg, 0) };
-      r.rf = neighborOfType(n, 'odu', ['if']);
-      r.modem = r.rf ? neighborOfType(r.rf, 'idu', ['if']) : null;
-      if (!r.rf) r.issues.push({ level: 'error', text: `« ${n.name} » n’est raccordée à aucune ODU : pas d’émetteur-récepteur.` });
-      else r.equipment.push(r.rf);
-      if (r.rf && !r.modem) r.issues.push({ level: 'warn', text: `ODU « ${r.rf.name} » sans IDU : réglages modem par défaut, aucun port Ethernet.` });
-      if (r.modem) r.equipment.push(r.modem);
-    }
-    const site = siteOf(n);
-    if (!site) r.issues.push({ level: 'info', text: `« ${n.name} » n’est fixée sur aucun pylône : hauteur ${fmt(heightOf(n), 0)} m au-dessus du sol.` });
-    r.ground = groundOf(n);
-    r.height = heightOf(n);
-    // Pannes matérielles : dépointage caché, branchement dégradé (jamais affichés comme cause)
-    r.hiddenAz = num(hw(n).azErrDeg, 0);
-    r.extraHwLossDb = r.rf ? num(hw(r.rf).extraLossDb, 0) : 0;
-    for (const o of [n, r.rf, r.modem].filter(Boolean).concat(ifCablesOf(r))) {
-      const iss = revealedIssue(o);
-      if (iss && !r.issues.some((x) => x.text === iss.text)) r.issues.push(iss);
-    }
-    return r;
-  }
-
-  function computeFh(link, opts = {}) {
-    const na = nodeById(link.a);
-    const nb = nodeById(link.b);
-    const A = fhEnd(na);
-    const B = fhEnd(nb);
-    const issues = [...A.issues, ...B.issues];
-    if (!A.rf || !B.rf) return downState('fh', issues);
-    const bandA = RP.getFhBand(A.rf.props.band);
-    const bandB = RP.getFhBand(B.rf.props.band);
-    if (bandA.id !== bandB.id) {
-      issues.push({ level: 'error', text: `Bandes différentes aux deux extrémités (${bandA.label} / ${bandB.label}).` });
-      return downState('fh', issues);
-    }
-    const chA = num(A.rf.props.channelMHz, 28);
-    const chB = num(B.rf.props.channelMHz, 28);
-    if (chA !== chB) {
-      issues.push({ level: 'error', text: `Largeurs de canal différentes (${chA} / ${chB} MHz) : les modems ne se synchronisent pas.` });
-      return downState('fh', issues);
-    }
-    const d = distKm(na, nb);
-    const f = bandA.f;
-    const chNoA = Math.round(num(A.rf.props.channelNo, 1));
-    const chNoB = Math.round(num(B.rf.props.channelNo, 1));
-    if (chNoA !== chNoB) {
-      issues.push({ level: 'error', text: `Numéros de canal différents (canal ${chNoA} / canal ${chNoB}) : les deux extrémités d’un bond doivent utiliser la même paire de canaux.` });
-      return downState('fh', issues);
-    }
-    const halves = resolveHalves(A.rf.props.txHalf, B.rf.props.txHalf);
-    if (!halves) {
-      issues.push({ level: 'error', text: `Les deux extrémités émettent dans la demi-bande ${HALF_TXT[A.rf.props.txHalf]} : chaque récepteur écoute l’autre demi-bande, aucun ne reçoit rien.` });
-      return downState('fh', issues);
-    }
-    const freq = {
-      A: { half: halves.a, ch: chNoA, txGHz: RP.fhChannelGHz(bandA.id, halves.a, chNoA, chA) },
-      B: { half: halves.b, ch: chNoB, txGHz: RP.fhChannelGHz(bandA.id, halves.b, chNoB, chA) },
-    };
-    const txA = Math.min(num(A.rf.props.txPowerDbm, 20), bandA.txMax);
-    const txB = Math.min(num(B.rf.props.txPowerDbm, 20), bandB.txMax);
-    if (opts.probe) {
-      const tx = (E, partner, q, p) => ({ linkId: link.id, node: E.node, partner, fGHz: q.txGHz, chMHz: chA, txDbm: p, lossDb: num(E.rf.props.lossDb, 0.5), diamM: E.ant.diameterM, pol: E.ant.polarization, azErr: E.ant.azErrDeg, half: q.half, ch: q.ch, name: endName(E.node), toName: endName(partner) });
-      return { tx: [endDead(A) ? null : tx(A, nb, freq.A, txA), endDead(B) ? null : tx(B, na, freq.B, txB)].filter(Boolean) };
-    }
-    // Bande E : duplex de 10 GHz, chaque sens est calculé à sa propre fréquence (sinon, centre de bande)
-    const eBand = RP.isEBand(bandA.id);
-    const fAb = eBand ? freq.A.txGHz : f;
-    const fBa = eBand ? freq.B.txGHz : f;
-    const gA = RP.dishGainDbi(A.ant.diameterM, f);
-    const gB = RP.dishGainDbi(B.ant.diameterM, f);
-    const gain = (E, fr) => RP.dishGainDbi(E.ant.diameterM, fr);
-    const bwA = RP.dishBeamwidthDeg(A.ant.diameterM, f);
-    const bwB = RP.dishBeamwidthDeg(B.ant.diameterM, f);
-    const pointing = RP.pointingLossDb(A.ant.azErrDeg, bwA) + RP.pointingLossDb(B.ant.azErrDeg, bwB);
-    const hiddenLoss = hiddenPointDb(A.ant.azErrDeg, A.hiddenAz, bwA) + hiddenPointDb(B.ant.azErrDeg, B.hiddenAz, bwB) + A.extraHwLossDb + B.extraHwLossDb;
-    const pa = A.ant.polarization;
-    const pb = B.ant.polarization;
-    let dualPol = pa === 'V+H' && pb === 'V+H';
-    let pol = 'V';
-    let extra = 0;
-    if (dualPol) pol = 'H';
-    else if (pa === 'V+H' || pb === 'V+H') {
-      pol = pa === 'V+H' ? pb : pa;
-      issues.push({ level: 'warn', text: 'Double polarisation V+H configurée d’un seul côté : une seule polarisation exploitée.' });
-    } else if (pa !== pb) {
-      extra = 25;
-      pol = pa;
-      issues.push({ level: 'error', text: `Polarisations croisées (${pa} ≠ ${pb}) : perte de découplage ≈ 25 dB.` });
-    } else pol = pa;
-
-    const profile = RP.buildProfile({
-      distanceKm: d,
-      fGHz: f,
-      siteA: { groundM: A.ground, antennaM: A.height },
-      siteB: { groundM: B.ground, antennaM: B.height },
-      obstacles: obstaclesOnPath(na, nb),
-    });
-    const mA = A.modem ? A.modem.props : CATALOG.idu.defaults;
-    const mB = B.modem ? B.modem.props : CATALOG.idu.defaults;
-    const maxMod = lowerMod(RP.FH_MODULATIONS, mA.maxMod, mB.maxMod);
-    if (mA.maxMod !== mB.maxMod) issues.push({ level: 'info', text: `Modulations max différentes : la plus basse (${maxMod}) s’applique.` });
-    const acm = mA.acm !== false && mB.acm !== false;
-    const common = {
-      kind: 'FH',
-      fGHz: f,
-      distanceKm: d,
-      channelMHz: chA,
-      rainMmH: rain(),
-      polarization: pol,
-      maxModulation: maxMod,
-      acm,
-      dualPol,
-      diffractionLossDb: profile.diffractionLossDb,
-      pointingLossDb: pointing,
-      hiddenLossDb: hiddenLoss,
-      extraLossDb: extra,
-      extraLossLabel: 'Désadaptation de polarisation',
-    };
-    const interf = interferenceOn() ? { atB: interferenceAt(link, B, na, freq.A.txGHz, chA), atA: interferenceAt(link, A, nb, freq.B.txGHz, chA) } : null;
-    const iLvl = (at) => (at && at.list.length ? at.iDbm : undefined);
-    const ab = RP.computeLinkBudget(Object.assign({}, common, { fGHz: fAb, txPowerDbm: txA, gTxDbi: gain(A, fAb), gRxDbi: gain(B, fAb), lossTxDb: num(A.rf.props.lossDb, 0.5), lossRxDb: num(B.rf.props.lossDb, 0.5), nfDb: bandB.nf, xpic: !!mB.xpic, interferenceDbm: iLvl(interf && interf.atB), hiddenLossDb: hiddenLoss - recetteDelta(link, A.node, B.node, 'ab') }));
-    const ba = RP.computeLinkBudget(Object.assign({}, common, { fGHz: fBa, txPowerDbm: txB, gTxDbi: gain(B, fBa), gRxDbi: gain(A, fBa), lossTxDb: num(B.rf.props.lossDb, 0.5), lossRxDb: num(A.rf.props.lossDb, 0.5), nfDb: bandA.nf, xpic: !!mA.xpic, interferenceDbm: iLvl(interf && interf.atA), hiddenLossDb: hiddenLoss - recetteDelta(link, B.node, A.node, 'ba') }));
-    const nameA = endName(na);
-    const nameB = endName(nb);
-    if (interf) {
-      for (const [bud, at, rxName] of [
-        [ab, interf.atB, nameB],
-        [ba, interf.atA, nameA],
-      ]) {
-        if (!at.list.length || bud.ciExtDb === null || bud.ciExtDb >= 30) continue;
-        const w = at.list[0];
-        issues.push({ level: bud.ciExtDb < 15 ? 'error' : 'warn', text: `Brouillage à la réception de ${rxName} : C/I = ${fmt(bud.ciExtDb, 1)} dB. Principal brouilleur : l’émetteur de ${w.from} vers ${w.to} (${w.nfd}${w.coloc ? ', même site : règle haut / bas non respectée ?' : `, ${fmt(w.offTx, 0)}° hors de son axe`}).` });
-      }
-    }
-
-    // Diversité d'espace (1+1 SD) : antenne de réception supplémentaire S mètres plus bas à chaque extrémité
-    const protection = String((link.props && link.props.protection) || '1+0');
-    let div = null;
-    if (protection === '1+1 SD') {
-      const sM = num(link.props.sdSpacingM, 10);
-      const dDiam = num(link.props.sdDiamM, 0);
-      const obst = obstaclesOnPath(na, nb);
-      const lowAtB = RP.buildProfile({ distanceKm: d, fGHz: f, siteA: { groundM: A.ground, antennaM: A.height }, siteB: { groundM: B.ground, antennaM: B.height - sM }, obstacles: obst });
-      const lowAtA = RP.buildProfile({ distanceKm: d, fGHz: f, siteA: { groundM: A.ground, antennaM: A.height - sM }, siteB: { groundM: B.ground, antennaM: B.height }, obstacles: obst });
-      const g2A = RP.dishGainDbi(dDiam || A.ant.diameterM, f);
-      const g2B = RP.dishGainDbi(dDiam || B.ant.diameterM, f);
-      if (Math.min(A.height, B.height) - sM < 5) {
-        issues.push({ level: 'error', text: `Diversité d’espace inopérante : avec S = ${fmt(sM, 0)} m, l’antenne de diversité serait à moins de 5 m du sol (antennes principales à ${fmt(A.height, 0)} m et ${fmt(B.height, 0)} m).` });
-      } else {
-        div = {
-          sM,
-          diamM: dDiam || null,
-          ab: { vDb: Math.abs(gB - profile.diffractionLossDb - (g2B - lowAtB.diffractionLossDb)), h2: B.height - sM, profile: lowAtB, g2: g2B },
-          ba: { vDb: Math.abs(gA - profile.diffractionLossDb - (g2A - lowAtA.diffractionLossDb)), h2: A.height - sM, profile: lowAtA, g2: g2A },
-        };
-        for (const [k, nm] of [
-          ['ab', nameB],
-          ['ba', nameA],
-        ]) {
-          const pr = div[k].profile;
-          if (pr.verdict !== 'clear') issues.push({ level: 'warn', text: `Antenne de diversité de ${nm} (${fmt(div[k].h2, 0)} m) : 1ère zone de Fresnel dégagée à ${fmt(pr.minRatio * 100, 0)} % (diffraction ${fmt(pr.diffractionLossDb, 1)} dB), l’amélioration est réduite.` });
-        }
-      }
-    }
-
-    // Disponibilité annuelle (UIT-R P.530)
-    const cl = climate();
-    const iClr = (at) => (at && at.list.length ? at.iClearDbm : undefined);
-    const avail = (bud, dv, at, fr) =>
-      RP.computeAvailability({ dKm: d, fGHz: fr, polarization: pol, heA: A.ground + A.height, heB: B.ground + B.height, dN1: cl.dN1, r001: cl.r001, latDeg: cl.lat, rslClearDbm: bud.rslClear, noiseDbm: bud.noise, interferenceDbm: iClr(at), thresholds: bud.thresholds, maxModulation: bud.maxModulation.id, acm, diversity: dv ? { sM: div.sM, vDb: dv.vDb } : null, objectivePct: cl.objective });
-    const availability = { ab: avail(ab, div && div.ab, interf && interf.atB, fAb), ba: avail(ba, div && div.ba, interf && interf.atA, fBa) };
-    if (profile.verdict === 'blocked') issues.push({ level: 'error', text: `Visibilité directe obstruée : diffraction ${fmt(profile.diffractionLossDb, 1)} dB.` });
-    else if (profile.verdict === 'partial') issues.push({ level: 'warn', text: `1ère zone de Fresnel dégagée à ${fmt(profile.minRatio * 100, 0)} % seulement (objectif ≥ 60 %).` });
-    if (pointing > 0.5) issues.push({ level: 'warn', text: `Dépointage d’antenne : ${fmt(pointing, 1)} dB de pertes.` });
-
-    let status = worst(ab.status, ba.status);
-    let note = '';
-    const broken = [...A.equipment, ...B.equipment].filter(failed);
-    const hidDead = [...A.equipment, ...B.equipment].filter((x) => deadHw(x) && !failed(x));
-    const cuts = ifCablesOf(A).concat(ifCablesOf(B)).filter(cableCut);
-    if (broken.length || hidDead.length || cuts.length) {
-      const prot = protection.startsWith('1+1');
-      const all = broken.concat(hidDead);
-      if (prot && !cuts.length && all.every((x) => x.type === 'odu' || x.type === 'idu' || x.type === 'fullOutdoor')) {
-        note = 'Protection 1+1 HSB : équipement de secours actif' + (broken.length ? ' (' + broken.map((b) => b.name).join(', ') + ' en panne)' : '') + '.';
-        issues.push({ level: 'info', text: note + (hidDead.some(isHidden) ? ' Alarme de basculement sur l’IDU : un équipement radio est défaillant.' : '') });
-      } else {
-        if (broken.length) issues.push({ level: 'error', text: 'Équipement en panne : ' + broken.map((b) => b.name).join(', ') + '.' });
-        if (hidDead.concat(cuts).some(isHidden)) issues.push({ level: 'error', text: 'Liaison coupée : aucun signal reçu (RSL non mesurable). Contrôlez les équipements, le câblage et l’alimentation à chaque extrémité.' });
-        status = 'down';
-      }
-    }
-    const up = status !== 'down';
-    return {
-      kind: 'fh',
-      up,
-      status,
-      capacityMbps: up ? Math.min(ab.capacityMbps, ba.capacityMbps) : 0,
-      capacityDir: { ab: up ? ab.capacityMbps : 0, ba: up ? ba.capacityMbps : 0 },
-      latencyMs: d / C_KM_MS + 0.1,
-      distanceKm: d,
-      band: bandA,
-      fGHz: f,
-      channelMHz: chA,
-      budgets: { ab, ba },
-      profile,
-      ends: { A, B },
-      gains: { gA, gB, bwA, bwB },
-      dualPol,
-      freq,
-      interference: interf,
-      diversity: div,
-      availability,
-      availWorst: Math.min(availability.ab.nominal.availPct, availability.ba.nominal.availPct),
-      issues,
-      label: up ? `${bandA.id} GHz · ${(ab.activeModulation || ba.activeModulation || {}).id || '—'} · ${fmt(Math.min(ab.capacityMbps, ba.capacityMbps), 0)} Mb/s` : 'COUPÉ',
-    };
-  }
-
-  function computeBlr(link) {
-    const na = nodeById(link.a);
-    const nb = nodeById(link.b);
-    const bts = na.type === 'blrBts' ? na : nb;
-    const cpe = bts === na ? nb : na;
-    const issues = [];
-    const band = RP.getBlrBand(bts.props.band);
-    const ch = num(bts.props.channelMHz, band.channels[0]);
-    const d = distKm(bts, cpe);
-    const brg = bearingDeg(bts, cpe);
-    const off = U.angleDiff(brg, num(bts.props.azimuthDeg, 0));
-    const sectorDeg = num(bts.props.sectorDeg, 90);
-    const offLoss = RP.sectorPatternLossDb(off, sectorDeg);
-    if (Math.abs(off) > sectorDeg / 2) issues.push({ level: 'warn', text: `CPE hors du secteur de la BTS (écart ${fmt(off, 0)}° pour un secteur de ${sectorDeg}°) : ${fmt(offLoss, 1)} dB de pertes.` });
-    const gBts = RP.sectorGainDbi(sectorDeg);
-    const indoor = cpe.props.install === 'indoor';
-    const gCpe = indoor ? 7 : band.cpeGainOutdoor;
-    const cpeBw = Math.sqrt((41253 * 0.6) / Math.pow(10, gCpe / 10));
-    const cpePoint = RP.pointingLossDb(num(cpe.props.azErrDeg, 0), cpeBw, 25);
-    const cpeHidden = hiddenPointDb(num(cpe.props.azErrDeg, 0), num(hw(cpe).azErrDeg, 0), cpeBw, 25);
-    const revCpe = revealedIssue(cpe);
-    if (revCpe) issues.push(revCpe);
-    const wall = indoor ? num(cpe.props.wallLossDb, 12) : 0;
-    if (indoor) issues.push({ level: 'info', text: `CPE intérieur : traversée de mur ${fmt(wall, 0)} dB, gain d’antenne réduit (${gCpe} dBi).` });
-    const profile = RP.buildProfile({
-      distanceKm: d,
-      fGHz: band.f,
-      siteA: { groundM: groundOf(bts), antennaM: heightOf(bts) },
-      siteB: { groundM: groundOf(cpe), antennaM: heightOf(cpe) },
-      obstacles: obstaclesOnPath(bts, cpe),
-    });
-    const common = {
-      kind: 'BLR',
-      fGHz: band.f,
-      distanceKm: d,
-      channelMHz: ch,
-      rainMmH: rain(),
-      polarization: 'V',
-      maxModulation: bts.props.maxMod,
-      acm: bts.props.acm !== false,
-      diffractionLossDb: profile.diffractionLossDb,
-      pointingLossDb: offLoss + cpePoint,
-      hiddenLossDb: cpeHidden,
-      extraLossDb: wall,
-      extraLossLabel: 'Traversée de mur (CPE intérieur)',
-      lossTxDb: 0.5,
-      lossRxDb: 0.5,
-      nfDb: band.nf,
-    };
-    const dl = RP.computeLinkBudget(Object.assign({}, common, { txPowerDbm: Math.min(num(bts.props.txPowerDbm, 30), band.txMax), gTxDbi: gBts, gRxDbi: gCpe, hiddenLossDb: cpeHidden - recetteDelta(link, bts, cpe, 'dl') }));
-    const ul = RP.computeLinkBudget(Object.assign({}, common, { txPowerDbm: Math.min(num(cpe.props.txPowerDbm, 23), 27), gTxDbi: gCpe, gRxDbi: gBts, hiddenLossDb: cpeHidden - recetteDelta(link, cpe, bts, 'ul') }));
-    const nCpe = Math.max(1, radioLinksOf(bts).filter((l) => l.medium === 'blr').length);
-    const dlCap = (dl.capacityMbps * 0.7) / nCpe;
-    const ulCap = (ul.capacityMbps * 0.3) / nCpe;
-    if (profile.verdict === 'blocked') issues.push({ level: 'error', text: `Trajet obstrué : diffraction ${fmt(profile.diffractionLossDb, 1)} dB.` });
-    else if (profile.verdict === 'partial') issues.push({ level: 'warn', text: `Fresnel dégagée à ${fmt(profile.minRatio * 100, 0)} % seulement.` });
-    let status = worst(dl.status, ul.status);
-    const broken = [bts, cpe].filter(failed);
-    if (broken.length) {
-      status = 'down';
-      issues.push({ level: 'error', text: 'Équipement en panne : ' + broken.map((b) => b.name).join(', ') + '.' });
-    }
-    if (deadHw(cpe) && !failed(cpe)) {
-      status = 'down';
-      if (isHidden(cpe)) issues.push({ level: 'error', text: 'Terminal non enregistré sur la station de base : aucun signal reçu de l’abonné.' });
-    }
-    const up = status !== 'down';
-    const btsIsA = link.a === bts.id;
-    return {
-      kind: 'blr',
-      up,
-      status,
-      capacityMbps: up ? Math.min(dlCap, ulCap) : 0,
-      capacityDir: { ab: up ? (btsIsA ? dlCap : ulCap) : 0, ba: up ? (btsIsA ? ulCap : dlCap) : 0 },
-      latencyMs: 2 + d / C_KM_MS,
-      distanceKm: d,
-      band,
-      fGHz: band.f,
-      channelMHz: ch,
-      budgets: { dl, ul },
-      dlCap,
-      ulCap,
-      nCpe,
-      bts,
-      cpe,
-      offAxisDeg: off,
-      offLoss,
-      gains: { gBts, gCpe },
-      profile,
-      issues,
-      label: up ? `↓${(dl.activeModulation || {}).id || '—'} ${fmt(dlCap, 1)} · ↑${fmt(ulCap, 1)} Mb/s` : 'COUPÉ',
-    };
-  }
-
-  /** Chaîne d'une station VSAT distante : antenne → BUC/LNB → modem. */
-  function vsatChain(ant) {
-    const coax = neighbors(ant, ['coax']).map((x) => x.node);
-    const buc = coax.find((x) => x.type === 'buc') || null;
-    const lnb = coax.find((x) => x.type === 'lnb') || null;
-    let modem = null;
-    for (const c of [buc, lnb]) {
-      if (!c) continue;
-      const m = neighborOfType(c, 'vsatModem', ['coax']);
-      if (m) {
-        modem = m;
-        break;
-      }
-    }
-    return { ant, buc, lnb, modem };
-  }
-
-  function satGeometryFor(sat) {
-    return { orbit: sat.props.orbit || 'GEO', band: sat.props.band || 'Ku', lon: num(sat.props.lonDeg, 7), el: num(sat.props.elevationDeg, 60) };
-  }
-
-  /** Calcule toutes les liaisons VSAT d'un satellite (distants + hub). */
-  function computeSatellite(sat, states) {
-    const links = radioLinksOf(sat).filter((l) => l.medium === 'vsat');
-    const remoteLinks = links.filter((l) => nodeById(l.a === sat.id ? l.b : l.a).type === 'vsatAntenna');
-    const hubLinks = links.filter((l) => nodeById(l.a === sat.id ? l.b : l.a).type === 'hub');
-    const g = satGeometryFor(sat);
-    const orbit = SP.getOrbit(g.orbit);
-    // Constellation défilante : élévation du satellite servant à l'instant de simulation
-    let cstate = null;
-    if (orbit.id !== 'GEO' && sat.props.motion === 'moving') {
-      cstate = constellationOf(sat, S.sim.t);
-      trackServing(sat, cstate);
-      if (cstate.serving) g.el = cstate.serving.el;
-    } else {
-      delete S.satVis[sat.id];
-      delete S.satTrack[sat.id];
-    }
-    if (cstate && !cstate.serving) {
-      const gap = [{ level: 'error', text: `Aucun satellite visible au-dessus de ${fmt(cstate.minEl, 0)}° : trou de couverture (${cstate.satsPerPlane} satellites par plan, un passage toutes les ${fmt(cstate.spacingMin, 1)} min pour ${fmt(cstate.passDurationMin, 1)} min de visibilité).` }];
-      for (const l of links) states.set(l.id, downState('vsat', gap, { sat, constellation: cstate }));
-      return;
-    }
-    const hubLink = hubLinks[0];
-    const hub = hubLink ? nodeById(hubLink.a === sat.id ? hubLink.b : hubLink.a) : null;
-    const results = [];
-    for (const hl of hubLinks.slice(1)) {
-      states.set(hl.id, downState('vsat', [{ level: 'warn', text: 'Un seul Hub par satellite est simulé : ce Hub supplémentaire est ignoré.' }]));
-    }
-    for (const rl of remoteLinks) {
-      const ant = nodeById(rl.a === sat.id ? rl.b : rl.a);
-      const chain = vsatChain(ant);
-      const issues = [];
-      if (!hub) {
-        states.set(rl.id, downState('vsat', [{ level: 'error', text: 'Aucun Hub / Téléport n’est relié à ce satellite : pas de passerelle vers le réseau.' }], { chain }));
-        continue;
-      }
-      if (!chain.buc) issues.push({ level: 'error', text: 'Pas de BUC raccordé à l’antenne VSAT : la station ne peut pas émettre (voie retour coupée).' });
-      if (!chain.lnb) issues.push({ level: 'error', text: 'Pas de LNB raccordé à l’antenne VSAT : la station ne peut pas recevoir (voie aller coupée).' });
-      if (!chain.modem) issues.push({ level: 'warn', text: 'Pas de modem satellite IP raccordé au BUC/LNB : aucune sortie Ethernet.' });
-      const geoR = geoOf(ant);
-      const geoH = geoOf(hub);
-      // Pointage : idéal calculé vs valeurs réglées par l'élève
-      let azErr = 0;
-      let elErr = 0;
-      let skewErr = 0;
-      let ideal = null;
-      if (orbit.id === 'GEO') {
-        ideal = SP.geoLookAngles(geoR.lat, geoR.lon, g.lon);
-        if (ant.props.autoPoint === false) {
-          azErr = U.angleDiff(num(ant.props.azimuthDeg, 0), ideal.azimuth);
-          elErr = num(ant.props.elevationDeg, 0) - ideal.elevation;
-          skewErr = num(ant.props.skewDeg, 0) - ideal.skew;
-        }
-      }
-      const modemP = chain.modem ? chain.modem.props : CATALOG.vsatModem.defaults;
-      // Pannes cachées : dépointage de la parabole, LNB dégradé (pertes appliquées sans être détaillées)
-      let hidUp = 0;
-      let hidDown = 0;
-      const hAnt = hw(ant);
-      if (ideal && (hAnt.azErrDeg || hAnt.elErrDeg)) {
-        const bandX = SP.getBand(g.band);
-        const dish = num(ant.props.dishM, 1.8);
-        const vis = SP.pointingErrorDeg(azErr, elErr, ideal.elevation);
-        const tot = SP.pointingErrorDeg(azErr + num(hAnt.azErrDeg, 0), elErr + num(hAnt.elErrDeg, 0), ideal.elevation);
-        const bu = RP.dishBeamwidthDeg(dish, bandX.upGHz);
-        const bd = RP.dishBeamwidthDeg(dish, bandX.downGHz);
-        hidUp += RP.pointingLossDb(tot, bu, 40) - RP.pointingLossDb(vis, bu, 40);
-        hidDown += RP.pointingLossDb(tot, bd, 40) - RP.pointingLossDb(vis, bd, 40);
-      }
-      if (chain.lnb && hw(chain.lnb).nfAddDb) {
-        const nf = num(chain.lnb.props.nfDb, 0.8);
-        const t0 = 60;
-        hidDown += 10 * Math.log10((t0 + SP.lnbNoiseTempK(nf + hw(chain.lnb).nfAddDb)) / (t0 + SP.lnbNoiseTempK(nf)));
-      }
-      const rcv = recetteVsat(ant, chain.buc, chain.lnb);
-      const hidUp0 = hidUp;
-      const hidDown0 = hidDown;
-      const satArgs = (hidUp, hidDown) => ({
-        orbit: orbit.id,
-        band: g.band,
-        satLonDeg: g.lon,
-        outputBackoffDb: num(sat.props.outputBackoffDb, 1),
-        acm: modemP.acm !== false,
-        remote: {
-          lat: geoR.lat,
-          lon: geoR.lon,
-          altKm: groundOf(ant) / 1000,
-          elevationDeg: g.el,
-          dishM: num(ant.props.dishM, 1.8),
-          bucW: chain.buc ? num(chain.buc.props.powerW, 4) : 2,
-          lnbNfDb: chain.lnb ? num(chain.lnb.props.nfDb, 0.8) : 0.8,
-          rainMmH: rain(),
-          azErrDeg: azErr,
-          elErrDeg: elErr,
-          skewErrDeg: skewErr,
-          hiddenLossUpDb: hidUp,
-          hiddenLossDownDb: hidDown,
-        },
-        hub: {
-          lat: geoH.lat,
-          lon: geoH.lon,
-          altKm: groundOf(hub) / 1000,
-          elevationDeg: g.el,
-          dishM: num(hub.props.dishM, 7.3),
-          hpaW: num(hub.props.hpaW, 200),
-          lnbNfDb: num(hub.props.lnbNfDb, 0.6),
-          rainMmH: hub.props.localRain ? rain() : 0,
-        },
-        forward: { symbolRateMsps: num(hub.props.fwdSymbolRate, 30), maxModcod: hub.props.fwdMaxModcod },
-        ret: { symbolRateMsps: num(modemP.retSymbolRate, 2), maxModcod: modemP.retMaxModcod },
-      });
-      const res = SP.computeSatLink(satArgs(hidUp0 - rcv.up, hidDown0 - rcv.down));
-      const resCalc = hidUp0 || hidDown0 || rcv.up || rcv.down ? SP.computeSatLink(satArgs(0, 0)) : res;
-      if (cstate) {
-        const fd = SP.dopplerKHz(SP.getBand(g.band).downGHz, cstate.serving.rangeRateKmS);
-        const fu = SP.dopplerKHz(SP.getBand(g.band).upGHz, cstate.serving.rangeRateKmS);
-        res.remoteGeometry.steps = res.remoteGeometry.steps.concat([
-          U.step(
-            `Satellite servant n° ${cstate.serving.index} sur ${cstate.satsPerPlane}`,
-            'le terminal suit le satellite visible le plus haut (handover au croisement)',
-            `T+${clockTxt(S.sim.t)} · ${cstate.visibleCount} satellite(s) visible(s) au-dessus de ${fmt(cstate.minEl, 0)}°`,
-            cstate.serving.el,
-            '°'
-          ),
-          U.step('Vitesse radiale (rapprochement < 0, éloignement > 0)', 'v_r = d(distance)/dt', `distance ${fmt(cstate.serving.slantKm, 0)} km`, cstate.serving.rangeRateKmS, 'km/s'),
-          U.step('Décalage Doppler descendant', 'Δf = −f·v_r / c', `f = ${fmt(SP.getBand(g.band).downGHz, 2)} GHz`, fd, 'kHz', 'Le modem doit compenser ce décalage en permanence (il change de signe au passage du satellite).'),
-          U.step('Décalage Doppler montant', 'Δf = −f·v_r / c', `f = ${fmt(SP.getBand(g.band).upGHz, 2)} GHz`, fu, 'kHz'),
-        ]);
-        issues.unshift({ level: 'info', text: `Satellite n° ${cstate.serving.index} : élévation ${fmt(cstate.serving.el, 1)}°, distance ${fmt(cstate.serving.slantKm, 0)} km, Doppler ${fmt(fd, 0)} kHz.` });
-        const hist = satHist(sat);
-        hist.rttMin = Math.min(hist.rttMin, res.latency.rttMs);
-        hist.rttMax = Math.max(hist.rttMax, res.latency.rttMs);
-        hist.elMin = Math.min(hist.elMin, cstate.serving.el);
-        hist.elMax = Math.max(hist.elMax, cstate.serving.el);
-        hist.dopplerMaxKHz = Math.max(hist.dopplerMaxKHz, Math.abs(fd));
-      }
-      let fwdUp = res.forward.status !== 'down' && !!chain.lnb;
-      let retUp = res.ret.status !== 'down' && !!chain.buc;
-      const broken = [sat, hub, ant, chain.buc, chain.lnb, chain.modem].filter(failed);
-      if (broken.length) {
-        issues.push({ level: 'error', text: 'Équipement en panne : ' + broken.map((b) => b.name).join(', ') + '.' });
-        fwdUp = false;
-        retUp = false;
-      }
-      const coaxOf = (c) => (c ? neighbors(c, ['coax']).map((x) => x.link) : []);
-      const deadPath = (c) => !!c && ((deadHw(c) && !failed(c)) || coaxOf(c).some(cableCut));
-      const hidOf = (c) => !!c && (isHidden(c) || coaxOf(c).some((l) => cableCut(l) && isHidden(l)));
-      for (const o of [ant, chain.buc, chain.lnb, chain.modem].filter(Boolean).concat(coaxOf(chain.buc), coaxOf(chain.lnb))) {
-        const iss = revealedIssue(o);
-        if (iss && !issues.some((x) => x.text === iss.text)) issues.push(iss);
-      }
-      if (deadPath(chain.modem)) {
-        fwdUp = false;
-        retUp = false;
-        if (hidOf(chain.modem)) issues.push({ level: 'error', text: 'Station distante muette : modem satellite sans voyant, aucune communication.' });
-      }
-      if (deadPath(chain.buc)) {
-        retUp = false;
-        if (hidOf(chain.buc)) issues.push({ level: 'error', text: 'Voie retour coupée : le Hub ne reçoit aucune porteuse de cette station.' });
-      }
-      if (deadPath(chain.lnb)) {
-        fwdUp = false;
-        if (hidOf(chain.lnb)) issues.push({ level: 'error', text: 'Voie aller coupée : le modem n’accroche pas la porteuse du satellite (alarme « Rx unlock »).' });
-      }
-      if (hidUp + hidDown > 0.5 && (isHidden(ant) || isHidden(chain.lnb))) {
-        issues.push({ level: 'warn', text: `Niveau reçu inférieur au calcul (${fmt(hidUp, 1)} dB en montant, ${fmt(hidDown, 1)} dB en descendant) : une anomalie est à localiser.` });
-      }
-      if (!res.remoteGeometry.visible) issues.push({ level: 'error', text: `Satellite sous l’élévation minimale (${fmt(res.remoteGeometry.elevation, 1)}°).` });
-      if (res.pointing.errorDeg > 0.05) issues.push({ level: res.pointing.lossUpDb > 3 ? 'error' : 'warn', text: `Erreur de pointage ${fmt(res.pointing.errorDeg, 2)}° : −${fmt(res.pointing.lossUpDb, 1)} dB (montant), −${fmt(res.pointing.lossDownDb, 1)} dB (descendant).` });
-      if (res.pointing.skewLossDb > 0.3) issues.push({ level: 'warn', text: `Skew mal réglé : ${fmt(res.pointing.skewLossDb, 1)} dB de pertes de polarisation.` });
-      let status = 'optimal';
-      if (!fwdUp || !retUp) status = 'down';
-      else status = worst(res.forward.status, res.ret.status);
-      const up = status !== 'down';
-      const fwdCap = fwdUp ? res.forward.throughputMbps : 0;
-      const retCap = retUp ? res.ret.throughputMbps : 0;
-      const antIsA = rl.a === ant.id;
-      const st = {
-        kind: 'vsat',
-        role: 'remote',
-        up,
-        status,
-        capacityMbps: up ? Math.min(fwdCap, retCap) : 0,
-        capacityDir: { ab: up ? (antIsA ? retCap : fwdCap) : 0, ba: up ? (antIsA ? fwdCap : retCap) : 0 },
-        latencyMs: res.remoteGeometry.slantRangeKm / C_KM_MS,
-        sat,
-        hub,
-        chain,
-        constellation: cstate,
-        measure: { fwdEsn0: res.forward.esn0, fwdEsn0Calc: resCalc.forward.esn0 },
-        geo: geoR,
-        ideal,
-        errors: { azErr, elErr, skewErr },
-        result: res,
-        fwdCap,
-        retCap,
-        issues,
-        label: up
-          ? `${g.band} ${orbit.id} · ↓${res.forward.modcod ? res.forward.modcod.id : '—'} · ↑${res.ret.modcod ? res.ret.modcod.id : '—'} · RTT ${fmt(res.latency.rttMs, 0)} ms`
-          : 'COUPÉ',
-      };
-      states.set(rl.id, st);
-      results.push(st);
-    }
-    if (hubLink) {
-      const issues = [];
-      const geoH = geoOf(hub);
-      let visible = true;
-      let slant;
-      if (orbit.id === 'GEO') {
-        const la = SP.geoLookAngles(geoH.lat, geoH.lon, g.lon);
-        visible = la.visible;
-        slant = la.slantRangeKm;
-      } else slant = SP.slantRangeFromElevationKm(orbit.altitudeKm, g.el);
-      if (!visible) issues.push({ level: 'error', text: 'Le Hub ne voit pas le satellite (élévation trop faible).' });
-      const ups = results.filter((r) => r.up);
-      let status;
-      if (!visible || failed(hub) || failed(sat)) status = 'down';
-      else if (!results.length) status = 'optimal';
-      else if (!ups.length) status = 'down';
-      else status = results.every((r) => r.status === 'optimal') ? 'optimal' : 'degraded';
-      const fwd = Math.max(0, ...ups.map((r) => r.fwdCap));
-      const ret = ups.reduce((s, r) => s + r.retCap, 0);
-      const hubIsA = hubLink.a === hub.id;
-      const up = status !== 'down';
-      states.set(hubLink.id, {
-        kind: 'vsat',
-        role: 'hub',
-        up,
-        status,
-        capacityMbps: up ? Math.max(fwd, ret, results.length ? 0 : 100) : 0,
-        capacityDir: { ab: up ? (hubIsA ? fwd || 100 : ret || 100) : 0, ba: up ? (hubIsA ? ret || 100 : fwd || 100) : 0 },
-        latencyMs: slant / C_KM_MS + orbit.processingMs / 2,
-        sat,
-        hub,
-        remotes: results,
-        issues,
-        label: `${g.band} ${orbit.id} · Hub · ${results.length} station(s)`,
-      });
-    }
-  }
-
-  /* --- Constellations défilantes --- */
-  function constellationOf(sat, t) {
-    return SP.constellationState(sat.props.orbit, t, { satsPerPlane: num(sat.props.satsPerPlane, 24), maxElevationDeg: num(sat.props.passMaxElevDeg, 75) });
-  }
-  function satHist(sat) {
-    return (S.satHist[sat.id] = S.satHist[sat.id] || { handovers: 0, gaps: 0, rttMin: Infinity, rttMax: -Infinity, elMin: Infinity, elMax: -Infinity, dopplerMaxKHz: 0 });
-  }
-  /** Détecte les handovers et les trous de couverture (journal + compteurs). */
-  function trackServing(sat, cs) {
-    const cur = cs.serving ? cs.serving.index : 0;
-    const prev = S.satTrack[sat.id];
-    const hist = satHist(sat);
-    if (prev !== undefined && prev !== cur) {
-      if (cur === 0) {
-        hist.gaps++;
-        stat('coverageGap');
-        log(`⛔ ${sat.name} : trou de couverture à T+${clockTxt(S.sim.t)} (aucun satellite au-dessus de ${fmt(cs.minEl, 0)}°).`, 'error');
-      } else if (prev === 0) {
-        log(`✔ ${sat.name} : couverture rétablie par le satellite n° ${cur} à T+${clockTxt(S.sim.t)}.`, 'ok');
-      } else {
-        hist.handovers++;
-        stat('handover');
-        log(`↷ ${sat.name} : handover du satellite n° ${prev} vers le n° ${cur} à T+${clockTxt(S.sim.t)} (coupure de quelques dizaines de ms).`, 'warn');
-      }
-    }
-    S.satTrack[sat.id] = cur;
-    // Position visuelle : le satellite servant traverse la bande orbitale de droite à gauche
-    S.satVis[sat.id] = cs.serving ? U.clamp(-cs.serving.alongDeg / Math.max(cs.halfVisibleDeg, 0.5), -1.3, 1.3) * 170 : 0;
-  }
-  function clockTxt(t) {
-    const s = Math.max(0, Math.floor(t));
-    const h = Math.floor(s / 3600);
-    const m = Math.floor((s % 3600) / 60);
-    return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(s % 60).padStart(2, '0');
-  }
   /** Position affichée d'un équipement (un satellite défilant est décalé le long de son orbite). */
   function vpos(n) {
     if (onRoute(n)) {
       const r = routePos(n);
       return { x: r.x, y: r.y };
     }
-    return (n.type === 'satellite' || n.type === 'd2dSat') && S.satVis[n.id] ? { x: n.x + S.satVis[n.id], y: n.y } : { x: n.x, y: n.y };
+    return (n.type === 'satellite' || n.type === 'd2dSat') && S.suivi.vis[n.id] ? { x: n.x + S.suivi.vis[n.id], y: n.y } : { x: n.x, y: n.y };
   }
   function hasMovingSat() {
     return S.topo.nodes.some((n) => onRoute(n) || (n.type === 'satellite' && n.props.orbit !== 'GEO' && n.props.motion === 'moving') || (n.type === 'd2dSat' && n.props.motion === 'moving' && D2.getProfile(n.props.profile).orbit !== 'GEO'));
@@ -1166,109 +203,9 @@
     $('#clock-time').textContent = 'T+' + clockTxt(S.sim.t);
   }
 
-  /* --- Contexte du moteur de pannes : qui est relié à quoi --- */
-  function fhRadioEnd(o) {
-    if (!o) return null;
-    if (o.type === 'antenna' || o.type === 'fullOutdoor') return o;
-    if (o.type === 'odu') return neighborOfType(o, 'antenna', ['if']);
-    if (o.type === 'idu') {
-      const odu = neighborOfType(o, 'odu', ['if']);
-      return odu ? neighborOfType(odu, 'antenna', ['if']) : null;
-    }
-    return null;
-  }
-  function fhLinkOfNode(o) {
-    const end = fhRadioEnd(o);
-    return end ? radioLinksOf(end).find((l) => l.medium === 'fh') || null : null;
-  }
-  function faultCtx() {
-    const partnerEnd = (o) => {
-      const end = fhRadioEnd(o);
-      const l = end && fhLinkOfNode(end);
-      return l ? nodeById(l.a === end.id ? l.b : l.a) : null;
-    };
-    const rfOfEnd = (end) => (!end ? null : end.type === 'fullOutdoor' ? end : neighborOfType(end, 'odu', ['if']));
-    const vsatOf = (o) => {
-      let ant = null;
-      if (o.type === 'vsatAntenna') ant = o;
-      else if (o.type === 'buc' || o.type === 'lnb') ant = neighborOfType(o, 'vsatAntenna', ['coax']);
-      else if (o.type === 'vsatModem') {
-        const c = neighbors(o, ['coax']).map((x) => x.node).find((x) => x.type === 'buc' || x.type === 'lnb');
-        ant = c ? neighborOfType(c, 'vsatAntenna', ['coax']) : null;
-      }
-      const link = ant && radioLinksOf(ant).find((l) => l.medium === 'vsat');
-      if (!link) return null;
-      const sat = nodeById(link.a === ant.id ? link.b : link.a);
-      return { ant, link, sat, fixedPointing: !!sat && (sat.props.orbit || 'GEO') === 'GEO' };
-    };
-    return {
-      fhLinkOf: fhLinkOfNode,
-      fhLinkOfCable: (l) => [nodeById(l.a), nodeById(l.b)].map(fhLinkOfNode).find(Boolean) || null,
-      fhPartnerAntenna: partnerEnd,
-      fhPartnerRf: (o) => rfOfEnd(partnerEnd(o)),
-      bandChannels: (o) => RP.getFhBand(o.props.band).channels.slice(),
-      beamwidthDeg: (o) => {
-        const rf = o.type === 'fullOutdoor' ? o : neighborOfType(o, 'odu', ['if']);
-        const f = RP.getFhBand(rf ? rf.props.band : '18').f;
-        return RP.dishBeamwidthDeg(num(o.props.diameterM, 0.6), f);
-      },
-      vsatOf,
-      vsatOfCable: (l) => [nodeById(l.a), nodeById(l.b)].filter(Boolean).map(vsatOf).find(Boolean) || null,
-      blrLinkOf: (o) => radioLinksOf(o).find((l) => l.medium === 'blr') || null,
-      // Direct-to-Device
-      cellLinksOf: (o) => radioLinksOf(o).filter((l) => l.medium === 'cell'),
-      feedersOf: (o) => radioLinksOf(o).filter((l) => l.medium === 'feeder'),
-      accessLinksOf: (o) => radioLinksOf(o).filter((l) => l.medium === 'd2d' || l.medium === 'cell'),
-      satLinksOf: (o) => radioLinksOf(o).filter((l) => l.medium === 'd2d'),
-      hasD2d: () => S.topo.links.some((l) => l.medium === 'd2d'),
-      hasCellAndSat: () => S.topo.nodes.some((t) => isD2dTerm(t) && radioLinksOf(t).some((l) => l.medium === 'cell') && radioLinksOf(t).some((l) => l.medium === 'd2d')),
-      ntnChip: (o) => ntnChip(o),
-      needsNtn: (o) => radioLinksOf(o).some((l) => l.medium === 'd2d' && d2dProfileOf(nodeById(l.a === o.id ? l.b : l.a)).precomp === 'gnss'),
-      onLeo: (o) => radioLinksOf(o).some((l) => l.medium === 'd2d' && d2dProfileOf(nodeById(l.a === o.id ? l.b : l.a)).orbit !== 'GEO'),
-    };
-  }
-  /** Signature de l'état du réseau (flux en service, état des liaisons radio) pour juger l'effet d'une panne. */
-  function healthSignature() {
-    computeAll();
-    const rank = { optimal: 2, degraded: 1, down: 0 };
-    const flows = (S.analysis ? S.analysis.flows : []).map((f) => !!(f.ok || (f.result && f.result.ok) || f.status === 'ok'));
-    const radio = S.topo.links.filter((l) => RADIO_MEDIA.includes(l.medium)).map((l) => rank[(l.state || {}).status] || 0);
-    return { flows, radio };
-  }
-  const worse = (a, b) => b.flows.some((v, i) => a.flows[i] && !v) || b.radio.some((v, i) => v < a.radio[i]);
-  /**
-   * Tire au hasard n pannes (cachées) qui dégradent réellement le réseau, sur des objets distincts
-   * et au plus une par bond radio. opts.kinds : ['hw', 'cfg'].
-   */
+  /** Tire au hasard n pannes (moteur.js), puis redessine. */
   function randomFaults(n, opts = {}) {
-    const ctx = faultCtx();
-    const rnd = opts.rnd || Math.random;
-    const base = healthSignature();
-    const cands = PN().candidates(S.topo, ctx, opts);
-    for (let i = cands.length - 1; i > 0; i--) {
-      const j = Math.floor(rnd() * (i + 1));
-      [cands[i], cands[j]] = [cands[j], cands[i]];
-    }
-    // Variété : un type de panne différent pour chaque tirage, tant que c'est possible
-    const seenType = new Set();
-    const firstOfType = [];
-    const rest = [];
-    for (const c of cands) (seenType.has(c.type) ? rest : firstOfType).push(c) && seenType.add(c.type);
-    cands.splice(0, cands.length, ...firstOfType, ...rest);
-    const done = [];
-    const usedHops = new Set();
-    for (const c of cands) {
-      if (done.length >= n) break;
-      if (faultOf(c.obj)) continue;
-      const hop = c.obj.medium ? ctx.fhLinkOfCable(c.obj) || ctx.vsatOfCable(c.obj) : fhLinkOfNode(c.obj) || (ctx.vsatOf(c.obj) || {}).link || ctx.blrLinkOf(c.obj);
-      const hopId = hop ? hop.id || (hop.link && hop.link.id) : null;
-      if (hopId && usedHops.has(hopId)) continue;
-      PN().inject(c.obj, c.type, ctx, rnd, opts.hidden !== false);
-      if (worse(base, healthSignature())) {
-        done.push({ obj: c.obj, type: c.type });
-        if (hopId) usedHops.add(hopId);
-      } else PN().repair(c.obj);
-    }
+    const done = tirerPannes(n, opts);
     update({ keepInspector: true });
     return done;
   }
@@ -1380,86 +317,6 @@
 
 
   /* --- Recette réaliste : écarts de terrain reproductibles (graine), fiche et rapport de recette --- */
-  const RECETTE_TOL = 3; // écart toléré entre mesure et calcul (dB)
-  const RECETTE_ECART_MAX = 2.5; // écart de terrain maximal d'une liaison saine (dB), sous la tolérance par défaut
-  function recetteCfg() {
-    return S.topo.settings.recette || null;
-  }
-  const recetteOn = () => !!(recetteCfg() && recetteCfg().actif);
-  function hash32(str) {
-    let h = 2166136261;
-    for (let i = 0; i < str.length; i++) {
-      h ^= str.charCodeAt(i);
-      h = Math.imul(h, 16777619);
-    }
-    return h >>> 0;
-  }
-  /** Tirage reproductible dans [a, b] pour une clé (graine de la recette). */
-  function recU(key, a, b) {
-    let t = (hash32(String(recetteCfg().seed) + '|' + key) + 0x6d2b79f5) >>> 0;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    const u = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    return a + (b - a) * u;
-  }
-  /**
-   * Écart réel − calcul (dB, > 0 = mieux que le calcul) d'une liaison FH ou BLR, de l'émetteur tx vers le récepteur rx :
-   * tolérance de puissance d'émission, gains réels des antennes, pertes de branchement, propagation par ciel clair.
-   * Borné à ± RECETTE_ECART_MAX : une liaison sans défaut reste conforme avec la tolérance par défaut.
-   */
-  function recetteDelta(link, txNode, rxNode, dir) {
-    if (!recetteOn() || !txNode || !rxNode) return 0;
-    const g = (n) => recU('g' + n.id, -0.6, 0.3);
-    const br = (n) => recU('b' + n.id, -0.2, 0.7);
-    const e = recU('tx' + txNode.id, -1, 1) + g(txNode) + g(rxNode) - br(txNode) - br(rxNode) + recU('air' + link.id + dir, -0.5, 0.5);
-    return U.clamp(e, -RECETTE_ECART_MAX, RECETTE_ECART_MAX);
-  }
-  /** Écarts réels d'une station VSAT (montant : BUC et antenne ; descendant : LNB et antenne). */
-  function recetteVsat(ant, buc, lnb) {
-    if (!recetteOn() || !ant) return { up: 0, down: 0 };
-    const g = recU('g' + ant.id, -0.6, 0.3);
-    return { up: g + (buc ? recU('buc' + buc.id, -1, 0.5) : 0), down: g + (lnb ? recU('lnb' + lnb.id, -0.8, 0.4) : 0) };
-  }
-  /** Lignes de la fiche de recette : une grandeur mesurable par sens de chaque liaison radio. */
-  function recetteRows() {
-    const rc = recetteCfg() || {};
-    const mes = rc.mesures || {};
-    const rows = [];
-    const add = (l, dir, what, unit, calc, real) => {
-      const key = `${l.id}:${dir}`;
-      rows.push({ key, link: linkName(l), what, unit, calc: Number.isFinite(calc) ? calc : null, real: Number.isFinite(real) ? real : null, mesure: Number.isFinite(mes[key]) ? mes[key] : null });
-    };
-    for (const l of S.topo.links) {
-      const st = l.state;
-      if (!st) continue;
-      if (l.medium === 'fh' && st.budgets && st.ends) {
-        add(l, 'ab', `RSL reçu à ${endName(st.ends.B.node)}`, 'dBm', st.budgets.ab.rslCalc, st.up ? st.budgets.ab.rsl : null);
-        add(l, 'ba', `RSL reçu à ${endName(st.ends.A.node)}`, 'dBm', st.budgets.ba.rslCalc, st.up ? st.budgets.ba.rsl : null);
-      } else if (l.medium === 'blr' && st.budgets) {
-        add(l, 'dl', `RSL reçu au CPE ${st.cpe.name}`, 'dBm', st.budgets.dl.rslCalc, st.up ? st.budgets.dl.rsl : null);
-        add(l, 'ul', `RSL reçu à la BTS ${st.bts.name}`, 'dBm', st.budgets.ul.rslCalc, st.up ? st.budgets.ul.rsl : null);
-      } else if (l.medium === 'd2d' && st.up && st.result) {
-        add(l, 'dl', `RSRP satellite au terminal ${st.term.name}`, 'dBm', (st.result.design || st.result).dl.rsrpDbm, st.result.dl.rsrpDbm);
-      } else if (l.medium === 'cell' && st.up && st.cell) {
-        add(l, 'dl', `RSRP terrestre au terminal ${st.term.name}`, 'dBm', (st.cell.design || st.cell).rsrp, st.cell.rsrp);
-      } else if (l.medium === 'vsat' && st.role === 'remote' && st.measure) {
-        add(l, 'fwd', `Es/N0 voie aller au modem${st.chain && st.chain.modem ? ' ' + st.chain.modem.name : ''}`, 'dB', st.measure.fwdEsn0Calc, st.up ? st.measure.fwdEsn0 : null);
-      }
-    }
-    return rows;
-  }
-  /** Conclusion d'une ligne de recette : écart = mesure − calcul. */
-  function recetteVerdict(r, tol = RECETTE_TOL) {
-    if (r.mesure === null || r.calc === null) return { code: 'nc', ecart: null, txt: r.mesure === null ? 'à mesurer' : '—' };
-    const e = r.mesure - r.calc;
-    if (e < -tol) return { code: 'los', ecart: e, txt: 'Non conforme : perte anormale à localiser' };
-    if (e > tol) return { code: 'weak', ecart: e, txt: 'Suspect : mesure meilleure que le calcul, vérifier la lecture' };
-    return { code: 'ok', ecart: e, txt: 'Conforme' };
-  }
-  function recetteTol() {
-    const rc = recetteCfg();
-    return rc && Number.isFinite(Number(rc.tol)) ? Number(rc.tol) : RECETTE_TOL;
-  }
   function ensureRecette() {
     if (!S.topo.settings.recette) S.topo.settings.recette = { actif: false, seed: Math.floor(Math.random() * 1e9), tol: RECETTE_TOL, mesures: {} };
     const rc = S.topo.settings.recette;
@@ -1557,369 +414,76 @@
     stat('recetteRapport');
   }
 
-  function computeWired(link) {
-    const na = nodeById(link.a);
-    const nb = nodeById(link.b);
-    const broken = [na, nb].filter(failed);
-    const def = NET.WIRED_CAPACITY[link.medium] || 1000;
-    const cap = num(link.props && link.props.capacityMbps, def) || def;
-    if (broken.length) return downState(link.medium, [{ level: 'error', text: 'Équipement en panne : ' + broken.map((b) => b.name).join(', ') + '.' }]);
-    // Panne cachée sur un câble réseau ou un équipement : voyants de port éteints (le câble IF / coaxial agit sur la chaîne radio)
-    if (['ethernet', 'fiber'].includes(link.medium) && (cableCut(link) || [na, nb].some(deadHw))) {
-      const rev = revealedIssue(link);
-      return downState(link.medium, [rev || { level: 'error', text: 'Pas de lien : voyants de port éteints.' }]);
-    }
-    return { kind: link.medium, up: true, status: 'optimal', capacityMbps: cap, latencyMs: NET.DEFAULT_LATENCY[link.medium] || 0.05, issues: [] };
-  }
-
-  /* --- Direct-to-Device (NTN) : terminaux mobiles, satellites D2D, cellules terrestres --- */
-  const D2D_MEDIA = ['d2d', 'feeder', 'cell'];
-  const isD2dTerm = (n) => !!n && D2D_TERMINALS.includes(n.type);
-  const d2dProfileOf = (sat) => D2.getProfile(sat.props.profile);
-  /** Satellites par plan orbital par défaut : continu (D2C), clairsemé (grandes antennes, IoT LEO). */
-  const d2dDefaultSats = (prof) => (prof.id === 'D2C_LTE' ? 28 : prof.id === 'D2D_BB' ? 2 : 1);
-  function d2dConstellation(sat, t) {
-    const prof = d2dProfileOf(sat);
-    return SP.constellationState('LEO', t, {
-      altitudeKm: prof.altitudeKm,
-      satsPerPlane: num(sat.props.satsPerPlane, 0) || d2dDefaultSats(prof),
-      maxElevationDeg: num(sat.props.passMaxElevDeg, 80),
-      minElevationDeg: prof.minElevationDeg,
-    });
-  }
-  const d2dMoving = (sat) => sat.props.motion === 'moving' && d2dProfileOf(sat).orbit !== 'GEO';
-  /** Paramètres radio d'un terminal pour le moteur D2D. */
-  function d2dTermParams(t, prof) {
-    const p = t.props;
-    const tech = prof.tech === 'NB-IoT' ? 'NB-IoT' : t.type === 'iotDevice' ? 'LTE-M' : prof.tech;
-    const base = { tech, los: p.los !== false, beamPos: U.clamp(num(p.beamPos, 0.5), 0, 1.5) };
-    if (t.type === 'iotDevice') return Object.assign(base, { terminal: 'iot', environment: p.environment || 'exterieur', ulTonesKHz: num(p.ulTonesKHz, 3.75), ulRb: 1, ephemerisAgeS: num(p.ephemerisAgeS, 60) });
-    if (t.type === 'vehicle') return Object.assign(base, p.antenna === 'interieur' ? { terminal: 'smartphone', environment: 'vehicule' } : { terminal: 'vehicle', environment: 'exterieur' }, { ulRb: num(p.ulRb, 0) || 1 });
-    return Object.assign(base, { terminal: p.terminal || 'smartphone', environment: p.environment || 'exterieur', ulRb: num(p.ulRb, 0) || 1 });
-  }
-  /** Le terminal possède-t-il une puce NTN 3GPP (Rel-17) ? */
-  const ntnChip = (t) => (t.props.ntnChip !== undefined ? !!t.props.ntnChip : t.type === 'iotDevice');
-  /** Parcours des liens en service (hors accès radio des terminaux) depuis un équipement. */
-  function reachUp(start, accept) {
-    const seen = new Set([start.id]);
-    const queue = [start];
-    while (queue.length) {
-      const u = queue.shift();
-      for (const l of S.topo.links) {
-        if (l.medium === 'd2d' || l.medium === 'cell' || l.medium === 'mount') continue;
-        if (l.a !== u.id && l.b !== u.id) continue;
-        if (!l.state || !l.state.up) continue;
-        const o = nodeById(l.a === u.id ? l.b : l.a);
-        if (!o || seen.has(o.id) || isDead(o)) continue;
-        if (accept(o)) return o;
-        seen.add(o.id);
-        queue.push(o);
-      }
-    }
-    return null;
-  }
-  /** Cœur mobile joignable (EPC / 5GC) ; à défaut d'un cœur dans le projet, un routeur ou Internet. */
-  function coreFrom(n) {
-    const hasCore = S.topo.nodes.some((x) => x.type === 'mobileCore');
-    return reachUp(n, (o) => (hasCore ? o.type === 'mobileCore' : ['router', 'internet', 'server'].includes(o.type)));
-  }
-  function d2dCut(l, st) {
-    if (!(l.props && l.props.cut)) return st;
-    const c = Object.assign({}, st, { up: false, status: 'down', standby: false, capacityMbps: 0, capacityDir: { ab: 0, ba: 0 }, cut: true, label: 'COUPÉ' });
-    c.issues = [{ level: 'error', text: 'Lien coupé manuellement (mode Diagnostic).' }].concat(st.issues || []);
-    return c;
-  }
-  /** Capacité orientée d'un lien terminal ↔ réseau : ab = de l.a vers l.b. */
-  const dirCap = (l, term, upMbps, downMbps) => (l.a === term.id ? { ab: upMbps, ba: downMbps } : { ab: downMbps, ba: upMbps });
-
-  /** Liaisons de connexion (feeder) satellite D2D ↔ station sol. */
-  function computeFeeders() {
-    for (const l of S.topo.links.filter((x) => x.medium === 'feeder')) {
-      const sat = [nodeById(l.a), nodeById(l.b)].find((n) => n && n.type === 'd2dSat');
-      const gw = [nodeById(l.a), nodeById(l.b)].find((n) => n && n.type === 'ntnGateway');
-      if (!sat || !gw) {
-        l.state = downState('feeder', [{ level: 'error', text: 'Liaison de connexion incomplète.' }]);
-        continue;
-      }
-      const prof = d2dProfileOf(sat);
-      const fb = SP.getBand(prof.feederBand || 'Ka');
-      const elev = prof.gatewayElevationDeg || 40;
-      const r = gw.props.localRain ? rain() : 0;
-      const ar = SP.slantRainAttenuation(fb.downGHz, r, elev, num(gw.props.groundM, 300) / 1000, fb.polarization);
-      const gwLoss = hw(gw).extraLossDb || 0; // panne cachée : jamais nommée
-      const cn = (prof.feederCnDb || 22) - ar.total - gwLoss;
-      const slant = prof.orbit === 'GEO' ? SP.slantRangeFromElevationKm(prof.altitudeKm, elev) : SP.slantRangeFromElevationKm(prof.altitudeKm, elev);
-      const issues = [];
-      let st;
-      const rainTxt = r > 0 ? ` (pluie ${fmt(r, 0)} mm/h sur la station sol, −${fmt(ar.total, 1)} dB en bande ${fb.id})` : '';
-      if (isDead(sat) || isDead(gw)) {
-        const shown = [sat, gw].filter((x) => failed(x)).map((x) => x.name);
-        const rev = [sat, gw].map(revealedIssue).find(Boolean);
-        st = downState('feeder', [rev || { level: 'error', text: shown.length ? 'Équipement hors service : ' + shown.join(', ') + '.' : 'Liaison de connexion : aucun signal reçu de la station sol.' }], { cnDb: cn, rainDb: ar.total, sat, gw, label: 'COUPÉ' });
-      } else if (cn < 3) st = downState('feeder', [{ level: 'error', text: `Liaison de connexion coupée : C/N ${fmt(cn, 1)} dB${rainTxt}.` }], { cnDb: cn, rainDb: ar.total, sat, gw, label: 'COUPÉ' });
-      else {
-        if (cn < 10) issues.push({ level: 'warn', text: `Liaison de connexion dégradée : C/N ${fmt(cn, 1)} dB${rainTxt}${prof.payload === 'transparent' ? ' ; tous les terminaux du satellite en souffrent (charge utile transparente).' : ' ; le débit vers le cœur baisse.'}` });
-        st = { kind: 'feeder', up: true, status: cn < 10 ? 'degraded' : 'optimal', capacityMbps: cn < 10 ? 200 : 1000, latencyMs: slant / C_KM_MS, cnDb: cn, rainDb: ar.total, band: fb, sat, gw, issues, label: `Feeder ${fb.id} · C/N ${fmt(cn, 1)} dB` };
-      }
-      l.state = d2dCut(l, st);
-    }
-  }
-
-  /** Géométrie commune d'un satellite D2D à l'instant de simulation (LEO figé ou défilant). */
-  function d2dSatGeometry(sat) {
-    const prof = d2dProfileOf(sat);
-    if (prof.orbit === 'GEO') return { prof, el: null, moving: false };
-    if (!d2dMoving(sat)) return { prof, el: U.clamp(num(sat.props.elevationDeg, 50), 0, 90), moving: false };
-    const cs = d2dConstellation(sat, S.sim.t);
-    trackServing(sat, cs);
-    return { prof, el: cs.serving ? cs.serving.el : 0, moving: true, cs };
-  }
-
-  /** Bilan satellite d'un terminal relié à un satellite D2D (sans arbitrage d'accès). */
-  function d2dBudget(t, sat, g) {
-    const prof = g.prof;
-    const tp = d2dTermParams(t, prof);
-    const sp = sat.props;
-    // Diversité de stations sol : le satellite descend vers une station sol dont le feeder est en service
-    const feeders = S.topo.links.filter((l) => l.medium === 'feeder' && (l.a === sat.id || l.b === sat.id));
-    const gwLink = feeders.find((l) => l.state && l.state.up && coreFrom(nodeById(l.a === sat.id ? l.b : l.a))) || feeders.find((l) => l.state && l.state.up) || feeders[0] || null;
-    const gw = gwLink ? nodeById(gwLink.a === sat.id ? gwLink.b : gwLink.a) : null;
-    const geo = geoOf(t);
-    const p = Object.assign({}, tp, {
-      profile: prof.id,
-      band: sp.band || prof.band,
-      channelMHz: num(sp.channelMHz, 0) || prof.channelMHz,
-      beamPowerW: num(sp.beamPowerW, 0) || prof.beamPowerW,
-      reuse: num(sp.reuse, 0) || prof.reuse,
-      elevationDeg: g.el,
-      latDeg: geo.lat,
-      lonDeg: geo.lon,
-      gatewayRainMmH: gw && gw.props.localRain ? rain() : 0,
-    });
-    if (prof.precomp === 'gnss') p.ntnCapable = true;
-    // Pertes cachées (panne matérielle du terminal) et écart de recette : symptômes seulement
-    const link = S.topo.links.find((l) => l.medium === 'd2d' && ((l.a === t.id && l.b === sat.id) || (l.b === t.id && l.a === sat.id)));
-    const hidden = (hw(t).extraLossDb || 0) - (link ? recetteDelta(link, sat, t, 'dl') : 0);
-    if (hidden) p.hiddenLossDb = hidden;
-    const res = D2.computeD2DLink(p);
-    if (hidden) res.design = D2.computeD2DLink(Object.assign({}, p, { hiddenLossDb: 0 }));
-    if (g.moving && g.cs.serving) res.instDopplerKHz = SP.dopplerKHz(res.band.ulMHz / 1000, g.cs.serving.rangeRateKmS);
-    return { res, prof, gwLink, params: p };
-  }
-
-  /** Arbitrage terrestre / satellite de chaque terminal, puis états des liens d2d et cell. */
-  function computeD2d() {
-    const satGeo = new Map();
-    for (const sat of S.topo.nodes.filter((n) => n.type === 'd2dSat')) satGeo.set(sat.id, d2dSatGeometry(sat));
-    const decisions = [];
-    for (const t of S.topo.nodes.filter(isD2dTerm)) {
-      if (isDead(t)) {
-        const rev = revealedIssue(t);
-        const txt = failed(t) ? 'Terminal en panne (simulée).' : rev ? rev.text : 'Le terminal n’affiche aucun réseau.';
-        for (const l of radioLinksOf(t).filter((x) => x.medium === 'd2d' || x.medium === 'cell')) l.state = d2dCut(l, downState(l.medium, [{ level: 'error', text: txt }], { term: t, label: 'pas de service' }));
-        continue;
-      }
-      const cells = [];
-      for (const l of S.topo.links.filter((x) => x.medium === 'cell' && (x.a === t.id || x.b === t.id))) {
-        const bts = nodeById(l.a === t.id ? l.b : l.a);
-        const bp = bts.props;
-        const tp = d2dTermParams(t, { tech: 'LTE' });
-        const cellP = { band: bp.cellBand || 'B20', txDbm: num(bp.cellTxDbm, 46), gainDbi: num(bp.cellGainDbi, 17), hbM: num(bp.cellHeightM, 30), channelMHz: num(bp.cellChannelMHz, 10), terrain: bp.terrain || 'rural', dKm: distKm(t, bts), terminal: tp.terminal, environment: tp.environment, thresholdDbm: coreThreshold() };
-        const hidC = (hw(bts).extraLossDb || 0) + (hw(t).extraLossDb || 0) - recetteDelta(l, bts, t, 'dl');
-        const cell = D2.terrestrialCell(Object.assign({}, cellP, { hiddenLossDb: hidC }));
-        if (hidC) cell.design = D2.terrestrialCell(cellP);
-        const reasons = [];
-        const rev = revealedIssue(bts);
-        if (failed(bts)) reasons.push('station de base hors service');
-        else if (isDead(bts) || hw(bts).cellOff) reasons.push(rev ? rev.text.replace(/\.$/, '') : 'aucun signal reçu de cette cellule');
-        else if (!coreFrom(bts)) reasons.push('station de base sans transmission vers le cœur (cellule hors antenne)');
-        if (l.props && l.props.cut) reasons.push('lien coupé');
-        cells.push({ l, bts, cell, onAir: !reasons.length, reasons });
-      }
-      const sats = [];
-      for (const l of S.topo.links.filter((x) => x.medium === 'd2d' && (x.a === t.id || x.b === t.id))) {
-        const sat = nodeById(l.a === t.id ? l.b : l.a);
-        const g = satGeo.get(sat.id);
-        const b = d2dBudget(t, sat, g);
-        const reasons = [];
-        const compatible = !(b.prof.precomp === 'gnss' && !ntnChip(t));
-        const core = !isDead(sat) && b.gwLink && b.gwLink.state && b.gwLink.state.up ? coreFrom(sat) : null;
-        if (isDead(sat)) reasons.push('satellite hors service');
-        else if (!b.gwLink) reasons.push('satellite sans liaison de connexion vers une station sol NTN');
-        else if (!b.gwLink.state.up) reasons.push('liaison de connexion vers la station sol hors service');
-        else if (!core) reasons.push('aucun cœur mobile joignable derrière la station sol');
-        if (l.props && l.props.cut) reasons.push('lien coupé');
-        const subscriptionOk = t.props.simNtn !== false && !(core && core.type === 'mobileCore' && core.props.ntnAgreement === false);
-        sats.push({ l, sat, b, radioOk: b.res.ok, ok: b.res.ok && !reasons.length, compatible, subscriptionOk, reasons, core });
-      }
-      const bestCell = cells.filter((c) => c.onAir).sort((x, y) => y.cell.rsrp - x.cell.rsrp)[0] || null;
-      const bestSat = sats.filter((s) => s.ok && s.compatible && s.subscriptionOk).sort((x, y) => y.b.res.dl.sinrDb - x.b.res.dl.sinrDb)[0] || sats.filter((s) => s.ok).sort((x, y) => y.b.res.dl.sinrDb - x.b.res.dl.sinrDb)[0] || null;
-      const acc = D2.selectAccess({
-        terrestrialRsrpDbm: bestCell ? bestCell.cell.rsrp : null,
-        thresholdDbm: coreThreshold(),
-        satelliteOk: !!bestSat,
-        terminalCompatible: bestSat ? bestSat.compatible : true,
-        subscriptionOk: bestSat ? bestSat.subscriptionOk : true,
-      });
-      decisions.push({ t, cells, sats, bestCell, bestSat, acc });
-    }
-    // Charge des satellites : terminaux rattachés + abonnés simulés du faisceau
-    const load = new Map();
-    for (const d of decisions) if (d.acc.access === 'satellite') load.set(d.bestSat.sat.id, (load.get(d.bestSat.sat.id) || 0) + 1);
-    for (const d of decisions) {
-      const t = d.t;
-      for (const c of d.cells) {
-        const chosen = d.acc.access === 'terrestre' && c === d.bestCell;
-        const issues = c.reasons.map((r) => ({ level: 'error', text: r.charAt(0).toUpperCase() + r.slice(1) + '.' }));
-        let st;
-        if (chosen) {
-          const dl = c.cell.rate.kbps / 1000;
-          st = { kind: 'cell', up: true, status: c.cell.rsrp >= -100 ? 'optimal' : 'degraded', capacityMbps: dl, capacityDir: dirCap(c.l, t, dl / 3, dl), latencyMs: 10, cell: c.cell, bts: c.bts, term: t, access: d.acc, issues, label: `4G · ${fmt(c.cell.rsrp, 0)} dBm` };
-        } else {
-          if (c.onAir && c.cell.rsrp < coreThreshold()) issues.push({ level: 'warn', text: `Couverture terrestre insuffisante (RSRP ${fmt(c.cell.rsrp, 0)} dBm < ${fmt(coreThreshold(), 0)} dBm).` });
-          const standby = c.onAir && d.acc.access !== 'aucun' && c.cell.rsrp >= coreThreshold() - 20;
-          st = downState('cell', issues, { cell: c.cell, bts: c.bts, term: t, access: d.acc, standby, label: c.onAir ? (standby ? 'veille' : 'hors couverture') : 'hors service' });
-        }
-        c.l.state = d2dCut(c.l, st);
-      }
-      for (const s of d.sats) {
-        const chosen = d.acc.access === 'satellite' && s === d.bestSat;
-        const res = s.b.res;
-        const issues = s.reasons.map((r) => ({ level: 'error', text: r.charAt(0).toUpperCase() + r.slice(1) + '.' })).concat(res.messages.map((m) => ({ level: m.level === 'err' ? 'error' : m.level, text: m.text })));
-        if (!s.compatible) issues.push({ level: 'error', text: 'Aucune cellule utilisable : ce système satellite demande un terminal équipé d’une puce NTN (3GPP Rel-17).' });
-        else if (!s.subscriptionOk && s.ok) issues.push({ level: 'error', text: 'Cellule satellite détectée mais inscription refusée : appels d’urgence seulement.' });
-        const users = (load.get(s.sat.id) || 0) + Math.max(0, num(s.sat.props.backgroundUsers, 30));
-        const cov = D2.coverage({ profile: s.b.prof.id, satsTotal: num(s.sat.props.satsTotal, 0) || undefined });
-        const services = D2.services(res, { activeUsers: Math.max(1, users), coverage: d2dMoving(s.sat) ? null : cov });
-        const extra = { result: res, sat: s.sat, term: t, prof: s.b.prof, access: d.acc, services, users, coverage: cov, gwLink: s.b.gwLink };
-        let st;
-        if (chosen) {
-          const dl = res.dl.rate.kbps / 1000 / Math.max(1, users);
-          const ul = res.ul.best.kbps / 1000 / Math.max(1, Math.ceil(users / 4));
-          const voice = services.find((x) => x.id === 'voix');
-          const status = voice && voice.state === 'ok' ? 'optimal' : 'degraded';
-          st = Object.assign({ kind: 'd2d', up: true, status, standby: false, capacityMbps: dl, capacityDir: dirCap(s.l, t, ul, dl), latencyMs: res.timing.rttAppMs / 2, issues, label: `${s.b.prof.short} · ${rateTxt(res.dl.rate.kbps / Math.max(1, users))}` }, extra);
-        } else {
-          const standby = s.ok && d.acc.access === 'terrestre';
-          if (standby) issues.unshift({ level: 'info', text: 'En veille : le réseau terrestre est prioritaire tant que sa couverture est suffisante.' });
-          st = downState('d2d', issues, Object.assign(extra, { standby, label: standby ? 'veille' : res.geometry.visible ? 'pas de service' : 'satellite non visible' }));
-        }
-        s.l.state = d2dCut(s.l, st);
-      }
-    }
-    // Liens d'accès d'un terminal absent ou incomplet
-    for (const l of S.topo.links.filter((x) => (x.medium === 'd2d' || x.medium === 'cell') && !x.state)) l.state = downState(l.medium, [{ level: 'error', text: 'Liaison incomplète.' }]);
-  }
-  function coreThreshold() {
-    const core = S.topo.nodes.find((n) => n.type === 'mobileCore');
-    return core ? num(core.props.thresholdDbm, -115) : -115;
-  }
-  function rateTxt(kbps) {
-    if (!Number.isFinite(kbps) || kbps <= 0) return '0 kbit/s';
-    return kbps >= 1000 ? fmt(kbps / 1000, kbps >= 10000 ? 0 : 1) + ' Mbit/s' : fmt(kbps, kbps >= 100 ? 0 : 1) + ' kbit/s';
-  }
-
-  /** Recalcule tous les liens puis la couche réseau. */
+  /** Recalcule tous les liens puis la couche réseau (moteur.js). */
   function computeAll() {
-    const states = new Map();
-    for (const sat of S.topo.nodes.filter((n) => n.type === 'satellite')) computeSatellite(sat, states);
-    S.fhTx = [];
-    if (interferenceOn()) {
-      for (const l of S.topo.links) {
-        if (l.medium !== 'fh' || (l.props && l.props.cut)) continue;
-        try {
-          const p = computeFh(l, { probe: true });
-          if (p && p.tx) S.fhTx.push(...p.tx);
-        } catch (err) {
-          console.error(err);
-        }
-      }
-    }
-    for (const l of S.topo.links) {
-      let st;
-      if (D2D_MEDIA.includes(l.medium)) {
-        l.state = null;
-        continue;
-      }
-      try {
-        if (l.medium === 'fh') st = computeFh(l);
-        else if (l.medium === 'blr') st = computeBlr(l);
-        else if (l.medium === 'vsat') st = states.get(l.id) || downState('vsat', [{ level: 'error', text: 'Liaison satellite incomplète.' }]);
-        else st = computeWired(l);
-      } catch (err) {
-        console.error(err);
-        st = downState(l.medium, [{ level: 'error', text: 'Erreur de calcul : ' + err.message }]);
-      }
-      if (l.props && l.props.cut) {
-        st = Object.assign({}, st, { up: false, status: 'down', capacityMbps: 0, capacityDir: { ab: 0, ba: 0 }, cut: true });
-        st.issues = [{ level: 'error', text: 'Lien coupé manuellement (mode Diagnostic).' }].concat(st.issues || []);
-        if (RADIO_MEDIA.includes(l.medium)) st.label = 'COUPÉ';
-      }
-      l.state = st;
-    }
-    // Direct-to-Device : liaisons de connexion, puis arbitrage terrestre / satellite des terminaux
-    try {
-      computeFeeders();
-      computeD2d();
-    } catch (err) {
-      console.error(err);
-      for (const l of S.topo.links.filter((x) => D2D_MEDIA.includes(x.medium) && !x.state)) l.state = downState(l.medium, [{ level: 'error', text: 'Erreur de calcul : ' + err.message }]);
-    }
-    logLinkChanges();
-    // Couche réseau
-    const prev = S.analysis;
-    S.engine = new NET.NetworkEngine(S.topo);
-    S.analysis = S.engine.analyze();
-    if (prev) {
-      for (const ev of NET.NetworkEngine.compare(prev, S.analysis, S.engine)) log(ev.text, ev.level);
-    }
+    MOT.computeAll();
     S.flowPolylines.clear();
   }
 
-  function logLinkChanges() {
-    for (const l of S.topo.links) {
-      if (!RADIO_MEDIA.includes(l.medium)) continue;
-      const st = l.state;
-      const key = st.status + '|' + modOf(st) + (st.standby ? '|veille' : '');
-      const prev = S.prevLinkStatus.get(l.id);
-      if (prev !== undefined && prev !== key && (l.medium === 'd2d' || l.medium === 'cell')) {
-        const name = linkName(l);
-        if (st.up) log(`📶 ${name} : ${l.medium === 'd2d' ? 'terminal rattaché au satellite' : 'terminal rattaché à la cellule terrestre'} (${st.label}).`, l.medium === 'd2d' ? 'warn' : 'ok');
-        else if (st.standby) log(`⏸ ${name} : en veille.`, 'info');
-        else log(`✖ ${name} : pas de service.`, 'error');
-      } else if (prev !== undefined && prev !== key) {
-        const name = linkName(l);
-        const r = rain();
-        const ctx = r > 0 ? ` (pluie ${fmt(r, 0)} mm/h)` : '';
-        if (st.status === 'down') log(`✖ ${name} : COUPURE${ctx}.`, 'error');
-        else if (st.status === 'degraded') log(`▼ ${name} : repli de modulation → ${modOf(st)}${ctx}.`, 'warn');
-        else log(`▲ ${name} : modulation optimale ${modOf(st)}${ctx}.`, 'ok');
+  /* Relief réel : met en mémoire les tuiles des sites et des bonds (lues sur le poste), puis recalcule. */
+  const terrainEtat = { cle: '', manquantes: '' };
+  function terrainPreparer(pourFond) {
+    const T = MBV.Terrain;
+    const profils = S.topo.settings.relief === 'reel';
+    if ((!profils && !fond.points.length) || !T || !T.Stock.disponible()) return Promise.resolve(null);
+    const pts = fond.points.slice();
+    if (profils) {
+      for (const n of S.topo.nodes) if (isSite(n) || (n.props && n.props.groundM !== undefined)) pts.push(geoOf(n));
+      for (const l of S.topo.links) {
+        if (l.medium !== 'fh' && l.medium !== 'blr') continue;
+        const a = nodeById(l.a);
+        const b = nodeById(l.b);
+        if (a && b) pts.push(...T.pointsDuTrajet(geoOf(a), geoOf(b)));
       }
-      S.prevLinkStatus.set(l.id, key);
     }
-    for (const id of [...S.prevLinkStatus.keys()]) if (!linkById(id)) S.prevLinkStatus.delete(id);
+    const cle = [...new Set(pts.map((q) => T.nomCase(q.lat, q.lon)))].sort().join(',') + '|' + T.magasin.version;
+    if (cle === terrainEtat.cle) return Promise.resolve(null);
+    terrainEtat.cle = cle;
+    return T.preparer(pts)
+      .then((r) => {
+        const m = r.manquantes.join(', ');
+        if (m && m !== terrainEtat.manquantes && profils) log(`Relief réel : aucune tuile d’altitudes pour ${m} (réglages du projet → Gérer les altitudes…).`, 'warn');
+        terrainEtat.manquantes = m;
+        terrainEtat.cle = cle.replace(/\|\d+$/, '|' + T.magasin.version);
+        if (r.chargees && !pourFond) update({ keepInspector: true });
+        else if (r.chargees && profils) {
+          computeAll();
+          render();
+        }
+        return r;
+      })
+      .catch((e) => log('Relief réel : ' + e.message + '.', 'error'));
   }
-  function modOf(st) {
-    if (!st || !st.up) return '—';
-    if (st.kind === 'fh') return (st.budgets.ab.activeModulation || {}).id || '—';
-    if (st.kind === 'blr') return (st.budgets.dl.activeModulation || {}).id || '—';
-    if (st.kind === 'vsat' && st.result) return (st.result.forward.modcod || {}).id || '—';
-    if (st.kind === 'd2d' && st.result) return st.result.dl.rate.cqi ? 'CQI ' + st.result.dl.rate.cqi.cqi + (st.result.dl.rate.reps > 1 ? ' ×' + st.result.dl.rate.reps : '') : '—';
-    if (st.kind === 'cell' && st.cell) return st.cell.rate.cqi ? 'CQI ' + st.cell.rate.cqi.cqi : '—';
-    return '';
+  /* Modèles UIT : met en mémoire les cartes UIT gardées sur le poste (une fois, puis après chaque import ou suppression), puis recalcule. */
+  const uitEtat = { prete: false, encours: false };
+  function uitPreparer() {
+    const C = MBV.CartesUIT;
+    if (S.topo.settings.modeles !== 'uit' || !C || !C.Stock.disponible() || uitEtat.prete || uitEtat.encours) return;
+    uitEtat.encours = true;
+    const avant = C.magasin.version();
+    C.preparer()
+      .then(() => {
+        uitEtat.prete = true;
+        uitEtat.encours = false;
+        if (C.magasin.version() !== avant) update({ keepInspector: true });
+      })
+      .catch((e) => {
+        uitEtat.prete = true;
+        uitEtat.encours = false;
+        log('Cartes UIT : ' + e.message + '.', 'error');
+      });
   }
-  function linkName(l) {
-    if (l.props && l.props.name) return l.props.name;
-    const a = nodeById(l.a);
-    const b = nodeById(l.b);
-    const an = a ? (siteOf(a) ? siteOf(a).name : a.name) : '?';
-    const bn = b ? (siteOf(b) ? siteOf(b).name : b.name) : '?';
-    const prefix = { fh: 'FH', blr: 'BLR', vsat: 'VSAT', d2d: 'D2D', feeder: 'Feeder', cell: '4G' }[l.medium] || '';
-    return (prefix ? prefix + ' ' : '') + an + ' ↔ ' + bn;
+  /** Après un import ou une suppression de carte UIT : relire les cartes et recalculer. */
+  function uitChangees() {
+    uitEtat.prete = false;
+    if (S.topo.settings.modeles === 'uit') update({ keepInspector: true });
   }
-
   /** Point d'entrée : recalcule et redessine tout. */
   function update(opts = {}) {
+    M.projeterSites();
+    terrainPreparer();
+    uitPreparer();
+    planifierFond();
     computeAll();
     render();
     if (!opts.keepInspector) renderInspector();
@@ -2085,6 +649,12 @@
     const data = { savedAt: Date.now(), topo: serialize(), view: S.view, mode: S.mode, labId: S.lab ? S.lab.id : null, labStep: S.labStep || 0 };
     lsSetE(LS_SESSION, JSON.stringify(data));
   }
+  /** Session abîmée : mise de côté (elle ne doit ni bloquer l'ouverture, ni être écrasée). */
+  function sessionIllisible(err) {
+    lsSetE(LS_SESSION + '-illisible', lsGetE(LS_SESSION));
+    lsSetE(LS_SESSION, null);
+    log('La dernière session n’a pas pu être restaurée : ' + err.message, 'warn');
+  }
   /** Restaure la dernière session (sauf examen en cours, repris par exam.js). */
   function restoreSession() {
     if (lsGetE('mbv-examen-en-cours-v1')) return false;
@@ -2092,12 +662,20 @@
     try {
       d = JSON.parse(lsGetE(LS_SESSION) || 'null');
     } catch (e) {
-      d = null;
+      sessionIllisible(e);
+      return false;
     }
     if (!d || !d.topo || !Array.isArray(d.topo.nodes) || !d.topo.nodes.length) return false;
+    let lu = null;
+    try {
+      lu = PROJET.lire(d.topo, { cable: $('#link-medium').value });
+    } catch (e) {
+      sessionIllisible(e);
+      return false;
+    }
     S.restoringSession = true;
     try {
-      loadTopology(d.topo, { silent: true });
+      loadTopology(null, { silent: true, lu });
       if (d.view && Number.isFinite(d.view.k)) S.view = d.view;
       setMode(d.mode || 'design');
       const lab = d.labId ? findActivity(d.labId) : null;
@@ -2134,6 +712,7 @@
     const y1 = v.y1 + pad;
     if (y0 < HORIZON_Y) el('rect', { class: 'bg-space', x: x0, y: y0, width: x1 - x0, height: HORIZON_Y - y0 }, L.bg);
     el('rect', { class: 'bg-earth', x: x0, y: HORIZON_Y, width: x1 - x0, height: Math.max(0, y1 - HORIZON_Y) }, L.bg);
+    if (fond.img && fondActif()) el('image', { id: 'fond-carte', href: fond.img.href, x: fond.img.x, y: fond.img.y, width: fond.img.w, height: fond.img.h, preserveAspectRatio: 'none', opacity: U.clamp(num(S.topo.settings.fond.opacite, 0.6), 0.1, 1), style: 'image-rendering:auto;pointer-events:none' }, L.bg);
     // Étoiles déterministes par tuile de 200 px
     const tile = 200;
     const stars = el('g', { class: 'stars' }, L.bg);
@@ -2191,13 +770,103 @@
     L.viewport.setAttribute('transform', `translate(${S.view.x} ${S.view.y}) scale(${S.view.k})`);
     $('#zoom-value').textContent = Math.round(S.view.k * 100) + ' %';
     renderBackground();
+    planifierFond();
+  }
+
+  /* ------------------------------------------------------------------
+   * Fond de carte hors ligne (carte.js) : relief ombré et / ou carte importée,
+   * calculé pour la zone visible quand la vue ne bouge plus.
+   * ------------------------------------------------------------------ */
+  const fond = { img: null, cle: '', minuteur: 0, points: [], cartes: new Map(), message: '' };
+  function fondActif() {
+    const f = S.topo.settings.fond;
+    return !!(f && (f.relief || f.carte) && MBV.Carte);
+  }
+  function planifierFond() {
+    clearTimeout(fond.minuteur);
+    if (!fondActif()) {
+      fond.points = [];
+      if (fond.img) {
+        fond.img = null;
+        fond.cle = '';
+        renderBackground();
+      }
+      return;
+    }
+    fond.minuteur = setTimeout(() => rendreFond().catch((e) => log('Fond de carte : ' + e.message + '.', 'error')), 200);
+  }
+  /** Carte importée décodée en mémoire (2 au plus). */
+  async function carteEnMemoire(id) {
+    if (fond.cartes.has(id)) return fond.cartes.get(id);
+    const c = await MBV.Terrain.Stock.chargerCarte(id);
+    if (!c) return null;
+    const bmp = await createImageBitmap(new Blob([c.octets], { type: c.type }));
+    const cv = document.createElement('canvas');
+    cv.width = bmp.width;
+    cv.height = bmp.height;
+    const cx = cv.getContext('2d');
+    cx.drawImage(bmp, 0, 0);
+    const m = { emprise: c.emprise, largeur: bmp.width, hauteur: bmp.height, pixels: cx.getImageData(0, 0, bmp.width, bmp.height).data, nom: c.nom };
+    if (fond.cartes.size >= 2) fond.cartes.delete(fond.cartes.keys().next().value);
+    fond.cartes.set(id, m);
+    return m;
+  }
+  async function rendreFond() {
+    if (!fondActif()) return;
+    const f = S.topo.settings.fond;
+    const v = visibleWorld();
+    const mx = (v.x1 - v.x0) * 0.15;
+    const my = (v.y1 - v.y0) * 0.15;
+    const x0 = v.x0 - mx;
+    const x1 = v.x1 + mx;
+    const y0 = Math.max(HORIZON_Y, v.y0 - my);
+    const y1 = v.y1 + my;
+    if (!(y1 > y0 + 1) || !(x1 > x0 + 1)) return;
+    const W = Math.max(32, Math.min(1200, Math.round(v.w * 0.75)));
+    const H = Math.max(16, Math.min(1200, Math.round((W * (y1 - y0)) / (x1 - x0))));
+    const geoDe = (i, j) => M.geoDuPlan(x0 + ((i + 0.5) * (x1 - x0)) / W, y0 + ((j + 0.5) * (y1 - y0)) / H);
+    const T = MBV.Terrain;
+    // Relief : tuiles des cases visibles (9 au plus, sinon zoomer)
+    let relief = !!f.relief && !!T && T.Stock.disponible();
+    fond.message = '';
+    if (relief) {
+      const a = geoDe(0, 0);
+      const b = geoDe(W - 1, H - 1);
+      const nCases = (Math.floor(a.lat) - Math.floor(b.lat) + 1) * (Math.floor(b.lon) - Math.floor(a.lon) + 1);
+      if (nCases > 9) {
+        relief = false;
+        fond.points = [];
+        fond.message = 'Zone trop vaste pour le relief ombré : zoomez (9 cases de 1° au plus).';
+      } else {
+        const pts = [];
+        for (let j = 0; j <= 8; j++) for (let i = 0; i <= 8; i++) pts.push(geoDe(((W - 1) * i) / 8, ((H - 1) * j) / 8));
+        fond.points = pts;
+        await terrainPreparer(true);
+      }
+    } else fond.points = [];
+    const carte = f.carte ? await carteEnMemoire(f.carte) : null;
+    if (f.carte && !carte) fond.message = 'Carte de fond introuvable sur ce poste (importée sur un autre poste ?).';
+    const st = S.topo.settings;
+    const cle = [x0, x1, y0, y1, W, H, !!relief, f.carte || '', st.refLat, st.refLon, st.scaleKm, T ? T.magasin.version : 0].join('|');
+    if (cle === fond.cle) return;
+    const r = MBV.Carte.rendre({ largeur: W, hauteur: H, geoDe, metresParPixel: (((x1 - x0) / W) * kmPerPx() * 1000), altitude: relief ? (la, lo) => T.altitude(la, lo) : null, relief, carte, exageration: 3 });
+    const cv = document.createElement('canvas');
+    cv.width = W;
+    cv.height = H;
+    cv.getContext('2d').putImageData(new ImageData(r.pixels, W, H), 0, 0);
+    fond.cle = cle;
+    fond.img = r.couverts ? { href: cv.toDataURL('image/png'), x: x0, y: y0, w: x1 - x0, h: y1 - y0, couverts: r.couverts } : null;
+    if (!r.couverts && !fond.message) fond.message = relief ? 'Aucune altitude importée dans la zone visible.' : 'La carte importée est hors de la zone visible.';
+    renderBackground();
+    const m = $('#fond-etat');
+    if (m) m.textContent = fond.message;
   }
 
   function nodeSubLabel(n) {
     const p = n.props;
     switch (n.type) {
       case 'tower':
-        return `${fmt(p.heightM, 0)} m · alt. ${fmt(p.groundM, 0)} m`;
+        return `${fmt(p.heightM, 0)} m · alt. ${fmt(groundOf(n), 0)} m`;
       case 'building':
         return `R+${p.floors} · ${fmt(siteHeightM(n), 0)} m`;
       case 'obstacle':
@@ -2558,13 +1227,6 @@
     const r = svg.getBoundingClientRect();
     return { x: (evt.clientX - r.left - S.view.x) / S.view.k, y: (evt.clientY - r.top - S.view.y) / S.view.k };
   }
-  function clampPos(n) {
-    if (n.type === 'satellite') {
-      n.y = ORBIT_Y[n.props.orbit] || ORBIT_Y.GEO;
-    } else if (n.type === 'd2dSat') {
-      n.y = ORBIT_Y[D2.getProfile(n.props.profile).orbit] || ORBIT_Y.LEO;
-    } else if (n.y < GROUND_MIN_Y) n.y = GROUND_MIN_Y;
-  }
   function findSiteAt(p, excludeId) {
     let best = null;
     let bd = 40;
@@ -2909,6 +1571,12 @@
         n.x = nx;
         n.y = ny;
         clampPos(n);
+        if (M.enCoordonnees(n)) {
+          // Site en coordonnées réelles : le déplacer change ses coordonnées
+          const g = M.geoDuPlan(n.x, n.y);
+          n.props.lat = Math.round(g.lat * 1e6) / 1e6;
+          n.props.lon = Math.round(g.lon * 1e6) / 1e6;
+        }
         if (isSite(n)) {
           for (const c of S.topo.nodes) {
             if (c.props.siteId === n.id) {
@@ -3188,6 +1856,10 @@
       case 'tower':
         F.push(
           { key: 'heightM', label: 'Hauteur du pylône', kind: 'range', min: TOWER_MIN_M, max: TOWER_MAX_M, step: 1, unit: 'm', hint: `Réglable de ${TOWER_MIN_M} à ${TOWER_MAX_M} m (poignée sur le canevas, curseur ou saisie). Les antennes fixées au sommet suivent.` },
+          { key: 'coordMode', label: 'Position', kind: 'select', options: [['plan', 'Sur le plan (origine + échelle)'], ['manual', 'Coordonnées réelles (lat. / long.)']], hint: 'Coordonnées réelles : le site est placé sur le plan d’après sa latitude et sa longitude ; entre deux sites ainsi placés, distance et azimut sont géodésiques (WGS 84).' },
+          { key: 'lat', label: 'Latitude', kind: 'text', placeholder: '12,3653 ou 12°21\'55" N', when: () => p.coordMode === 'manual' },
+          { key: 'lon', label: 'Longitude', kind: 'text', placeholder: '−1,5124 ou 1°30\'45" W', when: () => p.coordMode === 'manual' },
+          { kind: 'info', label: 'Coordonnées', value: () => geoTxtDms(geoOf(n)) },
           { key: 'groundM', label: 'Altitude du sol', kind: 'number', min: 0, max: 3000, step: 1, unit: 'm' },
           { kind: 'info', label: 'Équipements fixés', value: () => S.topo.nodes.filter((x) => x.props.siteId === n.id).map((x) => x.name).join(', ') || 'aucun' }
         );
@@ -3195,6 +1867,10 @@
       case 'building':
         F.push(
           { key: 'floors', label: 'Étages (R+N)', kind: 'range', min: 0, max: 60, step: 1 },
+          { key: 'coordMode', label: 'Position', kind: 'select', options: [['plan', 'Sur le plan (origine + échelle)'], ['manual', 'Coordonnées réelles (lat. / long.)']], hint: 'Coordonnées réelles : le site est placé sur le plan d’après sa latitude et sa longitude ; entre deux sites ainsi placés, distance et azimut sont géodésiques (WGS 84).' },
+          { key: 'lat', label: 'Latitude', kind: 'text', placeholder: '12,3653 ou 12°21\'55" N', when: () => p.coordMode === 'manual' },
+          { key: 'lon', label: 'Longitude', kind: 'text', placeholder: '−1,5124 ou 1°30\'45" W', when: () => p.coordMode === 'manual' },
+          { kind: 'info', label: 'Coordonnées', value: () => geoTxtDms(geoOf(n)) },
           { key: 'groundM', label: 'Altitude du sol', kind: 'number', min: 0, max: 3000, step: 1, unit: 'm' },
           { kind: 'info', label: 'Hauteur de l’immeuble', value: () => fmt(siteHeightM(n), 0) + ' m' }
         );
@@ -3212,6 +1888,7 @@
           { key: 'acm', label: 'Modulation adaptative (ACM)', kind: 'check' },
           { key: 'maxMod', label: p.acm ? 'Modulation maximale' : 'Modulation fixe', kind: 'select', options: fhModOpts() },
           { key: 'xpic', label: 'XPIC (annuleur de polarisation croisée)', kind: 'check', hint: 'Nécessaire si les antennes sont en double polarisation V+H.' },
+          ...(S.topo.settings.modeles === 'uit' ? [{ key: 'signatureKn', label: 'Signature normalisée Kn (M + NM)', kind: 'number', min: 0, max: 10, step: 0.01, hint: 'Fiche du constructeur (UIT-R F.1093) : évanouissements sélectifs de la P.530-19 § 5.1. Vide ou 0 : non comptés.' }] : []),
           { key: 'vlans', label: 'VLAN autorisés', kind: 'text', placeholder: 'all ou 100,200,300' }
         );
         break;
@@ -3241,6 +1918,7 @@
           { key: 'acm', label: 'Modulation adaptative (ACM)', kind: 'check' },
           { key: 'maxMod', label: p.acm ? 'Modulation maximale' : 'Modulation fixe', kind: 'select', options: fhModOpts() },
           { key: 'xpic', label: 'XPIC', kind: 'check' },
+          ...(S.topo.settings.modeles === 'uit' ? [{ key: 'signatureKn', label: 'Signature normalisée Kn (M + NM)', kind: 'number', min: 0, max: 10, step: 0.01, hint: 'Fiche du constructeur (UIT-R F.1093) : évanouissements sélectifs de la P.530-19 § 5.1. Vide ou 0 : non comptés.' }] : []),
           { key: 'uplink', label: 'Sortie réseau', kind: 'select', options: [['rj45', 'RJ45 PoE++ (2,5 GbE)'], ['fiber', 'Fibre SFP+ (10 GbE)']] },
           { key: 'vlans', label: 'VLAN autorisés', kind: 'text' },
           { kind: 'info', label: 'Gain d’antenne', value: () => fmt(RP.dishGainDbi(num(p.diameterM, 0.6), band.f), 1) + ' dBi' },
@@ -3435,6 +2113,11 @@
         if (n.type === 'ue') F.push({ key: 'terminal', label: 'Terminal', kind: 'select', options: [['smartphone', D2.TERMINALS.smartphone.label], ['smartphoneHpue', D2.TERMINALS.smartphoneHpue.label]] }, { key: 'environment', label: 'Où se trouve le terminal', kind: 'select', options: envOpts });
         if (n.type === 'vehicle') F.push({ key: 'antenna', label: 'Antenne', kind: 'select', options: [['toit', 'Antenne de toit (module télématique)'], ['interieur', 'Smartphone dans l’habitacle']] });
         if (n.type === 'iotDevice') F.push({ key: 'environment', label: 'Emplacement du capteur', kind: 'select', options: envOpts });
+        if (S.topo.settings.modeles === 'uit')
+          F.push(
+            { key: 'zone', label: 'Zone (3GPP TR 38.811)', kind: 'select', options: Object.entries(D2.ZONES).map(([k, v]) => [k, v]), hint: 'Probabilité de visibilité directe, ombrage et encombrement des tableaux 6.6.1 et 6.6.2 (bandes S et Ka).' },
+            { key: 'batiment', label: 'Bâtiment (terminal à l’intérieur)', kind: 'select', options: [['traditionnel', 'Traditionnel'], ['thermique', 'Haute efficacité thermique (vitrage métallisé, isolation)']], hint: 'Pénétration dans le bâtiment UIT-R P.2109 (médiane), à la place de la valeur forfaitaire.' }
+          );
         F.push(
           { key: 'ntnChip', label: 'Puce NTN 3GPP (Rel-17)', kind: 'check', hint: 'Indispensable pour les systèmes NB-NTN / NR-NTN (précompensation GNSS). Un smartphone 4G classique ne fonctionne qu’avec le Direct-to-Cell LTE.' },
           { key: 'simNtn', label: 'Abonnement autorisé sur le satellite', kind: 'check' },
@@ -3481,6 +2164,14 @@
           );
         if (isEndpoint(n)) F.push(...ipFields());
     }
+    // Relief réel : l'altitude du sol vient des tuiles importées (la valeur saisie ne sert que hors tuiles)
+    const ig = F.findIndex((x) => x.key === 'groundM');
+    if (ig >= 0) {
+      const mnt = () => (M.reliefReel() ? M.altitudeMnt(n) : null);
+      const f0 = F[ig];
+      F[ig] = Object.assign({}, f0, { when: () => mnt() === null && (!f0.when || f0.when()), hint: M.reliefReel() ? 'Aucune tuile d’altitudes à cet endroit : la valeur saisie est utilisée.' : f0.hint });
+      F.splice(ig + 1, 0, { kind: 'info', label: f0.label + ' (relief réel)', value: () => fmt(mnt(), 0) + ' m, lue dans le MNT', when: () => mnt() !== null });
+    }
     F.push({ key: 'failed', label: 'Simuler une panne', kind: 'check', diag: true });
     return F;
   }
@@ -3494,6 +2185,10 @@
   }
   function geoTxt(g) {
     return `${fmt(Math.abs(g.lat), 3)}° ${g.lat >= 0 ? 'N' : 'S'}, ${fmt(Math.abs(g.lon), 3)}° ${g.lon >= 0 ? 'E' : 'O'}`;
+  }
+  /** Coordonnées en degrés, minutes, secondes et en degrés décimaux. */
+  function geoTxtDms(g) {
+    return `${PROJET.angleDms(g.lat, 'lat')}, ${PROJET.angleDms(g.lon, 'lon')} (${fmt(g.lat, 5)} ; ${fmt(g.lon, 5)})`;
   }
 
   function freqPlanFields(n) {
@@ -3518,7 +2213,8 @@
       if (l.props.sdDiamM === undefined) l.props.sdDiamM = '0';
       const sd = () => l.props.protection === '1+1 SD';
       F.push(
-        { key: 'protection', label: 'Configuration', kind: 'select', options: [['1+0', '1+0 (sans protection)'], ['1+1', '1+1 HSB (protection matérielle)'], ['1+1 SD', '1+1 HSB + diversité d’espace (SD)']] },
+        { key: 'protection', label: 'Configuration', kind: 'select', options: [['1+0', '1+0 (sans protection)'], ['1+1', '1+1 HSB (protection matérielle)'], ['1+1 SD', '1+1 HSB + diversité d’espace (SD)'], ['1+1 FD', '1+1 HSB + diversité de fréquence (FD)']] },
+        { key: 'fdSpacingMHz', label: 'Écart entre les deux fréquences (Δf)', kind: 'range', min: 28, max: 1000, step: 1, unit: 'MHz', when: () => l.props.protection === '1+1 FD', hint: 'Seconde paire de canaux de la même bande. Amélioration calculée en modèles UIT-R complets (P.530-19 § 6.2.5.2 : au-delà de 500 MHz, plus de gain).' },
         { key: 'sdSpacingM', label: 'Écart vertical des antennes (S)', kind: 'range', min: 2, max: 30, step: 1, unit: 'm', when: sd, hint: 'À chaque extrémité, l’antenne de diversité est fixée S mètres sous l’antenne principale.' },
         { key: 'sdDiamM', label: 'Antenne de diversité', kind: 'select', options: [['0', 'Identique à l’antenne principale']].concat(RP.FH_DISH_SIZES.map((v) => [String(v), 'Ø ' + fmt(v, 1) + ' m'])), when: sd }
       );
@@ -3704,6 +2400,20 @@
       setTowerHeight(n, value);
       value = n.props.heightM;
     }
+    if (isSite(n) && f.key === 'coordMode' && value === 'manual' && n.props.coordMode !== 'manual') {
+      // Passage en coordonnées réelles : on part de la position actuelle sur le plan
+      const g = geoOf(n);
+      n.props.lat = Math.round(g.lat * 1e6) / 1e6;
+      n.props.lon = Math.round(g.lon * 1e6) / 1e6;
+    }
+    if (isSite(n) && (f.key === 'lat' || f.key === 'lon')) {
+      const v = PROJET.lireAngle(value, f.key);
+      if (v === null) {
+        if (committed) toast(`${f.key === 'lat' ? 'Latitude' : 'Longitude'} illisible : degrés décimaux (12,3653) ou degrés, minutes, secondes (12°21'55" N).`, 'error');
+        return;
+      }
+      value = Math.round(v * 1e7) / 1e7;
+    }
     n.props[f.key] = value;
     // Cohérences
     if (n.type === 'odu' || n.type === 'fullOutdoor') {
@@ -3719,17 +2429,17 @@
     if (n.type === 'satellite') {
       clampPos(n);
       if (['orbit', 'satsPerPlane', 'motion', 'passMaxElevDeg'].includes(f.key)) {
-        delete S.satHist[n.id];
-        delete S.satTrack[n.id];
+        delete S.suivi.hist[n.id];
+        delete S.suivi.track[n.id];
       }
     }
     if (n.type === 'd2dSat') {
       if (['reuse', 'satsPerPlane'].includes(f.key)) n.props[f.key] = num(value);
       clampPos(n);
       if (['profile', 'satsPerPlane', 'motion', 'passMaxElevDeg'].includes(f.key)) {
-        delete S.satHist[n.id];
-        delete S.satTrack[n.id];
-        delete S.satVis[n.id];
+        delete S.suivi.hist[n.id];
+        delete S.suivi.track[n.id];
+        delete S.suivi.vis[n.id];
       }
     }
     if (f.key === 'ulTonesKHz') n.props.ulTonesKHz = num(value);
@@ -3990,6 +2700,17 @@
       <div class="field"><label>Origine du plan (long.)</label><div class="inline"><input type="number" id="set-lon" step="0.01" value="${num(st.refLon, REF.lon)}"><span class="unit">° E</span></div></div>
       <div class="hint small-muted">L’origine (x = 0, horizon) sert à calculer les coordonnées des stations VSAT placées sur le plan. Par défaut : Ouagadougou.</div></div>
       ${propagationSettingsHtml()}
+      <div class="section"><div class="section-title">Altitudes du terrain (MNT)</div>
+      <div class="field"><label>Relief du terrain</label><select id="set-relief"><option value="dessine" ${st.relief === 'reel' ? '' : 'selected'}>Dessiné sur le plan (sol plat, obstacles)</option><option value="reel" ${st.relief === 'reel' ? 'selected' : ''}>Réel (altitudes importées, MNT)</option></select></div>
+      <div class="small-muted" id="mnt-resume">…</div>
+      <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-sites-import" title="Créer ou placer des pylônes et immeubles d’après un fichier CSV : nom ; latitude ; longitude ; altitude ; hauteur ; type">Importer des sites (CSV)…</button><input type="file" id="sites-file" accept=".csv,.txt" hidden><button class="btn btn-xs" id="set-sites-export" title="Enregistrer les pylônes et immeubles du projet avec leurs coordonnées (CSV)">Exporter les sites</button></div>
+      <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-mnt" title="Importer des tuiles SRTM ou Copernicus, les supprimer, lire l’altitude d’un point">Gérer les altitudes…</button></div></div>
+      <div class="section"><div class="section-title">Fond de carte (hors ligne)</div>
+      <div class="field"><label>Relief ombré</label><div class="inline"><input type="checkbox" id="set-fond-relief" ${st.fond && st.fond.relief ? 'checked' : ''}><span class="small-muted">teintes et ombrage d’après les altitudes importées</span></div></div>
+      <div class="field"><label>Carte importée</label><select id="set-fond-carte"><option value="">Aucune</option></select></div>
+      <div class="field"><label>Opacité du fond</label><div class="inline"><input type="range" id="set-fond-opacite" min="0.1" max="1" step="0.05" value="${num(st.fond && st.fond.opacite, 0.6)}"></div></div>
+      <div class="small-muted" id="fond-etat">${esc(fondActif() ? fond.message : '')}</div>
+      <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-cartes" title="Importer une carte géoréférencée (image + .pgw / .jgw / .wld, .kml ou .kmz), la supprimer">Gérer les cartes…</button></div></div>
       ${teacherHtml}
       <div class="section"><div class="section-title">Raccourcis clavier</div>
       <div class="small-muted">V sélection · L lier · F flux · P ping · C panne (Diagnostic) · Suppr supprimer · Ctrl+Z / Ctrl+Y annuler / rétablir · Ctrl+S sauvegarder · + / − / 0 zoom · Échap annuler · molette = zoom · glisser le fond = déplacer la vue</div></div>`;
@@ -3999,6 +2720,8 @@
     const cl = climate();
     const obj = [99.9, 99.95, 99.99, 99.995, 99.999];
     return `<div class="section"><div class="section-title">Propagation et plan de fréquences</div>
+      <div class="field"><label>Modèles de propagation</label><select id="set-modeles"><option value="pedagogique" ${st.modeles === 'uit' ? '' : 'selected'}>Pédagogiques (climat choisi ci-dessous)</option><option value="uit" ${st.modeles === 'uit' ? 'selected' : ''}>UIT-R complets (cartes numériques importées)</option></select></div>
+      ${st.modeles === 'uit' ? `<div class="hint small-muted">Bonds FH : R0,01 (P.837), trajets multiples P.530-19 (log K, dN75), gaz P.676-13 raie par raie (vapeur d’eau P.836, température P.1510), lus au centre de chaque bond. Carte absente : valeur du climat ci-dessous ou atmosphère de référence (avertissement).</div>` : ''}
       <div class="field"><label>Climat (disponibilité UIT-R P.530)</label><select id="set-climate">${RP.CLIMATES.map((c) => `<option value="${c.id}" ${c.id === cl.id ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select></div>
       ${
         cl.id === 'custom'
@@ -4007,7 +2730,9 @@
           : `<div class="hint small-muted">dN1 = ${cl.dN1} N/km · R0,01 = ${cl.r001} mm/h (valeurs indicatives).</div>`
       }
       <div class="field"><label>Objectif de disponibilité</label><select id="set-objective">${obj.map((v) => `<option value="${v}" ${v === cl.objective ? 'selected' : ''}>${fmt(v, 3)} % (${RP.downtimeText(((100 - v) / 100) * 365.25 * 86400)} de coupure / an)</option>`).join('')}</select></div>
-      <div class="field"><label>Interférences entre bonds FH</label><div class="inline"><input type="checkbox" id="set-interf" ${st.interference ? 'checked' : ''}><span class="small-muted">calculer le brouillage (plan de fréquences)</span></div></div></div>`;
+      <div class="field"><label>Interférences entre bonds FH</label><div class="inline"><input type="checkbox" id="set-interf" ${st.interference ? 'checked' : ''}><span class="small-muted">calculer le brouillage (plan de fréquences)</span></div></div>
+      <div class="small-muted" id="uit-resume">…</div>
+      <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-uit" title="Importer les cartes numériques des recommandations UIT-R (pluie, hauteur de pluie, réfractivité…), les supprimer, lire leur valeur en un point">Gérer les cartes UIT…</button></div></div>`;
   }
   function bindProjectSettings() {
     const t = $('#set-title');
@@ -4023,6 +2748,12 @@
       set('climate', e.target.value);
     });
     $('#set-objective').addEventListener('change', (e) => set('availObjective', num(e.target.value, 99.99)));
+    $('#set-modeles').addEventListener('change', (e) => {
+      const uit = e.target.value === 'uit';
+      stat('modeles_' + (uit ? 'uit' : 'pedagogique'));
+      set('modeles', uit ? 'uit' : 'pedagogique');
+      log(uit ? 'Modèles UIT-R complets : pluie R0,01, trajets multiples P.530-19 et gaz P.676-13 lus dans les cartes numériques importées sur ce poste, au centre de chaque bond FH.' : 'Modèles pédagogiques : valeurs indicatives du climat choisi.', 'info');
+    });
     $('#set-interf').addEventListener('change', (e) => {
       set('interference', e.target.checked);
       log(e.target.checked ? 'Calcul des interférences activé : chaque récepteur FH tient compte des autres émetteurs.' : 'Calcul des interférences désactivé.', 'info');
@@ -4033,6 +2764,31 @@
       S.topo.settings.title = t.value.trim() || 'Topologie sans titre';
       updateStatusBar();
     });
+    $('#set-mnt').addEventListener('click', openTerrain);
+    $('#set-fond-relief').addEventListener('change', (e) => reglerFond('relief', e.target.checked || undefined));
+    $('#set-fond-carte').addEventListener('change', (e) => reglerFond('carte', e.target.value || undefined));
+    $('#set-fond-opacite').addEventListener('input', (e) => {
+      if (!S.topo.settings.fond) return;
+      S.topo.settings.fond.opacite = num(e.target.value, 0.6);
+      renderBackground();
+    });
+    $('#set-cartes').addEventListener('click', openCartes);
+    remplirChoixCartes();
+    $('#set-sites-import').addEventListener('click', () => $('#sites-file').click());
+    $('#sites-file').addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (f) importerSites(f);
+    });
+    $('#set-sites-export').addEventListener('click', exporterSites);
+    $('#set-relief').addEventListener('change', (e) => {
+      const reel = e.target.value === 'reel';
+      set('relief', reel ? 'reel' : 'dessine');
+      log(reel ? 'Relief réel : les profils FH et BLR suivent les altitudes importées (MNT), diffraction UIT-R P.526 (delta-Bullington). Les collines dessinées sont ignorées ; immeubles et forêts restent.' : 'Relief dessiné : sol plat entre les sites, obstacles du plan.', 'info');
+    });
+    terrainResume();
+    $('#set-uit').addEventListener('click', openCartesUit);
+    uitResume();
     $('#set-lat').addEventListener('change', (e) => {
       S.topo.settings.refLat = num(e.target.value, REF.lat);
       update();
@@ -4043,11 +2799,522 @@
     });
   }
 
+  /* --- Altitudes du terrain (MNT, terrain.js) : tuiles gardées sur ce poste --- */
+  const TERRAIN = MBV.Terrain;
+  const casesTexte = (l) => {
+    const c = [...new Set(l.flatMap((f) => f.cases))].sort();
+    return c.slice(0, 8).join(', ') + (c.length > 8 ? ` … (${c.length} cases)` : '');
+  };
+  async function terrainResume() {
+    const el = $('#mnt-resume');
+    if (!el) return;
+    if (!TERRAIN || !TERRAIN.Stock.disponible()) {
+      el.textContent = 'Ce navigateur ne permet pas de garder des altitudes sur le poste.';
+      return;
+    }
+    try {
+      const l = await TERRAIN.Stock.liste();
+      el.textContent = l.length ? `${l.length} tuile(s) d’altitudes sur ce poste : ${casesTexte(l)}.` : 'Aucune tuile d’altitudes sur ce poste. Importez des tuiles SRTM ou Copernicus : elles restent sur ce poste et servent hors connexion.';
+    } catch (e) {
+      el.textContent = 'Altitudes indisponibles : ' + e.message + '.';
+    }
+  }
+  function openTerrain() {
+    const st = S.topo.settings;
+    openDialog(
+      'Altitudes du terrain (MNT)',
+      `<div class="mnt">
+      <p>Importez des <b>tuiles d’altitudes</b> de 1° × 1° : <b>SRTM</b> (<code>.hgt</code>, <code>.hgt.gz</code>, <code>.zip</code>) ou <b>Copernicus GLO-30</b> (GeoTIFF <code>.tif</code>). Elles restent <b>sur ce poste</b>, dans le navigateur, sans aucun envoi, et servent hors connexion. <a href="#" id="mnt-aide">Où trouver les tuiles ?</a></p>
+      <div class="inline"><button class="btn btn-xs btn-accent" id="mnt-import">Importer des tuiles…</button><input type="file" id="mnt-file" multiple accept=".hgt,.gz,.zip,.tif,.tiff" hidden><span class="small-muted" id="mnt-etat"></span></div>
+      <div id="mnt-liste" style="margin:10px 0"></div>
+      <div class="section-title">Altitude d’un point</div>
+      <div class="inline"><label>Lat.</label><input type="number" id="mnt-lat" step="0.0001" value="${num(st.refLat, REF.lat)}" style="width:110px"><span class="unit">° N</span><label>Long.</label><input type="number" id="mnt-lon" step="0.0001" value="${num(st.refLon, REF.lon)}" style="width:110px"><span class="unit">° E</span><button class="btn btn-xs" id="mnt-lire">Lire l’altitude</button></div>
+      <div id="mnt-res" class="small-muted" style="margin-top:6px"></div></div>`,
+      [{ label: 'Fermer', cls: 'btn-accent', action: terrainResume }]
+    );
+    $('#mnt-aide').addEventListener('click', (e) => {
+      e.preventDefault();
+      $('#modal-dialog').hidden = true;
+      openDocs('guide-fichiers', 'mnt');
+    });
+    $('#mnt-import').addEventListener('click', () => $('#mnt-file').click());
+    $('#mnt-file').addEventListener('change', (e) => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = '';
+      importerTuiles(files);
+    });
+    $('#mnt-lire').addEventListener('click', lireAltitude);
+    terrainListe();
+  }
+  async function terrainListe() {
+    const box = $('#mnt-liste');
+    if (!box) return;
+    if (!TERRAIN || !TERRAIN.Stock.disponible()) {
+      box.innerHTML = '<p class="small-muted">Ce navigateur ne permet pas de garder des altitudes sur le poste.</p>';
+      $('#mnt-import').disabled = true;
+      return;
+    }
+    let l;
+    try {
+      l = await TERRAIN.Stock.liste();
+    } catch (e) {
+      box.innerHTML = `<p class="small-muted">${esc(e.message)}</p>`;
+      return;
+    }
+    if (!l.length) {
+      box.innerHTML = '<p class="small-muted">Aucune tuile sur ce poste.</p>';
+      return;
+    }
+    const mo = (o) => fmt(o / 1048576, 1) + ' Mo';
+    box.innerHTML = `<table class="data-table mnt-table"><thead><tr><th>Case</th><th>Source</th><th>Résolution</th><th>Altitudes</th><th>Taille</th><th>Importée le</th><th></th></tr></thead><tbody>${l
+      .map(
+        (f) => `<tr data-id="${esc(f.id)}"><td>${esc(f.nom)}</td><td>${esc(f.source)}</td><td class="num">${f.resolutionM} m</td><td class="num">${fmt(f.min, 0)} à ${fmt(f.max, 0)} m${f.vides ? ` <span title="points sans donnée">(${f.vides} vides)</span>` : ''}</td><td class="num">${mo(f.octets)}</td><td>${esc(f.importe ? new Date(f.importe).toLocaleDateString('fr-FR') : '')}</td><td><button class="btn btn-xs btn-ghost mnt-suppr" title="Supprimer cette tuile du poste">Supprimer</button></td></tr>`
+      )
+      .join('')}</tbody></table><div class="small-muted">Total : ${l.length} tuile(s), ${mo(l.reduce((a, f) => a + f.octets, 0))}. Si plusieurs tuiles couvrent un point, la plus fine est lue, puis Copernicus avant SRTM.</div>`;
+    $$('.mnt-suppr', box).forEach((b) =>
+      b.addEventListener('click', async () => {
+        const id = b.closest('tr').dataset.id;
+        if (!confirm(`Supprimer la tuile « ${id} » de ce poste ?`)) return;
+        try {
+          await TERRAIN.Stock.supprimer(id);
+          TERRAIN.magasin.retirer(id);
+          log(`Altitudes : tuile ${id} supprimée de ce poste.`, 'info');
+          terrainEtat.cle = '';
+          update({ keepInspector: true });
+        } catch (e) {
+          toast('Suppression impossible : ' + e.message, 'error');
+        }
+        terrainListe();
+      })
+    );
+  }
+  async function importerTuiles(files) {
+    const etat = $('#mnt-etat');
+    const dire = (t) => etat && (etat.textContent = t);
+    let n = 0;
+    const erreurs = [];
+    for (const f of files) {
+      dire(`Lecture de ${f.name}…`);
+      try {
+        const tuiles = await TERRAIN.lire(f.name, await f.arrayBuffer());
+        for (const t of tuiles) {
+          t.importe = new Date().toISOString();
+          t.fichier = f.name;
+          await TERRAIN.Stock.enregistrer(t);
+          TERRAIN.magasin.retirer(t.id); // relue depuis le poste à la prochaine utilisation
+          log(`Altitudes : tuile ${t.id} importée (${f.name}, ${fmt(t.min, 0)} à ${fmt(t.max, 0)} m${t.vides ? `, ${t.vides} point(s) sans donnée` : ''}).`, 'ok');
+          n++;
+        }
+      } catch (e) {
+        erreurs.push(e.message);
+        log('Altitudes : ' + e.message + '.', 'error');
+      }
+    }
+    dire((n ? `${n} tuile(s) importée(s).` : '') + (erreurs.length ? ` Refusé : ${erreurs.join(' ; ')}.` : ''));
+    if (erreurs.length) toast(`${erreurs.length} fichier(s) refusé(s) : voir le journal.`, 'error');
+    else if (n) toast(`${n} tuile(s) d’altitudes importée(s).`, 'ok');
+    terrainListe();
+    if (n) {
+      terrainEtat.cle = '';
+      update({ keepInspector: true });
+    }
+  }
+  async function lireAltitude() {
+    const res = $('#mnt-res');
+    const lat = num($('#mnt-lat').value, NaN);
+    const lon = num($('#mnt-lon').value, NaN);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+      res.textContent = 'Saisissez une latitude (−90 à 90) et une longitude (−180 à 180) en degrés décimaux.';
+      return;
+    }
+    try {
+      const p = await TERRAIN.preparer([{ lat, lon }]);
+      const r = TERRAIN.interroger(lat, lon);
+      if (r) res.innerHTML = `Altitude : <b>${fmt(r.altitudeM, 1)} m</b> <span class="small-muted">(${esc(r.tuile)})</span>`;
+      else if (p.manquantes.length) res.textContent = `Aucune tuile pour la case ${p.manquantes.join(', ')} : importez-la.`;
+      else res.textContent = 'Pas d’altitude en ce point : maille sans donnée dans les tuiles importées.';
+    } catch (e) {
+      res.textContent = 'Lecture impossible : ' + e.message + '.';
+    }
+  }
+
+  /* --- Cartes numériques de l'UIT-R (cartes-uit.js) : gardées sur ce poste --- */
+  const CUIT = MBV.CartesUIT;
+  const pasUit = (x) => String(+Math.abs(x).toFixed(4)).replace('.', ','); // pas de grille sans zéros inutiles : 0,125 ; 1,5
+  async function uitResume() {
+    const el = $('#uit-resume');
+    if (!el) return;
+    if (!CUIT || !CUIT.Stock.disponible()) {
+      el.textContent = 'Ce navigateur ne permet pas de garder des cartes UIT sur le poste.';
+      return;
+    }
+    try {
+      const l = await CUIT.Stock.liste();
+      el.textContent = l.length ? `${l.length} carte(s) UIT sur ce poste : ${l.slice(0, 6).map((f) => f.id).join(', ')}${l.length > 6 ? ' …' : ''}.` : 'Aucune carte UIT sur ce poste.';
+    } catch (e) {
+      el.textContent = 'Cartes UIT indisponibles : ' + e.message + '.';
+    }
+  }
+  function openCartesUit() {
+    const st = S.topo.settings;
+    openDialog(
+      'Cartes numériques de l’UIT-R',
+      `<div class="mnt">
+      <p>Les recommandations de propagation de l’UIT-R fournissent des <b>cartes mondiales</b> : intensité de pluie R0,01 (P.837), hauteur de pluie (P.839), réfractivité (P.453), facteurs des trajets multiples (P.530)… Importez l’<b>archive .zip</b> d’une recommandation telle que l’UIT la publie, ou ses fichiers texte (valeurs + <code>LAT</code> + <code>LON</code>, sélectionnés ensemble). Les cartes restent <b>sur ce poste</b>, sans aucun envoi, et servent hors connexion. <a href="#" id="uit-aide">Où trouver les cartes ?</a></p>
+      <div class="inline"><button class="btn btn-xs btn-accent" id="uit-import">Importer des cartes…</button><input type="file" id="uit-file" multiple accept=".zip,.txt,.csv" hidden><span class="small-muted" id="uit-etat"></span></div>
+      <div id="uit-liste" style="margin:10px 0"></div>
+      <div class="section-title">Valeur en un point</div>
+      <div class="inline"><label>Lat.</label><input type="number" id="uit-lat" step="0.0001" value="${num(st.refLat, REF.lat)}" style="width:110px"><span class="unit">° N</span><label>Long.</label><input type="number" id="uit-lon" step="0.0001" value="${num(st.refLon, REF.lon)}" style="width:110px"><span class="unit">° E</span><button class="btn btn-xs" id="uit-lire">Lire les valeurs</button></div>
+      <div id="uit-res" class="small-muted" style="margin-top:6px"></div></div>`,
+      [{ label: 'Fermer', cls: 'btn-accent', action: uitResume }]
+    );
+    $('#uit-aide').addEventListener('click', (e) => {
+      e.preventDefault();
+      $('#modal-dialog').hidden = true;
+      openDocs('guide-fichiers', 'uit');
+    });
+    $('#uit-import').addEventListener('click', () => $('#uit-file').click());
+    $('#uit-file').addEventListener('change', (e) => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = '';
+      importerCartesUit(files);
+    });
+    $('#uit-lire').addEventListener('click', lireCartesUit);
+    uitListe();
+  }
+  async function uitListe() {
+    const box = $('#uit-liste');
+    if (!box) return;
+    if (!CUIT || !CUIT.Stock.disponible()) {
+      box.innerHTML = '<p class="small-muted">Ce navigateur ne permet pas de garder des cartes sur le poste.</p>';
+      $('#uit-import').disabled = true;
+      return;
+    }
+    let l;
+    try {
+      l = await CUIT.Stock.liste();
+    } catch (e) {
+      box.innerHTML = `<p class="small-muted">${esc(e.message)}</p>`;
+      return;
+    }
+    if (!l.length) {
+      box.innerHTML = '<p class="small-muted">Aucune carte sur ce poste.</p>';
+      return;
+    }
+    const mo = (o) => fmt(o / 1048576, 1) + ' Mo';
+    box.innerHTML = `<table class="data-table mnt-table"><thead><tr><th>Carte</th><th>Contenu</th><th>Grille</th><th>Valeurs</th><th>Taille</th><th>Importée le</th><th></th></tr></thead><tbody>${l
+      .map(
+        (f) => `<tr data-id="${esc(f.id)}"><td>${esc(f.id)}</td><td>${esc(f.libelle)}</td><td class="num">${pasUit(f.dlat)}° × ${pasUit(f.dlon)}°</td><td class="num">${fmt(f.min, 2)} à ${fmt(f.max, 2)}${f.unite ? ' ' + esc(f.unite) : ''}</td><td class="num">${mo(f.octets)}</td><td>${esc(f.importe ? new Date(f.importe).toLocaleDateString('fr-FR') : '')}</td><td><button class="btn btn-xs btn-ghost uit-suppr" title="Supprimer cette carte du poste">Supprimer</button></td></tr>`
+      )
+      .join('')}</tbody></table><div class="small-muted">Total : ${l.length} carte(s), ${mo(l.reduce((a, f) => a + f.octets, 0))}. Interpolation selon l’UIT-R P.1144. Si deux versions d’une recommandation sont présentes, la plus récente est lue.</div>`;
+    $$('.uit-suppr', box).forEach((b) =>
+      b.addEventListener('click', async () => {
+        const id = b.closest('tr').dataset.id;
+        if (!confirm(`Supprimer la carte « ${id} » de ce poste ?`)) return;
+        try {
+          await CUIT.Stock.supprimer(id);
+          CUIT.magasin.retirer(id);
+          log(`Cartes UIT : carte ${id} supprimée de ce poste.`, 'info');
+          uitChangees();
+        } catch (e) {
+          toast('Suppression impossible : ' + e.message, 'error');
+        }
+        uitListe();
+      })
+    );
+  }
+  async function importerCartesUit(files) {
+    const etat = $('#uit-etat');
+    const dire = (t) => etat && (etat.textContent = t);
+    // Chaque archive est lue à part ; les fichiers texte sélectionnés ensemble forment un groupe
+    const groupes = files.filter((f) => /\.zip$/i.test(f.name)).map((f) => [f]);
+    const textes = files.filter((f) => !/\.zip$/i.test(f.name));
+    if (textes.length) groupes.push(textes);
+    let n = 0;
+    const erreurs = [];
+    for (const g of groupes) {
+      const noms = g.map((f) => f.name).join(', ');
+      dire(`Lecture de ${noms}…`);
+      try {
+        const { cartes, ignores } = await CUIT.lire(await Promise.all(g.map(async (f) => ({ nom: f.name, octets: new Uint8Array(await f.arrayBuffer()) }))));
+        for (const c of cartes) {
+          c.importe = new Date().toISOString();
+          c.fichier = noms;
+          await CUIT.Stock.enregistrer(c);
+          CUIT.magasin.retirer(c.id); // relue depuis le poste à la prochaine utilisation
+          log(`Cartes UIT : ${c.id} importée (${c.libelle}, grille ${pasUit(c.dlat)}°, ${fmt(c.min, 2)} à ${fmt(c.max, 2)}${c.unite ? ' ' + c.unite : ''}).`, 'ok');
+          n++;
+        }
+        for (const x of ignores) log(`Cartes UIT : ${x}.`, 'info');
+      } catch (e) {
+        erreurs.push(e.message);
+        log('Cartes UIT : ' + e.message + '.', 'error');
+      }
+    }
+    dire((n ? `${n} carte(s) importée(s).` : '') + (erreurs.length ? ` Refusé : ${erreurs.join(' ; ')}.` : ''));
+    if (erreurs.length) toast(`${erreurs.length} import(s) refusé(s) : voir le journal.`, 'error');
+    else if (n) toast(`${n} carte(s) UIT importée(s).`, 'ok');
+    if (n) uitChangees();
+    uitListe();
+  }
+  async function lireCartesUit() {
+    stat('uit_lire');
+    const res = $('#uit-res');
+    const lat = num($('#uit-lat').value, NaN);
+    const lon = num($('#uit-lon').value, NaN);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+      res.textContent = 'Saisissez une latitude (−90 à 90) et une longitude (−180 à 180) en degrés décimaux.';
+      return;
+    }
+    try {
+      await CUIT.preparer();
+      const l = CUIT.magasin.cartes.slice().sort((a, b) => a.id.localeCompare(b.id));
+      if (!l.length) {
+        res.textContent = 'Aucune carte sur ce poste : importez-en d’abord.';
+        return;
+      }
+      res.innerHTML = `<table class="data-table"><tbody>${l
+        .map((c) => {
+          const v = c.valeur(lat, lon);
+          return `<tr><td>${esc(c.id)}</td><td>${esc(c.libelle)}</td><td class="num"><b>${v === null ? 'hors de la carte' : fmt(v, 3) + (c.unite ? ' ' + esc(c.unite) : '')}</b></td><td class="small-muted">${esc(CUIT.INTERPOLATIONS[c.interp] || c.interp)}</td></tr>`;
+        })
+        .join('')}</tbody></table>`;
+    } catch (e) {
+      res.textContent = 'Lecture impossible : ' + e.message + '.';
+    }
+  }
+
+  /* --- Fond de carte : réglages et cartes importées (gardées sur ce poste) --- */
+  function reglerFond(k, v) {
+    pushHistory();
+    const f = Object.assign({}, S.topo.settings.fond || {});
+    if (v === undefined) delete f[k];
+    else f[k] = v;
+    if (!f.relief && !f.carte) delete S.topo.settings.fond;
+    else S.topo.settings.fond = f;
+    fond.cle = '';
+    update({ keepInspector: true });
+  }
+  async function remplirChoixCartes() {
+    const sel = $('#set-fond-carte');
+    if (!sel || !MBV.Terrain || !MBV.Terrain.Stock.disponible()) return;
+    try {
+      const l = await MBV.Terrain.Stock.listeCartes();
+      const cur = (S.topo.settings.fond || {}).carte || '';
+      sel.innerHTML = '<option value="">Aucune</option>' + l.map((c) => `<option value="${esc(c.id)}" ${c.id === cur ? 'selected' : ''}>${esc(c.nom)}</option>`).join('') + (cur && !l.some((c) => c.id === cur) ? `<option value="${esc(cur)}" selected>(absente de ce poste)</option>` : '');
+    } catch (e) {
+      /* stockage indisponible : choix « Aucune » seulement */
+    }
+  }
+  const empriseTxt = (e) => `${fmt(e.nord, 4)}° N → ${fmt(e.sud, 4)}° · ${fmt(e.ouest, 4)}° → ${fmt(e.est, 4)}° E`;
+  function openCartes() {
+    openDialog(
+      'Cartes de fond (hors ligne)',
+      `<div class="mnt">
+      <p>Importez une <b>carte géoréférencée</b> en degrés (WGS 84) : image <code>.png</code> ou <code>.jpg</code> avec son fichier de géoréférencement (<code>.pgw</code>, <code>.jgw</code>, <code>.wld</code> : sélectionnez les deux fichiers ensemble, export QGIS « Enregistrer comme image »), superposition Google Earth <code>.kmz</code> (ou <code>.kml</code> + image), ou image seule (emprise à saisir). La carte reste <b>sur ce poste</b> et s’affiche sous le réseau, hors connexion. Vérifiez que vous avez le droit d’utiliser la carte (licence, mention de la source).</p>
+      <div class="inline"><button class="btn btn-xs btn-accent" id="cartes-import">Importer une carte…</button><input type="file" id="cartes-file" multiple accept=".png,.jpg,.jpeg,.pgw,.jgw,.pngw,.jpgw,.wld,.kml,.kmz" hidden><span class="small-muted" id="cartes-etat"></span></div>
+      <div id="cartes-emprise"></div>
+      <div id="cartes-liste" style="margin:10px 0"></div></div>`,
+      [{ label: 'Fermer', cls: 'btn-accent', action: remplirChoixCartes }]
+    );
+    $('#cartes-import').addEventListener('click', () => $('#cartes-file').click());
+    $('#cartes-file').addEventListener('change', (e) => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = '';
+      importerCartes(files);
+    });
+    cartesListe();
+  }
+  async function cartesListe() {
+    const box = $('#cartes-liste');
+    if (!box) return;
+    if (!MBV.Terrain || !MBV.Terrain.Stock.disponible()) {
+      box.innerHTML = '<p class="small-muted">Ce navigateur ne permet pas de garder des cartes sur le poste.</p>';
+      $('#cartes-import').disabled = true;
+      return;
+    }
+    const l = await MBV.Terrain.Stock.listeCartes();
+    const cur = (S.topo.settings.fond || {}).carte;
+    box.innerHTML = l.length
+      ? `<table class="data-table cartes-table"><thead><tr><th>Carte</th><th>Emprise</th><th>Pixels</th><th>Taille</th><th></th></tr></thead><tbody>${l
+          .map((c) => `<tr data-id="${esc(c.id)}"><td>${esc(c.nom)}${c.id === cur ? ' <b>(affichée)</b>' : ''}</td><td class="small-muted">${esc(empriseTxt(c.emprise))}</td><td class="num">${c.largeur} × ${c.hauteur}</td><td class="num">${fmt(c.taille / 1048576, 1)} Mo</td><td><button class="btn btn-xs carte-voir">Afficher</button> <button class="btn btn-xs btn-ghost carte-suppr">Supprimer</button></td></tr>`)
+          .join('')}</tbody></table>`
+      : '<p class="small-muted">Aucune carte sur ce poste.</p>';
+    $$('.carte-voir', box).forEach((b) =>
+      b.addEventListener('click', () => {
+        reglerFond('carte', b.closest('tr').dataset.id);
+        cartesListe();
+      })
+    );
+    $$('.carte-suppr', box).forEach((b) =>
+      b.addEventListener('click', async () => {
+        const id = b.closest('tr').dataset.id;
+        const nom = b.closest('tr').cells[0].textContent;
+        if (!confirm(`Supprimer la carte « ${nom} » de ce poste ?`)) return;
+        await MBV.Terrain.Stock.supprimerCarte(id);
+        fond.cartes.delete(id);
+        if ((S.topo.settings.fond || {}).carte === id) reglerFond('carte', undefined);
+        log(`Fond de carte : « ${nom} » supprimée de ce poste.`, 'info');
+        cartesListe();
+      })
+    );
+  }
+  const TYPES_IMAGE = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
+  const extDe = (n) => String(n).split('.').pop().toLowerCase();
+  /** Garde une carte (image + emprise) sur le poste et l'affiche. */
+  async function enregistrerCarte(nom, octets, type, emprise, wf) {
+    const bmp = await createImageBitmap(new Blob([octets], { type }));
+    if (bmp.width * bmp.height > MBV.Carte.MAX_PIXELS_CARTE) throw new Error(`${nom} : image trop grande (${Math.round((bmp.width * bmp.height) / 1e6)} millions de pixels, 50 au plus)`);
+    const e = wf ? MBV.Carte.lireWorldFile(wf, bmp.width, bmp.height, nom) : MBV.Carte.controlerEmprise(emprise, nom);
+    const id = 'carte-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    await MBV.Terrain.Stock.enregistrerCarte({ id, nom, emprise: e, largeur: bmp.width, hauteur: bmp.height, type, octets, importe: new Date().toISOString() });
+    log(`Fond de carte : « ${nom} » importée (${bmp.width} × ${bmp.height} pixels, ${empriseTxt(e)}).`, 'ok');
+    return id;
+  }
+  async function importerCartes(files) {
+    const etat = $('#cartes-etat');
+    const dire = (t) => etat && (etat.textContent = t);
+    const erreurs = [];
+    let derniere = null;
+    const images = files.filter((f) => TYPES_IMAGE[extDe(f.name)]);
+    const base = (n) => n.replace(/\.[^.]+$/, '').toLowerCase();
+    const utilisees = new Set();
+    for (const f of files) {
+      const x = extDe(f.name);
+      try {
+        if (x === 'kmz') {
+          dire(`Lecture de ${f.name}…`);
+          const zip = await MBV.Terrain.lireZip(f.name, await f.arrayBuffer());
+          const kml = zip.find((z) => /\.kml$/i.test(z.nom));
+          if (!kml) throw new Error(`${f.name} : aucun fichier .kml dans l’archive`);
+          const k = MBV.Carte.lireKml(new TextDecoder().decode(kml.donnees), f.name);
+          const img = zip.find((z) => k.image && z.nom.replace(/^\.\//, '') === k.image.replace(/^\.\//, ''));
+          if (!img || !TYPES_IMAGE[extDe(img.nom)]) throw new Error(`${f.name} : image de la superposition absente ou d’un format non lu (.png / .jpg)`);
+          derniere = await enregistrerCarte(k.nom || f.name.replace(/\.kmz$/i, ''), img.donnees.slice().buffer, TYPES_IMAGE[extDe(img.nom)], k.emprise);
+        } else if (x === 'kml') {
+          const k = MBV.Carte.lireKml(await f.text(), f.name);
+          const nomImg = (k.image || '').split('/').pop().toLowerCase();
+          const img = images.find((i) => i.name.toLowerCase() === nomImg);
+          if (!img) throw new Error(`${f.name} : sélectionnez aussi l’image « ${k.image || '?'} » avec le fichier .kml`);
+          utilisees.add(img);
+          derniere = await enregistrerCarte(k.nom || base(img.name), await img.arrayBuffer(), TYPES_IMAGE[extDe(img.name)], k.emprise);
+        } else if (!TYPES_IMAGE[x] && !['pgw', 'jgw', 'pngw', 'jpgw', 'wld', 'tfw'].includes(x)) throw new Error(`${f.name} : format non reconnu (image .png / .jpg avec .pgw / .jgw / .wld, .kml ou .kmz)`);
+      } catch (e) {
+        erreurs.push(e.message);
+      }
+    }
+    // Images avec leur fichier de géoréférencement (même nom), ou seules : emprise à saisir
+    const seules = [];
+    for (const img of images) {
+      if (utilisees.has(img)) continue;
+      const wf = files.find((f) => ['pgw', 'jgw', 'pngw', 'jpgw', 'wld', 'tfw'].includes(extDe(f.name)) && base(f.name) === base(img.name));
+      try {
+        if (wf) derniere = await enregistrerCarte(base(img.name), await img.arrayBuffer(), TYPES_IMAGE[extDe(img.name)], null, await wf.text());
+        else seules.push(img);
+      } catch (e) {
+        erreurs.push(e.message);
+      }
+    }
+    for (const m of erreurs) log('Fond de carte : ' + m + '.', 'error');
+    dire(erreurs.length ? 'Refusé : ' + erreurs.join(' ; ') + '.' : derniere ? 'Carte importée et affichée.' : '');
+    if (derniere) reglerFond('carte', derniere);
+    if (seules.length) demanderEmprise(seules[0]);
+    cartesListe();
+  }
+  /** Image sans géoréférencement : emprise saisie (degrés décimaux ou DMS). */
+  function demanderEmprise(img) {
+    const box = $('#cartes-emprise');
+    if (!box) return;
+    box.innerHTML = `<div class="section"><div class="section-title">Emprise de « ${esc(img.name)} »</div><p class="small-muted">Pas de fichier de géoréférencement : saisissez les bords de l’image (degrés décimaux, ouest et sud en négatif, ou DMS).</p>
+      <div class="inline"><label>Nord</label><input type="text" id="emp-n" style="width:110px"><label>Sud</label><input type="text" id="emp-s" style="width:110px"></div>
+      <div class="inline" style="margin-top:4px"><label>Ouest</label><input type="text" id="emp-o" style="width:110px"><label>Est</label><input type="text" id="emp-e" style="width:110px"><button class="btn btn-xs btn-accent" id="emp-ok">Enregistrer la carte</button></div></div>`;
+    $('#emp-ok').addEventListener('click', async () => {
+      const L = (id, a) => PROJET.lireAngle($('#' + id).value, a);
+      try {
+        const id = await enregistrerCarte(img.name.replace(/\.[^.]+$/, ''), await img.arrayBuffer(), TYPES_IMAGE[extDe(img.name)], { nord: L('emp-n', 'lat'), sud: L('emp-s', 'lat'), ouest: L('emp-o', 'lon'), est: L('emp-e', 'lon') });
+        box.innerHTML = '';
+        reglerFond('carte', id);
+        $('#cartes-etat').textContent = 'Carte importée et affichée.';
+        cartesListe();
+      } catch (e) {
+        $('#cartes-etat').textContent = 'Refusé : ' + e.message + '.';
+      }
+    });
+  }
+
+  /* --- Sites en coordonnées réelles : import et export CSV --- */
+  /** Origine du plan au nord-ouest des sites en coordonnées réelles, si l'un d'eux sortirait du plan (au nord) ou en serait très loin. */
+  function realignerOrigine() {
+    const sites = S.topo.nodes.filter((n) => M.enCoordonnees(n));
+    if (!sites.length) return false;
+    const pos = sites.map((n) => M.planDe(num(n.props.lat), num(n.props.lon)));
+    if (pos.every((p) => p.y >= GROUND_MIN_Y + GRID && Math.abs(p.x) < 40000 && p.y < 40000)) return false;
+    const st = S.topo.settings;
+    const k = kmPerPx();
+    const latMax = Math.max(...sites.map((n) => num(n.props.lat)));
+    const lonMin = Math.min(...sites.map((n) => num(n.props.lon)));
+    st.refLat = Math.round((latMax + ((GROUND_MIN_Y + 2 * GRID - HORIZON_Y) * k) / 111.32) * 1e4) / 1e4;
+    st.refLon = Math.round((lonMin - (2 * GRID * k) / (111.32 * Math.cos(U.deg2rad(latMax)))) * 1e4) / 1e4;
+    const surPlan = S.topo.nodes.filter((n) => (n.type === 'tower' || n.type === 'building') && !M.enCoordonnees(n)).length;
+    log(`Origine du plan déplacée au nord-ouest des sites : ${geoTxt({ lat: st.refLat, lon: st.refLon })}.${surPlan ? ` ${surPlan} site(s) placé(s) sur le plan changent donc de coordonnées géographiques.` : ''}`, surPlan ? 'warn' : 'info');
+    return true;
+  }
+  function importerSites(file) {
+    if (lockedMsg()) return;
+    const r = new FileReader();
+    r.onload = () => {
+      const lu = PROJET.lireSitesCsv(r.result);
+      const liste = (t) => `<ul>${t.slice(0, 15).map((x) => `<li>${esc(x)}</li>`).join('')}${t.length > 15 ? `<li>… et ${t.length - 15} autre(s), voir le journal.</li>` : ''}</ul>`;
+      for (const m of lu.erreurs) log('Import de sites : ' + m, 'warn');
+      if (!lu.sites.length) {
+        openDialog('Import de sites refusé', `<p>Aucun site n’a pu être lu dans « ${esc(file.name)} ». Attendu : une ligne d’en-tête (nom ; latitude ; longitude ; et, facultatifs, altitude ; hauteur ; type), puis un site par ligne.</p>` + liste(lu.erreurs), [{ label: 'Fermer', cls: 'btn-accent' }]);
+        return;
+      }
+      pushHistory();
+      let crees = 0;
+      let places = 0;
+      for (const x of lu.sites) {
+        let n = S.topo.nodes.find((m) => (m.type === 'tower' || m.type === 'building') && m.name === x.nom);
+        if (n) places++;
+        else {
+          n = ensureDefaults({ id: U.uid('n'), type: x.type, name: x.nom, x: 0, y: GROUND_MIN_Y, props: {} });
+          S.topo.nodes.push(n);
+          crees++;
+        }
+        n.props.coordMode = 'manual';
+        n.props.lat = Math.round(x.lat * 1e7) / 1e7;
+        n.props.lon = Math.round(x.lon * 1e7) / 1e7;
+        if (x.groundM !== null) n.props.groundM = x.groundM;
+        if (x.heightM !== null && n.type === 'tower') setTowerHeight(n, U.clamp(Math.round(x.heightM), TOWER_MIN_M, TOWER_MAX_M));
+      }
+      realignerOrigine();
+      update();
+      fitView(true);
+      log(`Import de sites (${file.name}) : ${crees} site(s) créé(s), ${places} site(s) existant(s) placé(s) d’après leurs coordonnées.`, 'ok');
+      toast(`${crees + places} site(s) importé(s)${lu.erreurs.length ? ` ; ${lu.erreurs.length} ligne(s) signalée(s)` : ''}.`, lu.erreurs.length ? 'info' : 'ok');
+      if (lu.erreurs.length) openDialog('Sites importés avec réserves', `<p>${crees + places} site(s) importé(s). Lignes signalées :</p>` + liste(lu.erreurs), [{ label: 'Fermer', cls: 'btn-accent' }]);
+    };
+    r.readAsText(file, 'utf-8');
+  }
+  function exporterSites() {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([M.ecrireSitesCsv()], { type: 'text/csv' }));
+    a.download = (S.topo.settings.title || 'topologie').replace(/[^\p{L}\p{N}_-]+/gu, '_') + '-sites.csv';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 500);
+    log('Sites exportés : ' + a.download, 'ok');
+  }
+
   /* --- Bilan de liaison --- */
   function fmtVal(v, unit) {
     let d = 2;
     if (unit === 'Mbit/s' || unit === 'K' || unit === 'm' || unit === '%') d = 1;
     if (unit === 'bit/symbole') d = 2;
+    if (unit === 'points') d = 0;
     return `${fmt(v, d)} <small>${esc(unit || '')}</small>`;
   }
   function stepsHtml(steps) {
@@ -4531,7 +3798,16 @@
         blocked: ['err', `Visibilité directe OBSTRUÉE${pr.worst && pr.worst.obstacleName ? ' par « ' + pr.worst.obstacleName + ' »' : ''} : perte de diffraction ${fmt(pr.diffractionLossDb, 1)} dB. Surélever les antennes de ${fmt(pr.requiredRaise60M, 1)} m (60 %) ou ${fmt(pr.requiredRaise100M, 1)} m (100 %).`],
       };
       const v = verdicts[pr.verdict];
+      const relief = pr.relief
+        ? `<div class="small-muted" id="profil-relief">Relief réel : ${pr.relief.points} points (${esc(pr.relief.source)}) · diffraction UIT-R P.526, méthode delta-Bullington sur tout le profil.</div>`
+        : M.reliefReel()
+          ? '<div class="small-muted" id="profil-relief">Relief réel demandé, mais des altitudes manquent sur ce bond : relief dessiné utilisé (voir le bilan).</div>'
+          : '';
+      const geo = M.geodesiqueEntre(a, b);
+      const geodTxt = geo ? `<div class="small-muted" id="profil-geodesique">Distance géodésique (WGS 84) : ${fmt(geo.km, 3)} km · azimut ${esc(nA)} → ${esc(nB)} : ${fmt(geo.azimutDeg, 2)}° ; ${esc(nB)} → ${esc(nA)} : ${fmt(geo.azimutRetourDeg, 2)}°</div>` : '';
       const topHtml =
+        geodTxt +
+        relief +
         `<div class="chart-box">${profileChartSvg(pr, nA, nB)}</div>` +
         `<div class="chart-legend"><span><i style="background:rgba(146,113,62,.7)"></i>Sol + courbure (k = 4/3)</span><span><svg width="16" height="10" style="vertical-align:middle;margin-right:4px"><use href="#art-relief" width="16" height="10"/></svg>Obstacle (relief, immeuble, forêt)</span><span><svg width="8" height="12" style="vertical-align:middle;margin-right:4px;color:#fbbf24"><use href="#art-pylone" width="8" height="12"/></svg>Pylône et antenne</span><span><i style="background:rgba(34,211,238,.25);border:1px solid #22d3ee"></i>1ère zone de Fresnel</span><span><i style="border-top:2px dashed #e2e8f0;height:0"></i>Ligne de visée</span></div>`;
       const bottomHtml =
@@ -4542,7 +3818,7 @@
         kpi('Rayon F1 (milieu)', fmt(RP.fresnelRadiusM(pr.distanceKm / 2, pr.distanceKm / 2, pr.fGHz), 1), 'm') +
         kpi('Renflement (milieu)', fmt(RP.earthBulgeM(pr.distanceKm / 2, pr.distanceKm / 2), 1), 'm') +
         '</div>' +
-        `<div class="calc-group-title">Calcul au point critique</div>${stepsHtml(pr.steps)}`;
+        `<div class="calc-group-title">${pr.relief ? 'Calcul sur le relief réel' : 'Calcul au point critique'}</div>${stepsHtml(pr.steps)}`;
       mountProfilePane(l, [a, b], topHtml, bottomHtml);
       return;
     }
@@ -4703,7 +3979,7 @@
         break;
       }
     }
-    const h = S.satHist[sat.id];
+    const h = S.suivi.hist[sat.id];
     return `<div class="chart-box">${s}</div>
       <div class="chart-legend"><span><i style="background:#22d3ee"></i>Élévation du satellite servant</span><span><i style="background:#f59e0b"></i>RTT (ms)</span><span><i style="border-top:2px dashed #a78bfa;height:0"></i>Handover</span><span><i style="background:rgba(239,68,68,.35)"></i>Trou de couverture</span></div>
       <div class="verdict ${c0.serving ? 'ok' : 'err'}">${
@@ -4912,10 +4188,6 @@
       })
     );
   }
-  function nodeName(id) {
-    const n = nodeById(id);
-    return n ? n.name : id;
-  }
   function flowDetailHtml(f) {
     let h = `<div class="flow-card"><b>${esc(f.name)}</b> · ${esc(f.clsLabel)} · ${fmt(f.rateMbps, 1)} Mbit/s`;
     if (!f.path) return h + `<div class="verdict err" style="margin:6px 0 0">${esc(f.reason)}</div></div>`;
@@ -5082,55 +4354,16 @@
    * 9. FICHIERS, EXPORT, MODALES, TP, DOCUMENTATION
    * ------------------------------------------------------------------ */
   function loadTopology(json, opts = {}) {
-    if (!json || !Array.isArray(json.nodes) || !Array.isArray(json.links)) throw new Error('Format de fichier invalide (nodes / links manquants).');
-    const topo = emptyTopology();
-    Object.assign(topo.settings, json.settings || {});
-    S.topo = topo;
-    // Résolution des références par nom (TP) ou par id
-    const byKey = new Map();
-    for (const raw of json.nodes) {
-      const n = ensureDefaults({ id: raw.id || U.uid('n'), type: raw.type, name: raw.name, x: num(raw.x), y: num(raw.y), props: JSON.parse(JSON.stringify(raw.props || {})) });
-      if (!CATALOG[n.type]) continue;
-      S.topo.nodes.push(n);
-      byKey.set(n.id, n);
-      if (n.name) byKey.set(n.name, n);
-    }
-    const ref = (k) => (byKey.get(k) ? byKey.get(k).id : null);
-    for (const n of S.topo.nodes) {
-      if (n.props.siteId) n.props.siteId = ref(n.props.siteId) || undefined;
-      if (!n.props.siteId) delete n.props.siteId;
-      clampPos(n);
-    }
-    for (const raw of json.links) {
-      const a = ref(raw.a);
-      const b = ref(raw.b);
-      if (!a || !b) continue;
-      let medium = raw.medium;
-      if (!medium) {
-        const d = decideMedium(nodeById(a), nodeById(b));
-        if (d.error) {
-          console.warn('Lien ignoré :', d.error);
-          continue;
-        }
-        medium = d.medium;
-      }
-      S.topo.links.push({ id: raw.id || U.uid('l'), a, b, medium, props: JSON.parse(JSON.stringify(raw.props || {})) });
-    }
-    for (const raw of json.flows || []) {
-      const src = ref(raw.src);
-      const dst = ref(raw.dst);
-      if (!src || !dst) continue;
-      S.topo.flows.push({ id: raw.id || U.uid('f'), name: raw.name || nodeName(src) + ' → ' + nodeName(dst), src, dst, rateMbps: num(raw.rateMbps, 10), cls: raw.cls || 'data' });
-    }
+    const lu = opts.lu || PROJET.lire(json, { cable: $('#link-medium').value });
+    for (const m of lu.ignores) console.warn('Lien ignoré :', m);
+    S.topo = lu.topo;
     S.selection = null;
     S.selectedFlow = null;
     S.pending = null;
     S.packets = [];
     S.analysis = null;
     S.prevLinkStatus.clear();
-    S.satTrack = {};
-    S.satHist = {};
-    S.satVis = {};
+    S.suivi = { track: {}, hist: {}, vis: {} };
     S.sim.t = 0;
     setClock(false);
     updateClockUi();
@@ -5164,7 +4397,7 @@
     applyView();
   }
   function saveFile() {
-    const data = serialize();
+    const data = PROJET.enregistrer(S.topo);
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -5178,18 +4411,41 @@
     log('Topologie sauvegardée : ' + a.download, 'ok');
     stat('save');
   }
+  /** Après ouverture d'un fichier : ce qui a été écarté, corrigé, ou calculé avec un autre moteur. */
+  function signalerLecture(lu) {
+    const notes = lu.avertissements.concat(lu.ignores.map((m) => 'Lien refusé : ' + m));
+    for (const m of notes) log(m, 'warn');
+    if (lu.version < PROJET.VERSION) log(`Fichier d’une version antérieure (format ${lu.version}) : converti au format ${PROJET.VERSION}. Les résultats sont recalculés par le moteur ${MBV.Moteur.VERSION}.`, 'info');
+    else if (lu.moteur && lu.moteur !== MBV.Moteur.VERSION) log(`Fichier enregistré avec le moteur ${lu.moteur} : résultats recalculés par le moteur ${MBV.Moteur.VERSION}, ils peuvent différer.`, 'info');
+    if (!lu.recent && !notes.length) return;
+    const li = notes.slice(0, 12).map((m) => `<li>${esc(m)}</li>`).join('') + (notes.length > 12 ? `<li>… et ${notes.length - 12} autre(s), voir le journal.</li>` : '');
+    const intro = lu.recent ? `<p>Ce fichier vient d’une version plus récente de l’application (format ${lu.version}, cette version lit le format ${PROJET.VERSION}). Certains réglages peuvent manquer : <b>n’enregistrez pas par-dessus l’original</b>.</p>` : '<p>Le fichier a été ouvert, mais certains éléments ont été écartés ou corrigés. Gardez une copie de l’original.</p>';
+    openDialog('Fichier ouvert avec réserves', intro + (li ? `<ul>${li}</ul>` : ''), [{ label: 'Fermer', cls: 'btn-accent' }]);
+  }
   function openFile(file) {
     if (lockedMsg()) return;
     const r = new FileReader();
     r.onload = () => {
       try {
-        const json = JSON.parse(r.result);
-        if (MBV.Exam && typeof MBV.Exam.openJson === 'function' && MBV.Exam.openJson(json)) return;
-        if (json.format && json.format !== 'mbv-lab') throw new Error('Ce fichier n’est pas une topologie MicroWave, BLR & VSAT Lab.');
+        let json = null;
+        try {
+          json = JSON.parse(r.result);
+        } catch (err) {
+          json = null; // message donné par PROJET.ouvrir
+        }
+        if (json && MBV.Exam && typeof MBV.Exam.openJson === 'function' && MBV.Exam.openJson(json)) return;
+        // Lecture complète AVANT de toucher au projet en cours : un fichier refusé ne change rien
+        const lu = PROJET.ouvrir(r.result, { cable: $('#link-medium').value });
         pushHistory();
         closeLab();
-        loadTopology(json);
+        try {
+          loadTopology(null, { lu });
+        } catch (err) {
+          loadTopology(JSON.parse(S.history.pop()), { silent: true }); // projet en cours rétabli
+          throw err;
+        }
         toast('Topologie ouverte : ' + file.name, 'ok');
+        signalerLecture(lu);
       } catch (err) {
         toast('Ouverture impossible : ' + err.message, 'error');
         log('Erreur à l’ouverture de ' + file.name + ' : ' + err.message, 'error');
@@ -5870,7 +5126,7 @@
     /** Statistiques d'un satellite défilant : handovers, trous, RTT et élévations extrêmes, Doppler maximal. */
     satHistory(q) {
       const n = API.node(q);
-      return n ? Object.assign({ handovers: 0, gaps: 0 }, S.satHist[n.id] || {}) : null;
+      return n ? Object.assign({ handovers: 0, gaps: 0 }, S.suivi.hist[n.id] || {}) : null;
     },
     /** Sélectionne un équipement (nom ou id) et ouvre un onglet de l'inspecteur. */
     focusNode(qn, tab) {

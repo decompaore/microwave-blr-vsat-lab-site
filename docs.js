@@ -76,7 +76,7 @@
             <li><b>Boîte à outils</b> (à gauche) : les équipements, classés par famille. Le champ « Rechercher… » filtre la liste.</li>
             <li><b>Canevas</b> (au centre) : le plan du réseau. La barre d’outils du canevas donne les outils (sélection, liaison, flux, ping, panne, suppression), l’échelle du plan et le zoom. En dessous : le <b>journal d’événements</b>, la <b>console</b> (ping / traceroute) et le tableau des <b>flux de trafic</b>.</li>
             <li><b>Inspecteur</b> (à droite) : les réglages de l’élément sélectionné et ses analyses, en quatre onglets : <b>Paramètres</b>, <b>Bilan de liaison</b>, <b>Profil &amp; Fresnel</b>, <b>Réseau</b>.</li></ol>
-            <p>Sans sélection, l’onglet Paramètres affiche les <b>réglages du projet</b> : titre, origine géographique du plan, climat et objectif de disponibilité, interférences entre bonds.</p>`,
+            <p>Sans sélection, l’onglet Paramètres affiche les <b>réglages du projet</b> : titre, origine géographique du plan, climat et objectif de disponibilité, interférences entre bonds, altitudes du terrain.</p>`,
         },
         {
           id: 'modes',
@@ -152,6 +152,17 @@
             <li><b>Altitude du sol</b> : réglable pour chaque site ; le profil en tient compte.</li></ul>`,
         },
         {
+          id: 'coordonnees',
+          title: 'Placer les sites par leurs coordonnées (latitude, longitude)',
+          html: `<p>Par défaut, un site est placé <b>sur le plan</b> : ses coordonnées géographiques se déduisent de l’<b>origine du plan</b> et de l’<b>échelle</b> (réglages du projet), et la distance d’un bond se mesure sur le plan.</p>
+            <ul><li><b>Coordonnées réelles</b> : dans les Paramètres d’un pylône ou d’un immeuble, choisissez « Position : Coordonnées réelles » et saisissez la <b>latitude</b> et la <b>longitude</b>, en degrés décimaux (<code>12,3653</code> ; ouest et sud en négatif) ou en degrés, minutes, secondes (<code>12°21'55" N</code>, <code>1°30'45" W</code>). Le site se place sur le plan d’après ses coordonnées ; le déplacer à la souris change ses coordonnées.</li>
+            <li>Entre deux sites en coordonnées réelles, la <b>distance</b> et l’<b>azimut</b> sont <b>géodésiques</b> : calculés sur l’ellipsoïde <b>WGS 84</b> (formules de Vincenty), comme dans les logiciels d’ingénierie. L’onglet Profil &amp; Fresnel affiche la distance et les azimuts dans les deux sens.</li>
+            <li><b>Importer des sites (CSV)</b> (réglages du projet) : un fichier tableur avec une ligne d’en-tête, puis un site par ligne : <code>nom ; latitude ; longitude</code> et, facultatifs, <code>altitude</code> (sol, m), <code>hauteur</code> (pylône, m), <code>type</code> (pylône ou immeuble). Séparateur point-virgule, virgule ou tabulation ; virgule décimale acceptée avec le point-virgule. Un site qui porte déjà ce nom est déplacé à ses coordonnées ; sinon il est créé. Les lignes illisibles sont signalées, les autres importées.</li>
+            <li>Si un site importé sortirait du plan (trop au nord de l’origine, ou très loin), l’<b>origine du plan</b> est déplacée au nord-ouest des sites, avec un message dans le journal.</li>
+            <li><b>Exporter les sites</b> enregistre les pylônes et immeubles avec leurs coordonnées, leur altitude et leur hauteur, dans le même format (tableur, Google Earth via un convertisseur, autre logiciel de planification).</li></ul>
+            <p>Avec le <b>relief réel</b> (${link('guide-propagation', 'relief', 'Relief dessiné ou relief réel')}), les altitudes sont lues le long du trajet entre ces coordonnées.</p>`,
+        },
+        {
           id: 'relier',
           title: 'Relier les équipements',
           html: `<p>Outil <b>Lier</b> (${kbd('L')}) : cliquez sur le premier équipement, puis sur le second. Le type de lien est <b>déduit</b> des équipements :</p>
@@ -209,9 +220,26 @@
         {
           id: 'climat',
           title: 'Climat et objectif de disponibilité',
-          html: `<p>Dans les <b>réglages du projet</b> (cliquez sur le fond du canevas : l’inspecteur n’a plus de sélection) : choisissez le <b>climat</b> (sahélien sec, soudano-sahélien, soudano-guinéen, côtier humide, ou personnalisé), qui fixe le gradient de réfractivité dN1 et l’intensité de pluie R0,01, puis l’<b>objectif de disponibilité</b> (99,9 % à 99,999 %).</p>
+          html: `<p>Dans les <b>réglages du projet</b> (cliquez sur le fond du canevas : l’inspecteur n’a plus de sélection) : choisissez le <b>climat</b> (sahélien sec, soudano-sahélien, soudano-guinéen, côtier humide, ou personnalisé), qui fixe le gradient de réfractivité dN1 et l’intensité de pluie R0,01, puis l’<b>objectif de disponibilité</b> (99,9 % à 99,999 %). Les valeurs exactes d’un lieu se lisent dans les ${link('guide-fichiers', 'uit', 'cartes numériques de l’UIT-R')} importées sur le poste (<b>Gérer les cartes UIT…</b>).</p>
             <p>Le bilan d’un bond FH affiche alors la <b>disponibilité</b> calculée selon UIT-R P.530 : coupures dues aux <b>trajets multiples</b> (évanouissements) et à la <b>pluie</b>, en secondes ou minutes par an, comparées à l’objectif. Voir le cours ${link('fh', 'dispo', 'Disponibilité d’un bond')}.</p>
+            <p><b>Modèles de propagation</b> (réglages du projet, au-dessus du climat) :</p>
+            <ul><li><b>Pédagogiques</b> (par défaut, tous les TP) : valeurs indicatives du climat choisi ; trajets multiples par la méthode de planification rapide de la P.530-17 (facteur K tiré de dN1) ; absorption des gaz par une table approchée (climat tropical humide).</li>
+            <li><b>UIT-R complets (cartes numériques importées)</b> : pour chaque bond FH, les paramètres sont lus dans les ${link('guide-fichiers', 'uit', 'cartes de l’UIT-R')} au <b>centre du trajet</b> (coordonnées réelles des sites, ou origine du plan et échelle) : intensité de pluie R0,01 (P.837) ; trajets multiples selon la <b>P.530-19</b> (facteur géoclimatique log K et paramètre d’infraréfraction dN75 de ses cartes, dégagement moyen du terrain hc calculé sur le profil, passage du mois le plus défavorable à l’année par la P.841) ; absorption des gaz <b>raie par raie</b> (P.676-13, annexe 1 : 44 raies de l’oxygène, 35 de la vapeur d’eau) avec la densité de vapeur d’eau de la P.836, ramenée à l’altitude des antennes, et la température moyenne de la P.1510. Chaque étape du bilan indique la carte utilisée.</li>
+            <li><b>Disponibilité en modèles UIT</b> : probabilités d’interruption de la P.530-19 (§ 7). Par temps clair, au <b>mois le plus défavorable</b> : évanouissements non sélectifs, évanouissements <b>sélectifs</b> (si la signature normalisée Kn de l’équipement est saisie dans les paramètres de l’IDU, fiche du constructeur) et dégradation de la <b>XPD</b> en double polarisation (avec le gain du XPIC) ; avec la diversité d’espace ou la <b>diversité de fréquence</b> (configuration « 1+1 HSB + diversité de fréquence (FD) » et écart Δf entre les deux fréquences), la méthode des systèmes numériques (§ 6.2.5.1 et 6.2.5.2). Pendant les précipitations, à l’<b>année moyenne</b> : la plus grande des interruptions dues à l’affaiblissement et à la XPD. Le passage entre mois le plus défavorable et année suit la <b>P.841-7</b> (Q1 = 2,85, β = 0,13). Le bilan donne l’indisponibilité annuelle (comparée à l’objectif) et celle du mois le plus défavorable.</li>
+            <li><b>Pour s’exercer</b> : le <b>TP 22</b> compare, sur un bond FH de 34 km à 8 GHz et une liaison VSAT, l’avant-projet en modèles pédagogiques et le calcul avec les cartes de l’UIT (P.530-19, P.841, P.618-14).</li>
+            <li>Si une carte manque, le bilan le signale et utilise la pluie du climat choisi, la méthode P.530-17 ou l’atmosphère de référence (P.835 : 15 °C au niveau de la mer, 7,5 g/m³). Les bonds BLR gardent pour l’instant leurs modèles.</li>
+            <li><b>Liaisons VSAT en modèles UIT</b> : au point de chaque station (Hub et VSAT), l’affaiblissement dépassé p % de l’année suit la <b>P.618-14</b> : pluie (R0,01 de la P.837, hauteur de pluie de la P.839), nuages (P.840-9, approximation log-normale : partie 14 des données de la recommandation), scintillation (Nwet de la P.453, diamètre de l’antenne) et gaz (P.676-13 annexe 1, couche par couche au-dessus de la station), combinés en affaiblissement total. Le bilan donne, pour l’aller et le retour, les marges montante et descendante (bruit de ciel compris) et la <b>disponibilité annuelle</b>, comparée à l’objectif du projet. La pluie du curseur se calcule avec la hauteur de pluie de la P.839. Sans carte de nuages ou de Nwet, ces termes ne sont pas comptés (avertissement).</li>
+            <li><b>Direct-to-Device en modèles UIT</b> : les paramètres du terminal proposent la <b>zone</b> (urbain dense, urbain, suburbain ou rural) et le <b>type de bâtiment</b>. La propagation suit le <b>3GPP TR 38.811</b> (§ 6.6) : probabilité de visibilité directe, ombrage et encombrement du scénario et de la bande (S ou Ka) à l’angle de référence le plus proche, scintillation ionosphérique du modèle « Gigahertz » (2,2 dB à 2 GHz à moins de 20° de latitude, nulle au-delà) ; pénétration dans les bâtiments selon l’UIT-R <b>P.2109-2</b> (médiane, bâtiment traditionnel ou à haute efficacité thermique) ; gaz P.676-13 au-dessus du terminal ; retard ionosphérique et rotation de Faraday selon la <b>P.531-16</b> (contenu électronique supposé de 50 TECU, de jour en zone équatoriale), donnés à titre d’information : la rotation de Faraday ne change pas une onde en polarisation circulaire.</li></ul>
             <p><b>Diversité d’espace</b> : dans les paramètres d’un bond FH, la configuration « 1+1 HSB + diversité d’espace (SD) » ajoute une seconde antenne, plus bas sur le pylône (écart vertical S réglable) ; le bilan affiche le facteur d’amélioration et la nouvelle disponibilité.</p>`,
+        },
+        {
+          id: 'relief',
+          title: 'Relief dessiné ou relief réel',
+          html: `<p>Dans les réglages du projet, <b>Relief du terrain</b> choisit d’où viennent les altitudes des profils FH et BLR :</p>
+            <ul><li><b>Dessiné sur le plan</b> (par défaut, tous les TP) : sol plat entre les altitudes saisies des deux sites, plus les obstacles posés sur le plan (collines, immeubles, forêts). La diffraction est celle d’une <b>arête unique</b> au point le plus critique.</li>
+            <li><b>Réel (altitudes importées, MNT)</b> : le profil suit les altitudes des tuiles SRTM ou Copernicus importées (${link('guide-fichiers', 'mnt', 'Altitudes du terrain')}), un point tous les 30 m environ, sur le trajet réel. L’altitude du sol de chaque site est lue dans le MNT (affichée dans l’inspecteur). Les <b>collines dessinées sont ignorées</b> (le relief réel les remplace) ; les immeubles et forêts dessinés s’ajoutent au relief.</li></ul>
+            <p>Les sites sont placés à partir de l’<b>origine du plan</b> (réglages du projet) et de l’échelle, ou par leurs <b>coordonnées réelles</b> (${link('guide-construire', 'coordonnees', 'Placer les sites par leurs coordonnées')}). Les tuiles utiles sont lues sur le poste automatiquement. S’il en manque une, le bilan le signale et le relief dessiné est utilisé pour ce bond.</p>
+            <p>En relief réel, la perte de diffraction suit la méthode <b>delta-Bullington</b> de l’UIT-R P.526 (la même que P.452 et P.1812) : arête équivalente de Bullington sur le relief réel, corrigée par la diffraction sur une Terre sphérique lisse. Le bilan détaille le calcul par niveau (Licence : Bullington ; Master : Terre sphérique).</p>`,
         },
         {
           id: 'plan-freq',
@@ -352,7 +380,7 @@
           html: `<p>Bouton <b>Travaux Pratiques (TP)</b> : la fenêtre a plusieurs onglets.</p>
             <table><tr><th>Onglet</th><th>Contenu</th></tr>
             <tr><td>Tutoriels</td><td>Prises en main guidées, pas à pas, pour découvrir une fonction du simulateur.</td></tr>
-            <tr><td>Travaux pratiques</td><td>21 TP de 1 à 3 h : contexte, objectifs, étapes vérifiées automatiquement, questions et synthèse.</td></tr>
+            <tr><td>Travaux pratiques</td><td>22 TP de 1 à 3 h : contexte, objectifs, étapes vérifiées automatiquement, questions et synthèse.</td></tr>
             <tr><td>Exercices corrigés</td><td>Calculs de bilan, Fresnel, pluie, satellite… avec correction et explication pas à pas.</td></tr>
             <tr><td>Exemples</td><td>Réseaux prêts à explorer, sans consignes : backhaul FH d’un site 4G, recette du backhaul (une liaison non conforme à trouver), réseau VSAT en étoile, BLR 5,8 GHz à trois secteurs, constellation LEO.</td></tr></table>
             <p>Les épreuves se passent dans la fenêtre <b>Examen</b> (bouton de la barre supérieure) : voir ${link('guide-examen', 'passer', 'Passer un examen')}.</p>`,
@@ -406,8 +434,54 @@
           id: 'json',
           title: 'Sauvegarder et rouvrir',
           html: `<ul><li><b>Sauvegarder</b> (${kbd('Ctrl')} + ${kbd('S')}) enregistre la topologie complète au format <b>JSON</b> : équipements, liens, réglages, flux, pluie et réglages du projet. Le titre du projet donne le nom du fichier.</li>
-            <li><b>Ouvrir</b> recharge un fichier JSON, sur n’importe quel poste.</li>
+            <li><b>Ouvrir</b> recharge un fichier JSON, sur n’importe quel poste. Les fichiers des versions précédentes sont convertis automatiquement.</li>
+            <li>Un fichier <b>abîmé</b> est refusé avec un message, et le projet en cours n’est pas touché. Un fichier d’une <b>version plus récente</b>, ou dont des éléments ont été écartés, est signalé à l’ouverture : ne l’enregistrez pas par-dessus l’original.</li>
+            <li>Le fichier note la version du <b>moteur</b> et les <b>méthodes UIT-R</b> utilisées. À l’ouverture, tout est recalculé : le journal indique si le moteur a changé.</li>
             <li>Rangez vos fichiers dans votre dossier personnel ou sur le partage de la classe, avec un nom explicite (<code>TP3-NOM-Prenom.json</code>).</li></ul>`,
+        },
+        {
+          id: 'installer',
+          title: 'Installer l’application depuis le site',
+          html: `<ul><li>Depuis le <b>site</b> de l’application (adresse en <code>https</code>), Chrome et Edge proposent <b>⬇ Installer</b> dans la barre d’état : icône sur le poste et fenêtre propre. Sur un appareil Apple : menu de partage, « Sur l’écran d’accueil ».</li>
+            <li>Après une première visite complète, l’application fonctionne <b>hors ligne</b>, livrets compris.</li>
+            <li>Une nouvelle version est annoncée par <b>⟳ Nouvelle version</b>. Elle s’installe à votre demande, ou à l’ouverture si rien n’est en cours : <b>jamais pendant un TP ou un examen</b>.</li>
+            <li>Vos réseaux restent sur le poste : <b>sauvegardez-les</b> (${kbd('Ctrl')} + ${kbd('S')}), car vider les données du navigateur les efface.</li>
+            <li>Sans installation, le dossier de l’application s’ouvre toujours par double-clic sur <code>index.html</code>.</li></ul>`,
+        },
+        {
+          id: 'mnt',
+          title: 'Altitudes du terrain (tuiles SRTM et Copernicus)',
+          html: `<p>Un <b>modèle numérique de terrain</b> (MNT) donne l’altitude du sol en tout point, sur une grille régulière. Il se découpe en <b>tuiles</b> de 1° × 1° (environ 110 km × 110 km), nommées par leur coin sud-ouest : <code>N12W002</code> couvre de 12° à 13° N et de 2° à 1° W (Ouagadougou).</p>
+            <ul><li><b>Importer</b> : réglages du projet (cliquez sur le fond du canevas), <b>Altitudes du terrain → Gérer les altitudes…</b>, puis <b>Importer des tuiles…</b> (plusieurs fichiers à la fois).</li>
+            <li><b>Formats lus</b> : SRTM <code>.hgt</code> (1″ ≈ 30 m ou 3″ ≈ 90 m), compressé <code>.hgt.gz</code> ou en archive <code>.zip</code> ; GeoTIFF <code>.tif</code> en WGS 84 géographique, dont <b>Copernicus GLO-30</b> (30 m) et GLO-90. Un fichier en projection (UTM…) ou abîmé est refusé avec un message.</li>
+            <li><b>Où les trouver</b> (une connexion est nécessaire une seule fois, sur n’importe quel poste) : Copernicus GLO-30 sur le registre de données ouvertes d’AWS (<code>copernicus-dem-30m</code>) ou sur OpenTopography ; SRTM 1″ sur USGS EarthExplorer (compte gratuit) ; tuiles SRTM <code>.hgt.gz</code> du jeu « Terrain Tiles » (<code>elevation-tiles-prod/skadi</code>). Les fichiers ainsi obtenus se copient ensuite sur clé USB ou sur le partage de la classe.</li>
+            <li><b>Sur le poste</b> : les tuiles sont gardées dans le navigateur, <b>sans aucun envoi</b>, et servent hors connexion. Elles sont propres à chaque poste et à chaque navigateur : à importer sur chaque poste. Vider les données du navigateur les efface (les fichiers d’origine restent utilisables).</li>
+            <li><b>Altitude d’un point</b> : saisissez une latitude et une longitude en degrés décimaux (sud et ouest négatifs), puis <b>Lire l’altitude</b>. La valeur est interpolée entre les quatre points de grille voisins (interpolation bilinéaire).</li>
+            <li><b>Utilisation</b> : choisissez « Relief du terrain : Réel » dans les réglages du projet ; les profils FH et BLR suivent alors ces altitudes (${link('guide-propagation', 'relief', 'Relief dessiné ou relief réel')}).</li>
+            <li><b>Plusieurs tuiles</b> sur le même point : la plus fine est lue, puis Copernicus avant SRTM. Un point « sans donnée » (vide de la mesure SRTM) n’est jamais pris pour une altitude : la tuile suivante est lue.</li></ul>
+            <div class="note">SRTM et Copernicus sont des modèles de <b>surface</b> : l’altitude comprend en partie la végétation et les bâtiments, ce qui convient au dégagement d’un faisceau. Précision verticale : quelques mètres. Copernicus DEM © DLR e.V. 2010-2014 et © Airbus Defence and Space GmbH 2014-2018, fourni dans le cadre du programme COPERNICUS par l’Union européenne et l’Agence spatiale européenne. SRTM : NASA / USGS, domaine public.</div>`,
+        },
+        {
+          id: 'uit',
+          title: 'Cartes numériques de l’UIT-R',
+          html: `<p>Les recommandations de propagation de l’<b>UIT-R</b> donnent leurs paramètres climatiques sous forme de <b>cartes mondiales</b> : une grille régulière de valeurs (par exemple tous les 0,125° pour la pluie), accompagnée de deux grilles qui donnent la latitude et la longitude de chaque point. Entre les points, la valeur est <b>interpolée</b> selon la recommandation UIT-R P.1144 (bilinéaire le plus souvent, bicubique ou plus proche voisin selon la carte).</p>
+            <ul><li><b>Importer</b> : réglages du projet (cliquez sur le fond du canevas), rubrique <b>Propagation et plan de fréquences → Gérer les cartes UIT…</b>, puis <b>Importer des cartes…</b>. Choisissez l’<b>archive .zip</b> de la recommandation telle que l’UIT la publie (plusieurs archives à la fois si besoin), ou ses fichiers texte sélectionnés ensemble : le fichier de valeurs et ses fichiers <code>LAT</code> et <code>LON</code>.</li>
+            <li><b>Cartes reconnues</b> : intensité de pluie R0,01 (P.837), hauteur de l’isotherme 0 °C h0 (P.839), gradient de réfractivité dN1 et terme humide médian Nwet (P.453), facteurs des trajets multiples dN75 et log K (P.530), densité de vapeur d’eau au sol, hauteur d’échelle et altitude de référence (P.836), température moyenne annuelle (P.1510). Dans une archive de l’UIT, seules ces cartes sont lues : les archives contiennent aussi des centaines de cartes mensuelles, des notices et des logiciels, qui sont laissés de côté (leur nombre est indiqué). Une autre carte, donnée en fichiers texte, est gardée sous son nom. Le sens des latitudes et la convention des longitudes (−180 à 180 ou 0 à 360) sont lus dans les fichiers <code>LAT</code> et <code>LON</code> du même dossier que la carte.</li>
+            <li><b>Où les trouver</b> (une connexion est nécessaire une seule fois) : site de l’UIT, rubrique <i>Recommandations UIT-R</i>, série <i>P</i>, page de chaque recommandation : fichier .zip des données qui accompagne le texte (P.837-8, P.839-4, P.453-14, P.530-19, P.836-6, P.1510-1 ; celui de la P.453 pèse environ 250 Mo). Ces fichiers se copient ensuite sur clé USB ou sur le partage de la classe.</li>
+            <li><b>Sur le poste</b> : comme les altitudes, les cartes sont gardées dans le navigateur, <b>sans aucun envoi</b>, et servent hors connexion. Elles ne sont pas fournies avec l’application (la reproduction des données de l’UIT est soumise à son accord) : importez-les sur chaque poste.</li>
+            <li><b>Valeur en un point</b> : saisissez une latitude et une longitude en degrés décimaux (sud et ouest négatifs), puis <b>Lire les valeurs</b> : chaque carte importée donne sa valeur, par exemple R0,01 au site d’un bond.</li>
+            <li><b>Deux versions</b> d’une même recommandation : la plus récente est lue.</li></ul>
+            <div class="note">Les calculs utilisent ces cartes quand le projet est réglé sur les <b>modèles UIT-R complets</b> (${link('guide-propagation', 'climat', 'Climat et disponibilité')}) ; en modèles pédagogiques, elles se consultent seulement. Données : © UIT, recommandations UIT-R de la série P.</div>`,
+        },
+        {
+          id: 'fond',
+          title: 'Fond de carte hors ligne',
+          html: `<p>Sous le réseau, le plan peut afficher un <b>fond de carte</b>, sans connexion Internet (réglages du projet, rubrique <b>Fond de carte</b>). Il ne change aucun calcul.</p>
+            <ul><li><b>Relief ombré</b> : teintes selon l’altitude (vert des plaines au brun des reliefs) et ombrage des pentes (soleil au nord-ouest, relief exagéré 3 fois pour les régions plates), calculés avec les tuiles d’altitudes importées (${link('guide-fichiers', 'mnt', 'Altitudes du terrain')}). Les zones sans tuile restent transparentes. Au-delà de 9 cases de 1° visibles, zoomez.</li>
+            <li><b>Carte importée</b> (<b>Gérer les cartes…</b>) : une image <code>.png</code> ou <code>.jpg</code> en degrés WGS 84, avec son fichier de géoréférencement (<code>.pgw</code>, <code>.jgw</code>, <code>.wld</code>, à sélectionner avec l’image ; export « Enregistrer comme image » de QGIS), une superposition Google Earth <code>.kmz</code> (ou <code>.kml</code> avec son image), ou une image seule dont on saisit les bords (nord, sud, ouest, est). Une carte tournée ou en projection (UTM) est refusée : exportez-la en WGS 84 (EPSG:4326).</li>
+            <li>La carte est gardée <b>sur ce poste</b> (comme les tuiles) ; le projet ne retient que son choix. Sur un autre poste, importez-y la même carte.</li>
+            <li><b>Opacité du fond</b> : à baisser pour mieux lire le réseau.</li>
+            <li>Le fond est placé d’après l’origine du plan et l’échelle (ou les coordonnées réelles des sites) : réglez l’origine sur la région étudiée. Vérifiez que vous avez le droit d’utiliser une carte importée (licence, mention de la source sur vos documents).</li></ul>`,
         },
         {
           id: 'image',
@@ -457,7 +531,8 @@
           title: 'Lire le profil',
           html: `<p>Onglet <b>Profil &amp; Fresnel</b> d’un bond FH ou BLR : coupe du terrain entre les deux sites, avec la <b>courbure terrestre</b> (renflement, coefficient k = 4/3), les pylônes, les obstacles, la ligne de visée et l’ellipse de la <b>1re zone de Fresnel</b>.</p>
             <ul><li>Le <b>dégagement</b> est donné en % du rayon de Fresnel au point le plus critique : il faut au moins <b>60 %</b> (100 % recommandé).</li>
-            <li>Un obstacle dans la zone ajoute une perte de <b>diffraction</b> (lame de couteau) au bilan.</li></ul>`,
+            <li>Un obstacle dans la zone ajoute une perte de <b>diffraction</b> (lame de couteau) au bilan.</li>
+            <li>En <b>relief réel</b> (${link('guide-propagation', 'relief', 'Relief dessiné ou relief réel')}), la coupe suit les altitudes du MNT ; la ligne au-dessus du graphique indique le nombre de points et la source, et la diffraction est calculée sur tout le profil (delta-Bullington).</li></ul>`,
         },
         {
           id: 'hauteurs',
@@ -721,6 +796,79 @@
             <tr><td>Objet IoT reçu mais jamais entendu par le satellite</td><td>Rubrique Doppler du bilan, paramètres de l’objet</td><td>Éphémérides périmées, mode NTN désactivé</td></tr>
             <tr><td>Terminal sans aucun réseau, voyant « Aucun réseau »</td><td>Voyants, bilans terrestre et satellite</td><td>Terminal hors service, antenne de toit du véhicule endommagée, terminal à l’intérieur</td></tr></table>
             <p>Méthode et rapport d’intervention : cours ${link('depannage', '', 'Maintenance et dépannage')}.</p>`,
+        },
+      ],
+    },
+    {
+      id: 'fiche-uit',
+      group: G_FICHES,
+      title: 'Modèles UIT-R complets : cartes, P.530-19, P.618-14',
+      sections: [
+        {
+          id: 'quand',
+          title: 'Quand les utiliser',
+          html: `<p>Les <b>modèles pédagogiques</b> (réglage par défaut) prennent des valeurs indicatives par zone climatique : ils suffisent pour comprendre un bilan et comparer des solutions. Les <b>modèles UIT-R complets</b> lisent les paramètres du lieu dans les cartes numériques de l’UIT et appliquent les recommandations en vigueur : ils servent à l’étude d’exécution et au dossier technique.</p>
+            <ul><li>Réglages du projet → <b>Modèles de propagation : UIT-R complets</b> (${link('guide-propagation', 'climat', 'Climat et disponibilité')}).</li>
+            <li>Cartes à importer sur chaque poste (${link('guide-fichiers', 'uit', 'Cartes numériques de l’UIT-R')}) ; sans elles, valeurs de secours et avertissement dans le bilan.</li>
+            <li>Les sites doivent être placés au bon endroit (coordonnées réelles ou origine du plan) : les cartes sont lues au centre de chaque bond FH et au point de chaque station.</li>
+            <li>Exercice complet : TP 22.</li></ul>`,
+        },
+        {
+          id: 'cartes',
+          title: 'Les cartes et leur usage',
+          html: `<table><tr><th>Recommandation</th><th>Grandeur</th><th>Sert à</th></tr>
+            <tr><td>P.837-8</td><td>R0,01 : intensité de pluie dépassée 0,01 % de l’année</td><td>Pluie des bonds FH (P.530) et des liaisons satellite (P.618)</td></tr>
+            <tr><td>P.839-4</td><td>h0 : hauteur de l’isotherme 0 °C (hR = h0 + 0,36 km)</td><td>Longueur du trajet oblique sous la pluie (P.618)</td></tr>
+            <tr><td>P.530-19</td><td>log K et dN75</td><td>Trajets multiples des bonds FH</td></tr>
+            <tr><td>P.453-14</td><td>Nwet, terme humide de la réfractivité</td><td>Scintillation troposphérique (P.618)</td></tr>
+            <tr><td>P.836-6</td><td>ρ : densité de vapeur d’eau au sol (et hauteur d’échelle, altitude de référence)</td><td>Gaz (P.676), ramenée à l’altitude du site</td></tr>
+            <tr><td>P.1510-1</td><td>Température moyenne annuelle au sol</td><td>Gaz (P.676)</td></tr>
+            <tr><td>P.840-9</td><td>mL, sL, PL : eau liquide des nuages (loi log-normale)</td><td>Nuages sur trajet Terre-espace</td></tr></table>
+            <p>Entre les points de grille, la valeur est interpolée selon l’UIT-R <b>P.1144</b> (bilinéaire le plus souvent) : deux logiciels conformes donnent la même valeur au même endroit.</p>`,
+        },
+        {
+          id: 'p530',
+          title: 'Trajets multiples : UIT-R P.530-19',
+          html: `<div class="formula">hc = (hr + he)/2 − d²/102 − ht   ;   vsr = min[(dN75/50)^1,8 · exp(−hc/(2,5·√d)), vsr,limite]<br>p0 = K · d^3,51 · (f² + 13)^0,447 · 10^(−0,376·tanh((hc − 147)/125) − 0,334·|εp|^0,39 − 0,00027·hL + 17,85·vsr)   (%)</div>
+            <ul><li><b>K</b> (carte log K) : facteur géoclimatique du lieu ; <b>dN75</b> : infraréfraction des 75 premiers mètres (élevée au Sahel et sur les côtes humides).</li>
+            <li><b>hc</b> : dégagement moyen du trajet au-dessus du terrain (he, hr : altitudes des antennes ; ht : altitude moyenne du terrain). Un trajet bas en climat chaud et humide est très exposé : p0 peut dépasser 100 %, voire 1 000 %.</li>
+            <li><b>Leviers</b> : la hauteur des antennes agit sur p0 lui-même ; le diamètre n’agit que sur la marge (pw = p0 · 10^(−A/10) pour les évanouissements profonds). La méthode est valable pour p0 ≤ 2 000 % : au-delà, le bilan le signale.</li>
+            <li><b>Mois le plus défavorable → année</b> : UIT-R P.841-7, pw = Q(p)·p avec Q = 2,85·p^−0,13, soit p ≈ 0,30·pw^1,15.</li></ul>`,
+        },
+        {
+          id: 'interruptions',
+          title: 'Interruptions et diversité (P.530-19 § 7)',
+          html: `<table><tr><th>Terme</th><th>Période</th><th>Origine</th></tr>
+            <tr><td>Pns = pw / 100</td><td>Mois le plus défavorable</td><td>Évanouissements non sélectifs (marge dépassée)</td></tr>
+            <tr><td>Ps = 2,15·η·Kn·τm²/T²</td><td>Mois le plus défavorable</td><td>Évanouissements sélectifs (signature Kn du modem, à saisir sur l’IDU)</td></tr>
+            <tr><td>PXP</td><td>Mois le plus défavorable</td><td>Dégradation de la XPD par temps clair (double polarisation, gain du XPIC)</td></tr>
+            <tr><td>Ppluie, PXPR</td><td>Année moyenne</td><td>Affaiblissement et XPD pendant la pluie : la plus grande des deux</td></tr></table>
+            <p><b>Diversité</b> (systèmes numériques, § 6.2.5) : d’espace (1+1 SD, écart vertical S) ou de fréquence (1+1 FD, écart Δf plafonné à 0,5 GHz ; validée de 2 à 11 GHz et de 30 à 70 km). Elle réduit Pns et Ps : Pd = (Pds^0,75 + Pdns^0,75)^(4/3). La diversité d’espace est en général la plus efficace ; elle demande un pylône assez haut.</p>
+            <p>Disponibilité annuelle = temps clair ramené à l’année (P.841) + précipitations ; le bilan donne aussi le mois le plus défavorable.</p>`,
+        },
+        {
+          id: 'p618',
+          title: 'Liaison satellite : UIT-R P.618-14',
+          html: `<div class="formula">AT(p) = AG + √((AR(p) + AC)² + AS(p)²)   pour 0,001 ≤ p ≤ 5 %   (nuages et gaz pris à 5 %)</div>
+            <ul><li><b>AR</b> : pluie (R0,01, hR, k et α de la P.838 selon l’élévation et la polarisation), dominante en bandes Ku et Ka.</li>
+            <li><b>AC</b> : nuages (P.840-9) ; <b>AS</b> : scintillation (Nwet, diamètre de l’antenne), sensible aux faibles élévations ; <b>AG</b> : gaz (P.676-13).</li>
+            <li>Pour chaque voie (aller, retour), le simulateur cherche l’affaiblissement qui fait passer Es/N0 sous le seuil (bruit de ciel compris au descendant), puis le pourcentage de l’année où il est dépassé à la station émettrice et à la station réceptrice ; les deux s’additionnent.</li>
+            <li>Leviers : diamètre et puissance du BUC (marge montante), ACM, bande plus basse (C) pour un site critique, diversité de site pour un téléport en bande Ka.</li></ul>`,
+        },
+        {
+          id: 'd2d',
+          title: 'Direct-to-Device : 3GPP TR 38.811, P.2109, P.531',
+          html: `<ul><li><b>TR 38.811 § 6.6</b> : probabilité de visibilité directe, ombrage (σ) et encombrement par scénario (urbain dense, urbain, suburbain ou rural) et par bande (S, Ka), à l’angle de référence le plus proche ; scintillation ionosphérique d’environ 2,2 dB à 2 GHz à moins de 20° de latitude (zone de l’anomalie équatoriale).</li>
+            <li><b>P.2109-2</b> : pénétration dans les bâtiments, médiane d’environ 15 dB à 2 GHz pour un bâtiment traditionnel, 30 dB pour un bâtiment à haute efficacité thermique.</li>
+            <li><b>P.531-16</b> : retard de groupe (≈ 1,345·N_T/f²) et rotation de Faraday (en 1/f²) dus au contenu électronique de l’ionosphère ; sans effet sur le bilan en polarisation circulaire.</li></ul>`,
+        },
+        {
+          id: 'limites',
+          title: 'Limites, choix et validation',
+          html: `<ul><li>Méthodes comparées à <b>743 exemples de validation</b> de l’UIT-R (pluie, scintillation, gaz, nuages, vapeur d’eau, température, réfractivité) et à Py452 (diffraction) : écarts inférieurs à 10⁻⁷ en général.</li>
+            <li><b>Gaz sur trajet Terre-espace</b> : le simulateur suit le texte de la P.618-14 (gaz moyen) avec la méthode de référence de la P.676 (annexe 1) ; les exemples de l’UIT utilisent la méthode approchée (annexe 2) et une vapeur d’eau dépassée 5 % du temps : quelques dixièmes de dB d’écart à 20 GHz.</li>
+            <li><b>Valeurs de secours</b> sans carte : climat choisi, P.530-17, atmosphère de référence P.835 (ρ = 7,5 g/m³), sans nuages ni scintillation ; toujours signalées.</li>
+            <li>Les bonds BLR gardent les modèles pédagogiques.</li></ul>`,
         },
       ],
     },

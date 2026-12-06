@@ -230,6 +230,99 @@
     { x: 100, y: 0.55 },
   ];
 
+  /*
+   * Modèles UIT complets (réglage du projet « modèles UIT-R ») : absorption
+   * par les gaz raie par raie (UIT-R P.676-13, annexe 1), atmosphère de
+   * référence (UIT-R P.835), trajets multiples UIT-R P.530-19 (cartes log K
+   * et dN75), passage mois le plus défavorable → année (UIT-R P.841).
+   */
+  // UIT-R P.676-13, annexe 1, tableau 1 (oxygène, 44 raies) : f0 (GHz), a1 … a6
+  const P676_O2 = [
+    [50.474214, 0.975, 9.651, 6.69, 0, 2.566, 6.85],
+    [50.987745, 2.529, 8.653, 7.17, 0, 2.246, 6.8],
+    [51.50336, 6.193, 7.709, 7.64, 0, 1.947, 6.729],
+    [52.021429, 14.32, 6.819, 8.11, 0, 1.667, 6.64],
+    [52.542418, 31.24, 5.983, 8.58, 0, 1.388, 6.526],
+    [53.066934, 64.29, 5.201, 9.06, 0, 1.349, 6.206],
+    [53.595775, 124.6, 4.474, 9.55, 0, 2.227, 5.085],
+    [54.130025, 227.3, 3.8, 9.96, 0, 3.17, 3.75],
+    [54.67118, 389.7, 3.182, 10.37, 0, 3.558, 2.654],
+    [55.221384, 627.1, 2.618, 10.89, 0, 2.56, 2.952],
+    [55.783815, 945.3, 2.109, 11.34, 0, -1.172, 6.135],
+    [56.264774, 543.4, 0.014, 17.03, 0, 3.525, -0.978],
+    [56.363399, 1331.8, 1.654, 11.89, 0, -2.378, 6.547],
+    [56.968211, 1746.6, 1.255, 12.23, 0, -3.545, 6.451],
+    [57.612486, 2120.1, 0.91, 12.62, 0, -5.416, 6.056],
+    [58.323877, 2363.7, 0.621, 12.95, 0, -1.932, 0.436],
+    [58.446588, 1442.1, 0.083, 14.91, 0, 6.768, -1.273],
+    [59.164204, 2379.9, 0.387, 13.53, 0, -6.561, 2.309],
+    [59.590983, 2090.7, 0.207, 14.08, 0, 6.957, -0.776],
+    [60.306056, 2103.4, 0.207, 14.15, 0, -6.395, 0.699],
+    [60.434778, 2438, 0.386, 13.39, 0, 6.342, -2.825],
+    [61.150562, 2479.5, 0.621, 12.92, 0, 1.014, -0.584],
+    [61.800158, 2275.9, 0.91, 12.63, 0, 5.014, -6.619],
+    [62.41122, 1915.4, 1.255, 12.17, 0, 3.029, -6.759],
+    [62.486253, 1503, 0.083, 15.13, 0, -4.499, 0.844],
+    [62.997984, 1490.2, 1.654, 11.74, 0, 1.856, -6.675],
+    [63.568526, 1078, 2.108, 11.34, 0, 0.658, -6.139],
+    [64.127775, 728.7, 2.617, 10.88, 0, -3.036, -2.895],
+    [64.67891, 461.3, 3.181, 10.38, 0, -3.968, -2.59],
+    [65.224078, 274, 3.8, 9.96, 0, -3.528, -3.68],
+    [65.764779, 153, 4.473, 9.55, 0, -2.548, -5.002],
+    [66.302096, 80.4, 5.2, 9.06, 0, -1.66, -6.091],
+    [66.836834, 39.8, 5.982, 8.58, 0, -1.68, -6.393],
+    [67.369601, 18.56, 6.818, 8.11, 0, -1.956, -6.475],
+    [67.900868, 8.172, 7.708, 7.64, 0, -2.216, -6.545],
+    [68.431006, 3.397, 8.652, 7.17, 0, -2.492, -6.6],
+    [68.960312, 1.334, 9.65, 6.69, 0, -2.773, -6.65],
+    [118.750334, 940.3, 0.01, 16.64, 0, -0.439, 0.079],
+    [368.498246, 67.4, 0.048, 16.4, 0, 0, 0],
+    [424.76302, 637.7, 0.044, 16.4, 0, 0, 0],
+    [487.249273, 237.4, 0.049, 16, 0, 0, 0],
+    [715.392902, 98.1, 0.145, 16, 0, 0, 0],
+    [773.83949, 572.3, 0.141, 16.2, 0, 0, 0],
+    [834.145546, 183.1, 0.145, 14.7, 0, 0, 0],
+  ];
+  // UIT-R P.676-13, annexe 1, tableau 2 (vapeur d'eau, 35 raies) : f0 (GHz), b1 … b6
+  const P676_H2O = [
+    [22.23508, 0.1079, 2.144, 26.38, 0.76, 5.087, 1],
+    [67.80396, 0.0011, 8.732, 28.58, 0.69, 4.93, 0.82],
+    [119.99594, 0.0007, 8.353, 29.48, 0.7, 4.78, 0.79],
+    [183.310087, 2.273, 0.668, 29.06, 0.77, 5.022, 0.85],
+    [321.22563, 0.047, 6.179, 24.04, 0.67, 4.398, 0.54],
+    [325.152888, 1.514, 1.541, 28.23, 0.64, 4.893, 0.74],
+    [336.227764, 0.001, 9.825, 26.93, 0.69, 4.74, 0.61],
+    [380.197353, 11.67, 1.048, 28.11, 0.54, 5.063, 0.89],
+    [390.134508, 0.0045, 7.347, 21.52, 0.63, 4.81, 0.55],
+    [437.346667, 0.0632, 5.048, 18.45, 0.6, 4.23, 0.48],
+    [439.150807, 0.9098, 3.595, 20.07, 0.63, 4.483, 0.52],
+    [443.018343, 0.192, 5.048, 15.55, 0.6, 5.083, 0.5],
+    [448.001085, 10.41, 1.405, 25.64, 0.66, 5.028, 0.67],
+    [470.888999, 0.3254, 3.597, 21.34, 0.66, 4.506, 0.65],
+    [474.689092, 1.26, 2.379, 23.2, 0.65, 4.804, 0.64],
+    [488.490108, 0.2529, 2.852, 25.86, 0.69, 5.201, 0.72],
+    [503.568532, 0.0372, 6.731, 16.12, 0.61, 3.98, 0.43],
+    [504.482692, 0.0124, 6.731, 16.12, 0.61, 4.01, 0.45],
+    [547.67644, 0.9785, 0.158, 26, 0.7, 4.5, 1],
+    [552.02096, 0.184, 0.158, 26, 0.7, 4.5, 1],
+    [556.935985, 497, 0.159, 30.86, 0.69, 4.552, 1],
+    [620.700807, 5.015, 2.391, 24.38, 0.71, 4.856, 0.68],
+    [645.766085, 0.0067, 8.633, 18, 0.6, 4, 0.5],
+    [658.00528, 0.2732, 7.816, 32.1, 0.69, 4.14, 1],
+    [752.033113, 243.4, 0.396, 30.86, 0.68, 4.352, 0.84],
+    [841.051732, 0.0134, 8.177, 15.9, 0.33, 5.76, 0.45],
+    [859.965698, 0.1325, 8.055, 30.6, 0.68, 4.09, 0.84],
+    [899.303175, 0.0547, 7.914, 29.85, 0.68, 4.53, 0.9],
+    [902.611085, 0.0386, 8.429, 28.65, 0.7, 5.1, 0.95],
+    [906.205957, 0.1836, 5.11, 24.08, 0.7, 4.7, 0.53],
+    [916.171582, 8.4, 1.441, 26.73, 0.7, 5.15, 0.78],
+    [923.112692, 0.0079, 10.293, 29, 0.7, 5, 0.8],
+    [970.315022, 9.009, 1.919, 25.5, 0.64, 4.94, 0.67],
+    [987.926764, 134.6, 0.257, 29.85, 0.68, 4.55, 0.9],
+    [1780, 17506, 0.952, 196.3, 2, 24.15, 5],
+  ];
+  const P841_TRAJETS_MULTIPLES = { Q1: 2.85, beta: 0.13 }; // UIT-R P.530-19 § 2.3.4
+
   /* ------------------------------------------------------------------
    * 5. MOTEUR DE CALCUL
    * ------------------------------------------------------------------ */
@@ -274,6 +367,7 @@
     BLR_MODULATIONS,
     ANTENNA_XPD_DB,
     XPIC_IMPROVEMENT_DB,
+    FH_ROLLOFF,
 
     getFhBand(id) {
       return FH_BANDS.find((b) => b.id === String(id)) || FH_BANDS[1];
@@ -480,17 +574,20 @@
       const hA = gA + p.siteA.antennaM;
       const hB = gB + p.siteB.antennaM;
       const obstacles = p.obstacles || [];
+      // Relief réel (MNT) : altitudes lues le long du trajet ; sinon sol linéaire entre les deux sites
+      const R = p.relief && p.relief.d && p.relief.d.length > 2 ? p.relief : null;
+      const N = R ? R.d.length - 1 : n;
       const points = [];
       let minRatio = Infinity;
       let worst = null;
       let raise60 = 0;
       let raise100 = 0;
 
-      for (let i = 0; i <= n; i++) {
-        const x = (d * i) / n;
+      for (let i = 0; i <= N; i++) {
+        const x = R ? R.d[i] : (d * i) / n;
         const d1 = x;
         const d2 = d - x;
-        const baseGround = gA + ((gB - gA) * x) / d;
+        const baseGround = R ? R.h[i] : gA + ((gB - gA) * x) / d;
         let obst = 0;
         let obstName = '';
         let obstType = '';
@@ -511,7 +608,7 @@
         const ratio = r1 > 0 ? clearance / r1 : Infinity;
         const pt = { x, ground, baseGround, obstacle: obst, obstacleName: obstName, obstacleType: obstType, bulge, terrain, los, r1, clearance, ratio };
         points.push(pt);
-        if (i > 0 && i < n) {
+        if (i > 0 && i < N) {
           if (ratio < minRatio) {
             minRatio = ratio;
             worst = pt;
@@ -522,9 +619,24 @@
         }
       }
 
-      // Diffraction sur le point le plus critique : ν = −√2 · (dégagement / r1)
-      const nu = worst ? -Math.SQRT2 * worst.ratio : -10;
-      const diffractionLossDb = RadioPhysics.knifeEdgeLossDb(nu);
+      // Diffraction : relief réel → delta-Bullington sur tout le profil ;
+      // relief dessiné → arête unique au point le plus critique : ν = −√2 · (dégagement / r1)
+      let nu = worst ? -Math.SQRT2 * worst.ratio : -10;
+      let diffractionLossDb = RadioPhysics.knifeEdgeLossDb(nu);
+      let db = null;
+      if (R) {
+        db = RadioPhysics.deltaBullington(
+          points.map((q) => q.x),
+          points.map((q) => q.ground),
+          hA,
+          hB,
+          EARTH_RADIUS_KM * k,
+          f,
+          p.pol === 'H' ? 'H' : 'V'
+        );
+        nu = db.reel.nu;
+        diffractionLossDb = db.Ld;
+      }
 
       let verdict;
       if (minRatio >= 1) verdict = 'clear100';
@@ -563,11 +675,43 @@
             worst.ratio * 100,
             '%'
           ),
+          ...(db
+            ? []
+            : [
+                Util.step(
+                  'Perte de diffraction (arête unique, UIT-R P.526)',
+                  'ν = −√2·taux ; J(ν) = 6,9 + 20·log(√((ν−0,1)²+1) + ν − 0,1) si ν > −0,78',
+                  `ν = ${f2(nu)}`,
+                  diffractionLossDb,
+                  'dB'
+                ),
+              ])
+        );
+      }
+      if (db) {
+        const niv = (st, nv) => Object.assign(st, { niveau: nv });
+        const lieu = db.reel.dbp === null ? '' : ` à ${f2(db.reel.dbp)} km de A`;
+        steps.unshift(
+          Util.step('Profil du terrain réel', 'altitudes lues dans le modèle numérique de terrain (MNT) le long du trajet', `${N + 1} points tous les ${Util.fmt((d * 1000) / N, 0)} m${R.source ? ' — ' + R.source : ''}`, N + 1, 'points')
+        );
+        steps.push(
+          niv(
+            Util.step(
+              db.reel.horizon ? 'Arête équivalente de Bullington (trajet transhorizon)' : 'Arête la plus gênante (trajet en visibilité)',
+              db.reel.horizon ? 'point d’intersection des deux droites rasant le relief ; ν_b au point de Bullington' : 'ν_max = max des ν de chaque point du profil (courbure k comprise)',
+              `ν = ${f2(db.reel.nu)}${lieu}`,
+              db.reel.nu,
+              ''
+            ),
+            'licence'
+          ),
+          niv(Util.step('Perte de Bullington sur le relief réel', 'Lbull = J(ν) + (1 − e^(−J/6))·(10 + 0,02·d)', `J(ν) = ${f2(db.reel.Luc)} dB ; d = ${f2(d)} km`, db.reel.L, 'dB'), 'licence'),
+          niv(Util.step('Diffraction sur Terre sphérique lisse', 'Ldsph (premier terme, sol εr = 22, σ = 0,003 S/m) ; hauteurs effectives au-dessus de la surface lisse', `hte = ${f1(db.hte)} m ; hre = ${f1(db.hre)} m ; Lbull(lisse) = ${f2(db.lisse.L)} dB`, db.sph, 'dB'), 'master'),
           Util.step(
-            'Perte de diffraction (arête unique, UIT-R P.526)',
-            'ν = −√2·taux ; J(ν) = 6,9 + 20·log(√((ν−0,1)²+1) + ν − 0,1) si ν > −0,78',
-            `ν = ${f2(nu)}`,
-            diffractionLossDb,
+            'Perte de diffraction sur le relief (UIT-R P.526, delta-Bullington)',
+            'Ld = Lbull(relief) + max(Ldsph − Lbull(lisse), 0)',
+            `Ld = ${f2(db.reel.L)} + max(${f2(db.sph)} − ${f2(db.lisse.L)} ; 0)`,
+            db.Ld,
             'dB'
           )
         );
@@ -587,8 +731,130 @@
         verdict,
         requiredRaise60M: Math.max(0, raise60),
         requiredRaise100M: Math.max(0, raise100),
+        ...(R ? { relief: { source: R.source || '', points: N + 1, methode: 'delta-Bullington', bullington: db.reel, sph: db.sph, lisse: db.lisse.L } } : {}),
         steps,
       };
+    },
+
+    /* ------------------------------------------------------------------
+     * Relief réel : diffraction « delta-Bullington » (UIT-R P.526, méthode
+     * pour un trajet quelconque, identique à P.452-17 § 4.2 et P.1812).
+     * Profil : d[] (km, d[0] = 0), h[] (m au-dessus de la mer), hts / hrs :
+     * altitudes des antennes (m), ae : rayon terrestre équivalent (km), f (GHz).
+     * ------------------------------------------------------------------ */
+
+    /** Partie Bullington (éq. 13 à 22) : arête équivalente unique. */
+    bullington(d, h, hts, hrs, ae, f) {
+      const n = d.length - 1;
+      const D = d[n] - d[0];
+      const Ce = 1 / ae;
+      const lam = 0.2998 / f;
+      const H = (i) => h[i] + 500 * Ce * d[i] * (D - d[i]);
+      let Stim = -Infinity;
+      for (let i = 1; i < n; i++) Stim = Math.max(Stim, (H(i) - hts) / d[i]);
+      const Str = (hrs - hts) / D;
+      let nu = -Infinity;
+      let dbp = null;
+      let horizon = false;
+      if (Stim < Str) {
+        // Trajet en visibilité : point de plus grand ν
+        for (let i = 1; i < n; i++) {
+          const v = (H(i) - (hts * (D - d[i]) + hrs * d[i]) / D) * Math.sqrt((0.002 * D) / (lam * d[i] * (D - d[i])));
+          if (v > nu) {
+            nu = v;
+            dbp = d[i];
+          }
+        }
+      } else {
+        // Trajet transhorizon : point de Bullington (intersection des deux pentes)
+        horizon = true;
+        let Srim = -Infinity;
+        for (let i = 1; i < n; i++) Srim = Math.max(Srim, (H(i) - hrs) / (D - d[i]));
+        dbp = (hrs - hts + Srim * D) / (Stim + Srim);
+        nu = (hts + Stim * dbp - (hts * (D - dbp) + hrs * dbp) / D) * Math.sqrt((0.002 * D) / (lam * dbp * (D - dbp)));
+      }
+      const Luc = RadioPhysics.knifeEdgeLossDb(nu);
+      return { L: Luc + (1 - Math.exp(-Luc / 6)) * (10 + 0.02 * D), Luc, nu, dbp, horizon, Stim, Str };
+    },
+
+    /** Premier terme de la diffraction sur Terre sphérique (éq. 29 à 37), sol terrestre (εr = 22, σ = 0,003 S/m). */
+    sphericalFirstTermDb(d, hte, hre, adft, f, pol = 'V') {
+      const epsr = 22;
+      const sigma = 0.003;
+      let K = 0.036 * Math.pow(adft * f, -1 / 3) * Math.pow((epsr - 1) ** 2 + ((18 * sigma) / f) ** 2, -1 / 4);
+      if (pol === 'V') K *= Math.sqrt(epsr ** 2 + ((18 * sigma) / f) ** 2);
+      const beta = (1 + 1.6 * K ** 2 + 0.67 * K ** 4) / (1 + 4.5 * K ** 2 + 1.53 * K ** 4);
+      const X = 21.88 * beta * Math.pow(f / adft ** 2, 1 / 3) * d;
+      const Fx = X >= 1.6 ? 11 + 10 * Math.log10(X) - 17.6 * X : -20 * Math.log10(X) - 5.6488 * Math.pow(X, 1.425);
+      const G = (hh) => {
+        const B = beta * 0.9575 * beta * Math.pow(f ** 2 / adft, 1 / 3) * hh;
+        const g = B > 2 ? 17.6 * Math.sqrt(B - 1.1) - 5 * Math.log10(B - 1.1) - 8 : 20 * Math.log10(B + 0.1 * B ** 3);
+        return Math.max(g, 2 + 20 * Math.log10(K));
+      };
+      return -Fx - G(hte) - G(hre);
+    },
+
+    /** Diffraction sur Terre sphérique (éq. 23 à 28) pour des hauteurs effectives hte, hre (m). */
+    sphericalEarthDb(d, hte, hre, ae, f, pol = 'V') {
+      const lam = 0.2998 / f;
+      const dlos = Math.sqrt(2 * ae) * (Math.sqrt(0.001 * hte) + Math.sqrt(0.001 * hre));
+      if (d >= dlos) return RadioPhysics.sphericalFirstTermDb(d, hte, hre, ae, f, pol);
+      const c = (hte - hre) / (hte + hre);
+      const m = (250 * d * d) / (ae * (hte + hre));
+      const b = 2 * Math.sqrt((m + 1) / (3 * m)) * Math.cos(Math.PI / 3 + (1 / 3) * Math.acos(((3 * c) / 2) * Math.sqrt((3 * m) / (m + 1) ** 3)));
+      const dse1 = (d / 2) * (1 + b);
+      const dse2 = d - dse1;
+      const hse = ((hte - (500 * dse1 * dse1) / ae) * dse2 + (hre - (500 * dse2 * dse2) / ae) * dse1) / d;
+      const hreq = 17.456 * Math.sqrt((dse1 * dse2 * lam) / d);
+      if (hse > hreq) return 0;
+      const aem = 500 * (d / (Math.sqrt(hte) + Math.sqrt(hre))) ** 2;
+      return (1 - hse / hreq) * Math.max(0, RadioPhysics.sphericalFirstTermDb(d, hte, hre, aem, f, pol));
+    },
+
+    /** Surface de Terre lisse pour la diffraction (P.452 § 5.1.6.3) : altitudes hstd, hsrd (m) aux deux extrémités. */
+    smoothEarthDiffHeights(d, h, hts, hrs) {
+      const n = d.length - 1;
+      const D = d[n];
+      let v1 = 0;
+      let v2 = 0;
+      for (let i = 1; i <= n; i++) {
+        const dd = d[i] - d[i - 1];
+        v1 += dd * (h[i] + h[i - 1]);
+        v2 += dd * (h[i] * (2 * d[i] + d[i - 1]) + h[i - 1] * (d[i] + 2 * d[i - 1]));
+      }
+      const hst = (2 * v1 * D - v2) / (D * D);
+      const hsr = (v2 - v1 * D) / (D * D);
+      let hobs = -Infinity;
+      let aT = -Infinity;
+      let aR = -Infinity;
+      for (let i = 1; i < n; i++) {
+        const Hi = h[i] - (hts * (D - d[i]) + hrs * d[i]) / D;
+        hobs = Math.max(hobs, Hi);
+        aT = Math.max(aT, Hi / d[i]);
+        aR = Math.max(aR, Hi / (D - d[i]));
+      }
+      let hstp = hst;
+      let hsrp = hsr;
+      if (hobs > 0) {
+        hstp = hst - (hobs * aT) / (aT + aR);
+        hsrp = hsr - (hobs * aR) / (aT + aR);
+      }
+      return { hstd: Math.min(hstp, h[0]), hsrd: Math.min(hsrp, h[n]) };
+    },
+
+    /**
+     * Perte de diffraction sur un relief quelconque (delta-Bullington, éq. 38 à 40) :
+     * Ld = Lbull(profil réel) + max(Ldsph − Lbull(profil lisse), 0).
+     */
+    deltaBullington(d, h, hts, hrs, ae, f, pol = 'V') {
+      const n = d.length - 1;
+      const reel = RadioPhysics.bullington(d, h, hts, hrs, ae, f);
+      const { hstd, hsrd } = RadioPhysics.smoothEarthDiffHeights(d, h, hts, hrs);
+      const hte = hts - hstd;
+      const hre = hrs - hsrd;
+      const lisse = RadioPhysics.bullington(d, new Array(n + 1).fill(0), hte, hre, ae, f);
+      const sph = RadioPhysics.sphericalEarthDb(d[n] - d[0], hte, hre, ae, f, pol);
+      return { Ld: reel.L + Math.max(sph - lisse.L, 0), reel, lisse, sph, hte, hre, hstd, hsrd };
     },
 
     /* ---------------- Bruit, seuils, capacité ---------------- */
@@ -694,6 +960,331 @@
     },
 
     /**
+     * Atténuation linéique des gaz, raie par raie (UIT-R P.676-13, annexe 1, éq. 1 à 9).
+     * fGHz ; pHpa : pression de l'air sec (hPa) ; TK : température (K) ; rho : densité de vapeur d'eau (g/m³).
+     * Rend { gamma0, gammaw, gamma } en dB/km.
+     */
+    gazP676(fGHz, pHpa, TK, rho) {
+      const f = fGHz;
+      const p = pHpa;
+      const th = 300 / TK;
+      const e = (rho * TK) / 216.7; // pression partielle de vapeur d'eau (hPa), éq. 4
+      let no = 0;
+      for (const [f0, a1, a2, a3, a4, a5, a6] of P676_O2) {
+        const S = a1 * 1e-7 * p * th * th * th * Math.exp(a2 * (1 - th));
+        let df = a3 * 1e-4 * (p * Math.pow(th, 0.8 - a4) + 1.1 * e * th);
+        df = Math.sqrt(df * df + 2.25e-6);
+        const dl = (a5 + a6 * th) * 1e-4 * (p + e) * Math.pow(th, 0.8);
+        no += S * (f / f0) * ((df - dl * (f0 - f)) / ((f0 - f) * (f0 - f) + df * df) + (df - dl * (f0 + f)) / ((f0 + f) * (f0 + f) + df * df));
+      }
+      const dd = 5.6e-4 * (p + e) * Math.pow(th, 0.8);
+      const nd = f * p * th * th * (6.14e-5 / (dd * (1 + (f / dd) * (f / dd))) + (1.4e-12 * p * Math.pow(th, 1.5)) / (1 + 1.9e-5 * Math.pow(f, 1.5)));
+      let nw = 0;
+      for (const [f0, b1, b2, b3, b4, b5, b6] of P676_H2O) {
+        const S = b1 * 1e-1 * e * Math.pow(th, 3.5) * Math.exp(b2 * (1 - th));
+        let df = b3 * 1e-4 * (p * Math.pow(th, b4) + b5 * e * Math.pow(th, b6));
+        df = 0.535 * df + Math.sqrt(0.217 * df * df + (2.1316e-12 * f0 * f0) / th);
+        nw += S * (f / f0) * (df / ((f0 - f) * (f0 - f) + df * df) + df / ((f0 + f) * (f0 + f) + df * df));
+      }
+      const gamma0 = 0.182 * f * (no + nd);
+      const gammaw = 0.182 * f * nw;
+      return { gamma0, gammaw, gamma: gamma0 + gammaw };
+    },
+
+    /** Atmosphère de référence moyenne annuelle (UIT-R P.835, § 1.1) à l'altitude hM : { pHpa (pression totale), TK }. */
+    atmosphereP835(hM) {
+      const h = (6356.766 * (hM / 1000)) / (6356.766 + hM / 1000); // altitude géopotentielle (km)
+      const T = 288.15 - 6.5 * h;
+      return { TK: T, pHpa: 1013.25 * Math.pow(288.15 / T, -34.1632 / 6.5) };
+    },
+
+    /** Atmosphère de référence moyenne annuelle complète (UIT-R P.835-6 § 1.1), h en km : { TK, pHpa }. */
+    atmosphereP835Km(h) {
+      const hp = (6356.766 * h) / (6356.766 + h);
+      let T;
+      let P;
+      if (hp <= 11) {
+        T = 288.15 - 6.5 * hp;
+        P = 1013.25 * Math.pow(288.15 / T, -34.1632 / 6.5);
+      } else if (hp <= 20) {
+        T = 216.65;
+        P = 226.3226 * Math.exp((-34.1632 * (hp - 11)) / 216.65);
+      } else if (hp <= 32) {
+        T = 216.65 + (hp - 20);
+        P = 54.7498 * Math.pow(216.65 / T, 34.1632);
+      } else if (hp <= 47) {
+        T = 228.65 + 2.8 * (hp - 32);
+        P = 8.680422 * Math.pow(228.65 / T, 34.1632 / 2.8);
+      } else if (hp <= 51) {
+        T = 270.65;
+        P = 1.109106 * Math.exp((-34.1632 * (hp - 47)) / 270.65);
+      } else if (hp <= 71) {
+        T = 270.65 - 2.8 * (hp - 51);
+        P = 0.6694167 * Math.pow(270.65 / T, -34.1632 / 2.8);
+      } else if (hp <= 84.852) {
+        T = 214.65 - 2.0 * (hp - 71);
+        P = 0.03956649 * Math.pow(214.65 / T, -34.1632 / 2.0);
+      } else {
+        T = h <= 91 ? 186.8673 : h <= 100 ? 263.1905 - 76.3232 * Math.sqrt(1 - Math.pow((h - 91) / 19.9429, 2)) : 195.08134;
+        P = h <= 100 ? Math.exp(95.571899 - 4.011801 * h + 6.424731e-2 * h * h - 4.78966e-4 * h * h * h + 1.340543e-6 * h * h * h * h) : 1e-62;
+      }
+      return { TK: T, pHpa: P };
+    },
+
+    /**
+     * Affaiblissement par les gaz sur un trajet oblique, UIT-R P.676-13 annexe 1 (éq. 13 à 19) :
+     * 922 couches exponentielles de 0 à 100 km au-dessus de la station (altitude hsKm), atmosphère
+     * de référence P.835 (température et pression), vapeur d'eau ρ0·exp(−h/2) (ρ0 au sol, g/m³),
+     * réfraction (indice de la P.453). elDeg : élévation (°). sol : { TK, pHpa } facultatif, température
+     * et pression totale au sol : les 11 premiers km suivent alors le gradient de −6,5 K/km de la P.835
+     * à partir de ces valeurs. Rend { A (dB), couches }.
+     */
+    gazObliqueP676(fGHz, elDeg, rho0, hsKm = 0, sol = null) {
+      let b = Math.PI / 2 - (elDeg * Math.PI) / 180;
+      let A = 0;
+      const N = 922;
+      const couche = (i) => {
+        const delta = 0.0001 * Math.exp(i / 100);
+        const h = (0.0001 * (Math.exp(i / 100) - 1)) / (Math.exp(1 / 100) - 1);
+        const hm = h + delta / 2;
+        let atm = RadioPhysics.atmosphereP835Km(hs + hm);
+        if (sol && hm <= 11) {
+          const TK = sol.TK - 6.5 * hm;
+          atm = { TK, pHpa: sol.pHpa * Math.pow(sol.TK / TK, -34.1632 / 6.5) };
+        }
+        const rho = rho0 * Math.exp(-hm / 2);
+        const e = (rho * atm.TK) / 216.7;
+        const n = 1 + (77.6 / atm.TK) * (atm.pHpa + (4810 * e) / atm.TK) * 1e-6;
+        return { delta, h, rho, atm, e, n };
+      };
+      const hs = hsKm;
+      let c = couche(0);
+      for (let i = 0; i < N; i++) {
+        const s = couche(i + 1);
+        const r = 6371 + hs + c.h;
+        const a = -r * Math.cos(b) + 0.5 * Math.sqrt(4 * r * r * Math.cos(b) * Math.cos(b) + 8 * r * c.delta + 4 * c.delta * c.delta); // éq. 17
+        const alpha = Math.asin(Util.clamp((r / (r + c.delta)) * Math.sin(b), -1, 1)); // éq. 18b
+        A += a * RadioPhysics.gazP676(fGHz, Math.max(c.atm.pHpa - c.e, 0), c.atm.TK, c.rho).gamma; // éq. 13 (air sec ≥ 0 au sommet de l'atmosphère)
+        b = Math.asin(Util.clamp(Math.sin(alpha) * (c.n / s.n), -1, 1)); // éq. 19a
+        c = s;
+      }
+      return { A, couches: N };
+    },
+
+    /**
+     * Passage du mois le plus défavorable à l'année moyenne (UIT-R P.841) : p tel que pw = Q(p)·p,
+     * Q(p) = 12 ; Q1·p^−β ; Q1·3^−β ; Q1·3^−β·(p/30)^(log(Q1·3^−β)/log 0,3) selon p.
+     */
+    p841Annuel(pw, Q1 = P841_TRAJETS_MULTIPLES.Q1, beta = P841_TRAJETS_MULTIPLES.beta) {
+      if (!(pw > 0)) return 0;
+      const Q = (p) => {
+        if (p < Math.pow(Q1 / 12, 1 / beta)) return 12;
+        if (p < 3) return Q1 * Math.pow(p, -beta);
+        const q3 = Q1 * Math.pow(3, -beta);
+        if (p < 30) return q3;
+        return q3 * Math.pow(p / 30, Math.log10(q3) / Math.log10(0.3));
+      };
+      let lo = -14;
+      let hi = Math.log10(Math.min(pw, 100));
+      for (let i = 0; i < 80; i++) {
+        const m = (lo + hi) / 2;
+        const p = Math.pow(10, m);
+        if (Math.max(Q(p), 1) * p > pw) hi = m;
+        else lo = m;
+      }
+      return Math.pow(10, (lo + hi) / 2);
+    },
+
+    /** Pourcentage du mois le plus défavorable correspondant au pourcentage annuel p (UIT-R P.841-7, éq. 1 et 4) : pw = Q(p)·p. */
+    p841Mois(p, Q1 = P841_TRAJETS_MULTIPLES.Q1, beta = P841_TRAJETS_MULTIPLES.beta) {
+      if (!(p > 0)) return 0;
+      let Q;
+      if (p < Math.pow(Q1 / 12, 1 / beta)) Q = 12;
+      else if (p < 3) Q = Q1 * Math.pow(p, -beta);
+      else {
+        const q3 = Q1 * Math.pow(3, -beta);
+        Q = p < 30 ? q3 : q3 * Math.pow(p / 30, Math.log10(q3) / Math.log10(0.3));
+      }
+      return Math.min(100, Math.max(Q, 1) * p);
+    },
+
+    /**
+     * Probabilités d'interruption d'un bond numérique, UIT-R P.530-19 § 7 (éq. 177) :
+     * temps clair (mois le plus défavorable) = évanouissements non sélectifs Pns (§ 2.3.6, éq. 28)
+     * + sélectifs Ps (§ 5.1, éq. 116 à 118, si la signature de l'équipement est connue)
+     * + XPD par temps clair PXP (§ 4.1, éq. 101 à 107, double polarisation co-canal),
+     * ou, avec diversité d'espace, Pd (§ 6.2.5.1, éq. 155 à 162) + PXP ;
+     * précipitations (année moyenne) = max(Ppluie (§ 2.4.7, éq. 100), PXPR (§ 4.2.2, éq. 108 à 115)).
+     * Passage mois ↔ année : UIT-R P.841-7 (Q1 = 2,85, β = 0,13, tableau 1 : valeurs mondiales).
+     * @param {object} o p0 (%), pwPct (% du mois défavorable où la marge est dépassée), dKm, fGHz,
+     *   marginDb, symbolRateMBd, kn (Kn,M + Kn,NM, signature normalisée ; null si inconnue),
+     *   dualPol, xpic, xpdgDb (XPD garantie des antennes), c0iDb (C0/I pour le TEB de référence),
+     *   xpifDb, div ({ I } : amélioration de la diversité d'espace, éq. 156) ou null,
+     *   rainPct (% annuel où la pluie dépasse la marge), a001 (dB)
+     */
+    interruptionsP530(o) {
+      const P0 = o.p0 / 100;
+      const eta = 1 - Math.exp(-0.2 * Math.pow(P0, 0.75)); // éq. 102
+      const Pns = o.pwPct / 100; // éq. 28
+      const tauM = 0.7 * Math.pow(o.dKm / 50, 1.3); // éq. 116 (ns)
+      const T = 1000 / o.symbolRateMBd; // période symbole (ns)
+      const Ps = Number.isFinite(o.kn) && o.kn > 0 ? 2.15 * eta * o.kn * (tauM * tauM) / (T * T) : null; // éq. 118
+      const steps = [];
+      steps.push(Util.step('Activité des trajets multiples η', 'η = 1 − exp(−0,2 · P0^0,75)   avec P0 = p0 / 100   (UIT-R P.530-19, éq. 102)', `p0 = ${Util.fmt(o.p0, 4)} %`, eta, ''));
+      steps.push(Util.step('Interruption due aux évanouissements non sélectifs Pns', 'Pns = pw / 100   (éq. 28, mois le plus défavorable)', `pw = ${Util.fmt(o.pwPct, 5)} %`, Pns * 100, '%'));
+      if (Ps !== null)
+        steps.push(
+          Util.step(
+            'Interruption due aux évanouissements sélectifs Ps',
+            'Ps = 2,15 · η · (Kn,M + Kn,NM) · τm² / T²   avec τm = 0,7·(d/50)^1,3 ns   (éq. 116 et 118)',
+            `Kn = ${Util.fmt(o.kn, 3)} · τm = ${Util.fmt(tauM, 3)} ns · T = ${Util.fmt(T, 3)} ns`,
+            Ps * 100,
+            '%'
+          )
+        );
+      else steps.push(Util.step('Interruption due aux évanouissements sélectifs Ps', 'Ps = 2,15 · η · (Kn,M + Kn,NM) · τm² / T²   (éq. 118)', 'signature de l’équipement (Kn) non renseignée sur l’IDU', 0, '%', 'Non comptée : saisissez la signature normalisée Kn de la fiche du constructeur (UIT-R F.1093) dans les paramètres de l’IDU.'));
+      // XPD par temps clair (double polarisation co-canal)
+      let PXP = 0;
+      let xp = null;
+      if (o.dualPol) {
+        const XPD0 = o.xpdgDb <= 35 ? o.xpdgDb + 5 : 40; // éq. 101
+        const kXP = 0.7; // éq. 104 : une antenne d'émission pour les deux polarisations
+        const Q = -10 * Math.log10((kXP * eta) / P0); // éq. 103
+        const C = XPD0 + Q; // éq. 105
+        const M = C - o.c0iDb + (o.xpic ? o.xpifDb : 0); // éq. 107
+        PXP = P0 * Math.pow(10, -M / 10); // éq. 106
+        xp = { XPD0, kXP, Q, C, M };
+        steps.push(
+          Util.step(
+            'Interruption due à la XPD par temps clair PXP',
+            'XPD0 = XPDg + 5 (XPDg ≤ 35 dB) ; Q = −10·log(kXP·η/P0) ; C = XPD0 + Q ; M_XPD = C − C0/I' + (o.xpic ? ' + XPIF' : '') + ' ; PXP = P0·10^(−M_XPD/10)   (éq. 101 à 107)',
+            `XPDg = ${f1(o.xpdgDb)} dB · kXP = 0,7 · C0/I = ${f1(o.c0iDb)} dB${o.xpic ? ` · XPIF = ${f1(o.xpifDb)} dB` : ''} · M_XPD = ${f1(M)} dB`,
+            PXP * 100,
+            '%'
+          )
+        );
+      }
+      // Diversité d'espace (systèmes numériques)
+      let clair;
+      let dv = null;
+      if (o.div) {
+        const kns2 = o.div.k2;
+        const rw = kns2 <= 0.26 ? 1 - 0.9746 * Math.pow(1 - kns2, 2.17) : 1 - 0.6921 * Math.pow(1 - kns2, 1.034); // éq. 159
+        const ks2 = rw <= 0.5 ? 0.8238 : rw <= 0.9628 ? 1 - 0.195 * Math.pow(1 - rw, 0.109 - 0.13 * Math.log10(1 - rw)) : 1 - 0.3957 * Math.pow(1 - rw, 0.5136); // éq. 158
+        const Pdns = Pns / o.div.I; // éq. 160
+        const Pds = Ps !== null ? (Ps * Ps) / (eta * (1 - ks2)) : 0; // éq. 161
+        const Pd = Math.pow(Math.pow(Pds, 0.75) + Math.pow(Pdns, 0.75), 4 / 3); // éq. 162
+        dv = { kns2, rw, ks2, Pdns, Pds, Pd };
+        clair = Pd + PXP;
+        steps.push(
+          Util.step(
+            o.div.fd ? 'Interruption avec diversité de fréquence Pd' : 'Interruption avec diversité d’espace Pd',
+            'Pdns = Pns / I ; Pds = Ps² / (η·(1 − ks²)) ; Pd = (Pds^0,75 + Pdns^0,75)^(4/3)   (éq. 158 à 162' + (o.div.fd ? ', § 6.2.5.2)' : ')'),
+            `I = ${f1(o.div.I)} · rw = ${Util.fmt(rw, 4)} · ks² = ${Util.fmt(ks2, 4)}`,
+            Pd * 100,
+            '%'
+          )
+        );
+      } else clair = Pns + (Ps || 0) + PXP;
+      const clairMois = Math.min(100, clair * 100);
+      const clairAn = RadioPhysics.p841Annuel(clairMois);
+      steps.push(Util.step('Interruption totale par temps clair (mois le plus défavorable)', o.div ? 'Pt = Pd + PXP   (éq. 177)' : 'Pt = Pns + Ps + PXP   (éq. 177)', '', clairMois, '%', 'Liée surtout à la qualité (secondes gravement erronées) ; ramenée à l’année moyenne par la P.841 pour la disponibilité annuelle.'));
+      steps.push(Util.step('Temps clair ramené à l’année moyenne', 'p = pw / Q   (UIT-R P.841-7, Q1 = 2,85, β = 0,13)', `pw = ${Util.fmt(clairMois, 5)} %`, clairAn, '%'));
+      // Précipitations (année moyenne)
+      const nClair = steps.length;
+      const Ppluie = o.rainPct / 100; // éq. 100
+      let PXPR = 0;
+      let xr = null;
+      if (o.dualPol && o.a001 > 0) {
+        const U = 15 + 30 * Math.log10(o.fGHz); // éq. 109, U0 = 15 dB
+        const fv = Util.clamp(o.fGHz, 8, 35);
+        const V = fv <= 20 ? 12.8 * Math.pow(fv, 0.19) : 22.6; // éq. 110 (8 à 35 GHz)
+        const Ap = Math.pow(10, (U - o.c0iDb + (o.xpic ? o.xpifDb : 0)) / V); // éq. 112
+        const m = Math.min(40, 23.26 * Math.log10(Ap / (0.12 * o.a001))); // éq. 113
+        const n = (-12.7 + Math.sqrt(Math.max(0, 161.23 - 4 * m))) / 2; // éq. 114
+        PXPR = Math.pow(10, n - 2); // éq. 115
+        xr = { U, V, Ap, m, n };
+        steps.push(
+          Util.step(
+            'Interruption due à la XPD pendant la pluie PXPR',
+            'U = 15 + 30·log f ; V(f) ; Ap = 10^((U − C0/I + XPIF)/V) ; m = 23,26·log(Ap / (0,12·A0,01)) ; n = (−12,7 + √(161,23 − 4m)) / 2 ; PXPR = 10^(n − 2)   (éq. 109 à 115)',
+            `U = ${f1(U)} dB · V = ${f2(V)}${fv !== o.fGHz ? ' (f hors de 8 à 35 GHz : V à la borne)' : ''} · Ap = ${f1(Ap)} dB · A0,01 = ${f1(o.a001)} dB · n = ${f2(n)}`,
+            PXPR * 100,
+            '%'
+          )
+        );
+      }
+      const pluie = Math.max(Ppluie, PXPR);
+      const pluieAn = Math.min(100, pluie * 100);
+      const pluieMois = RadioPhysics.p841Mois(pluieAn);
+      if (o.dualPol) steps.push(Util.step('Interruption due aux précipitations', 'P = max(Ppluie, PXPR)   (§ 7)', `Ppluie = ${Util.fmt(Ppluie * 100, 5)} % · PXPR = ${Util.fmt(PXPR * 100, 5)} %`, pluieAn, '%'));
+      return { eta, Pns, Ps, tauM, T, PXP, xp, dv, Ppluie, PXPR, xr, clairMoisPct: clairMois, clairAnPct: clairAn, pluieAnPct: pluieAn, pluieMoisPct: pluieMois, totalAnPct: Math.min(100, clairAn + pluieAn), totalMoisPct: Math.min(100, clairMois + pluieMois), steps, stepsClair: steps.slice(0, nClair), stepsPluie: steps.slice(nClair) };
+    },
+
+    /**
+     * Évanouissements par trajets multiples, méthode de l'UIT-R P.530-19 (§ 2.3.1, 2.3.2 et 2.3.4).
+     * @param {object} p dKm, fGHz, heA, heB (altitudes des antennes au-dessus de la mer, m),
+     *   ht (altitude moyenne du terrain le long du trajet, m), logK, dN75 (cartes, centre du trajet),
+     *   marginDb, sources (texte facultatif : origine de log K et dN75)
+     */
+    multipathP53019(p) {
+      const d = p.dKm;
+      const f = p.fGHz;
+      const K = Math.pow(10, p.logK);
+      const src = p.sources ? ` (${p.sources})` : '';
+      if (d < 5) {
+        return {
+          K,
+          p0: 0,
+          At: null,
+          pwPct: 0,
+          pYearPct: 0,
+          toYear: 0,
+          steps: [Util.step('Trajets multiples', 'Trajet de moins de 5 km : évanouissements par trajets multiples négligés   (UIT-R P.530-19 § 2.3.1)', `d = ${f2(d)} km`, 0, '%')],
+        };
+      }
+      const eps = Math.abs(p.heB - p.heA) / d;
+      const hL = Math.min(p.heA, p.heB);
+      const hc = (p.heA + p.heB) / 2 - (d * d) / 102 - p.ht;
+      const vsrLimit = (p.dN75 * Math.pow(d, 1.5) * Math.pow(f, 0.5)) / 24730;
+      const vsr = Math.min(Math.pow(p.dN75 / 50, 1.8) * Math.exp(-hc / (2.5 * Math.sqrt(d))), vsrLimit);
+      const p0 = K * Math.pow(d, 3.51) * Math.pow(f * f + 13, 0.447) * Math.pow(10, -0.376 * Math.tanh((hc - 147) / 125) - 0.334 * Math.pow(eps, 0.39) - 0.00027 * hL + 17.85 * vsr);
+      const A = p.marginDb;
+      const At = 25 + 1.2 * Math.log10(p0);
+      const pw = RadioPhysics.multipathWorstMonthPct(p0, A);
+      const pYear = RadioPhysics.p841Annuel(pw);
+      const steps = [
+        Util.step('Facteur géoclimatique K', 'K = 10^(log K)   (carte LogK, UIT-R P.530-19 § 2.3.1, interpolation bilinéaire au centre du trajet)', `log K = ${Util.fmt(p.logK, 3)}${src}`, K * 1e4, '×10⁻⁴'),
+        Util.step('Inclinaison du trajet |εp|', '|εp| = |hr − he| / d   (éq. 5)', `|εp| = |${f1(p.heB)} − ${f1(p.heA)}| / ${f2(d)}`, eps, 'mrad'),
+        Util.step('Dégagement moyen du terrain hc', 'hc = (hr + he) / 2 − d² / 102 − ht   (éq. 6, ht : altitude moyenne du terrain)', `hc = (${f1(p.heB)} + ${f1(p.heA)}) / 2 − ${f2(d)}² / 102 − ${f1(p.ht)}`, hc, 'm'),
+        Util.step(
+          'Paramètre d’infraréfraction vsr',
+          'vsr = min[(dN75/50)^1,8 · exp(−hc / (2,5·√d)), vsr,limite]   avec vsr,limite = dN75 · d^1,5 · f^0,5 / 24 730   (éq. 8 et 9)',
+          `dN75 = ${f1(p.dN75)} N/km · vsr,limite = ${Util.fmt(vsrLimit, 4)}`,
+          vsr,
+          ''
+        ),
+        Util.step(
+          'Facteur d’occurrence des trajets multiples p0',
+          'p0 = K · d^3,51 · (f² + 13)^0,447 · 10^(−0,376·tanh((hc − 147)/125) − 0,334·|εp|^0,39 − 0,00027·hL + 17,85·vsr)   (éq. 11)',
+          `d = ${f2(d)} km · f = ${f2(f)} GHz · hL = ${f1(hL)} m`,
+          p0,
+          '%',
+          p0 > 2000 ? 'Hors du domaine de la méthode (p0 ≤ 2 000, § 2.3.2) : résultat indicatif. Dégagement moyen hc faible et dN75 élevé : augmentez la hauteur des antennes.' : p0 > 10 ? 'Valeur élevée : bond long et bas, climat chaud et humide → évanouissements fréquents.' : ''
+        ),
+        Util.step(
+          'Évanouissement dépassé pendant le mois le plus défavorable',
+          A >= At ? 'pw = p0 · 10^(−A/10)   (A ≥ At = 25 + 1,2·log p0, éq. 13)' : 'A < At : méthode d’interpolation pour faibles profondeurs (éq. 14 à 18)',
+          `A = marge = ${f1(A)} dB · At = ${f1(At)} dB`,
+          pw,
+          '%'
+        ),
+        Util.step('Conversion mois défavorable → année moyenne', 'p = pw / Q   (UIT-R P.841, Q1 = 2,85, β = 0,13 : P.530-19 § 2.3.4)', `pw = ${Util.fmt(pw, 5)} %`, pYear, '%'),
+      ];
+      return { K, eps, hL, hc, vsr, vsrLimit, p0, At, pwPct: pw, toYear: pw > 0 ? pYear / pw : 0, pYearPct: pYear, steps };
+    },
+
+    /**
      * Amélioration par diversité d'espace (UIT-R P.530 § 6.2.4, éq. 155 à 157).
      * @param {object} p p0 (%), dKm, fGHz, sM (écart vertical), marginDb, vDb (écart de gains)
      */
@@ -727,6 +1318,34 @@
     },
 
     /**
+     * Amélioration par diversité de fréquence 1 + 1 (UIT-R P.530-19 § 6.2.5.2, éq. 163, puis éq. 156 avec V = 0 :
+     * mêmes antennes). Δf plafonné à 0,5 GHz ; domaine de validité 2 à 11 GHz et 30 à 70 km.
+     * @param {object} p p0 (%), dKm, fGHz, dfGHz (écart de fréquences), marginDb
+     */
+    frequencyDiversity(p) {
+      const P0 = p.p0 / 100;
+      const eta = 1 - Math.exp(-0.2 * Math.pow(P0, 0.75));
+      const df = Math.min(p.dfGHz, 0.5);
+      const k2 = Math.exp((-0.07 / eta) * (df / p.fGHz)); // éq. 163
+      const A = p.marginDb;
+      const raw = ((100 * eta) / p.p0) * (1 - k2 * (1 - (p.p0 / (100 * eta)) * Math.pow(10, -A / 10))) * Math.pow(10, A / 10);
+      const I = Util.clamp(raw, 1, 200);
+      const hors = p.fGHz < 2 || p.fGHz > 11 || p.dKm < 30 || p.dKm > 70;
+      const steps = [
+        Util.step(
+          'Corrélation des évanouissements entre les deux fréquences k²',
+          'k²ns,f = exp(−(0,07/η)·(Δf/f)), Δf plafonné à 0,5 GHz   (UIT-R P.530-19, éq. 163)',
+          `Δf = ${Util.fmt(p.dfGHz * 1000, 0)} MHz${p.dfGHz > 0.5 ? ' (0,5 GHz retenu)' : ''} · f = ${f2(p.fGHz)} GHz · η = ${Util.fmt(eta, 4)}`,
+          k2,
+          '',
+          hors ? 'Hors du domaine de validité de l’éq. 163 (2 à 11 GHz, 30 à 70 km) : résultat indicatif.' : ''
+        ),
+        Util.step('Facteur d’amélioration I (diversité de fréquence)', 'I = (100η/p0)·[1 − k²·(1 − p0/(100η)·10^(−A/10))]·10^(A/10)   (éq. 156, V = 0)', `A = ${f1(A)} dB`, I, '', raw > 200 ? 'Plafonné à 200 (limite pratique).' : ''),
+      ];
+      return { P0, eta, k2, I, hors, fd: true, steps };
+    },
+
+    /**
      * Pourcentage annuel du temps où la pluie dépasse la marge (UIT-R P.530-19 § 2.4.1, éq. 32 à 36).
      */
     rainOutage(p) {
@@ -754,7 +1373,7 @@
         a001,
         pct,
         steps: [
-          Util.step('Atténuation dépassée 0,01 % du temps', 'A0,01 = γ(R0,01) · d · r   (UIT-R P.530-19, éq. 33)', `R0,01 = ${f1(p.r001)} mm/h`, a001, 'dB'),
+          Util.step('Atténuation dépassée 0,01 % du temps', 'A0,01 = γ(R0,01) · d · r   (UIT-R P.530-19, éq. 33)', `R0,01 = ${f1(p.r001)} mm/h${p.r001Source ? ' (' + p.r001Source + ')' : ''}`, a001, 'dB'),
           Util.step(
             'Pourcentage annuel où la pluie dépasse la marge',
             'A_p / A0,01 = C1 · p^−(C2 + C3·log p)   (éq. 34), résolu pour A_p = marge',
@@ -777,10 +1396,32 @@
       const maxIdx = Math.max(0, p.thresholds.findIndex((t) => t.id === p.maxModulation));
       const rows = p.thresholds.slice(0, maxIdx + 1).map((t) => {
         const margin = p.rslClearDbm - (t.snr + floor);
-        const mp = RadioPhysics.multipathFading(Object.assign({}, p, { marginDb: margin }));
-        const div = p.diversity ? RadioPhysics.spaceDiversity({ p0: mp.p0, dKm: p.dKm, fGHz: p.fGHz, sM: p.diversity.sM, marginDb: margin, vDb: p.diversity.vDb }) : null;
+        const mp = p.p53019 ? RadioPhysics.multipathP53019(Object.assign({}, p.p53019, { dKm: p.dKm, fGHz: p.fGHz, heA: p.heA, heB: p.heB, marginDb: margin })) : RadioPhysics.multipathFading(Object.assign({}, p, { marginDb: margin }));
+        const div = !p.diversity ? null : p.diversity.fdGHz ? RadioPhysics.frequencyDiversity({ p0: mp.p0, dKm: p.dKm, fGHz: p.fGHz, dfGHz: p.diversity.fdGHz, marginDb: margin }) : RadioPhysics.spaceDiversity({ p0: mp.p0, dKm: p.dKm, fGHz: p.fGHz, sM: p.diversity.sM, marginDb: margin, vDb: p.diversity.vDb });
         const multipathPct = mp.pYearPct / (div ? div.I : 1);
-        const rn = RadioPhysics.rainOutage({ dKm: p.dKm, fGHz: p.fGHz, r001: p.r001, polarization: p.polarization, marginDb: margin });
+        const rn = RadioPhysics.rainOutage({ dKm: p.dKm, fGHz: p.fGHz, r001: p.r001, polarization: p.polarization, marginDb: margin, r001Source: p.r001Source });
+        if (p.p53019 || p.modelesUit) {
+          // Modèles UIT : probabilités d'interruption de la P.530-19 § 7 (trajets multiples P.530-17 si les cartes log K / dN75 manquent) (temps clair au mois le plus défavorable, pluie à l'année)
+          const it = RadioPhysics.interruptionsP530({
+            p0: mp.p0,
+            pwPct: mp.pwPct,
+            dKm: p.dKm,
+            fGHz: p.fGHz,
+            marginDb: margin,
+            symbolRateMBd: p.symbolRateMBd,
+            kn: p.kn,
+            dualPol: !!p.dualPol,
+            xpic: !!p.xpic,
+            xpdgDb: p.xpdgDb,
+            c0iDb: t.snr,
+            xpifDb: p.xpifDb,
+            div,
+            rainPct: rn.pct,
+            a001: rn.a001,
+          });
+          const totalU = margin <= 0 ? 100 : it.totalAnPct;
+          return { id: t.id, capacityMbps: t.capacityMbps, thresholdDbm: t.snr + floor, margin, mp, div, it, multipathPct: it.clairAnPct, rainPct: it.pluieAnPct, rain: rn, totalPct: totalU, availPct: 100 - totalU, worstMonthPct: margin <= 0 ? 100 : it.totalMoisPct, downtimeS: (totalU / 100) * SECONDS_PER_YEAR };
+        }
         // Marge négative : la modulation n'est jamais disponible, même par ciel clair
         const total = margin <= 0 ? 100 : Math.min(100, multipathPct + rn.pct);
         return { id: t.id, capacityMbps: t.capacityMbps, thresholdDbm: t.snr + floor, margin, mp, div, multipathPct, rainPct: rn.pct, rain: rn, totalPct: total, availPct: 100 - total, downtimeS: (total / 100) * SECONDS_PER_YEAR };
@@ -797,10 +1438,13 @@
           'dB'
         ),
       ]
-        .concat(nominal.mp.steps)
-        .concat(nominal.div ? nominal.div.steps.concat([Util.step('Trajets multiples avec diversité', 'p_SD = p / I', `${Util.fmt(nominal.mp.pYearPct, 5)} / ${f1(nominal.div.I)}`, nominal.multipathPct, '%')]) : [])
+        .concat(nominal.it ? nominal.mp.steps.filter((x) => !/^Conversion mois/.test(x.label)) : nominal.mp.steps)
+        .concat(nominal.it ? (nominal.div ? nominal.div.steps : []).concat(nominal.it.stepsClair) : [])
+        .concat(!nominal.it && nominal.div ? nominal.div.steps.concat([Util.step('Trajets multiples avec diversité', 'p_SD = p / I', `${Util.fmt(nominal.mp.pYearPct, 5)} / ${f1(nominal.div.I)}`, nominal.multipathPct, '%')]) : [])
         .concat(nominal.rain.steps)
-        .concat([
+        .concat(nominal.it ? nominal.it.stepsPluie : [])
+        .concat(nominal.it ? [Util.step('Indisponibilité annuelle totale', 'p_total = p_temps clair (année, P.841) + p_précipitations   (UIT-R P.530-19 § 7)', `${Util.fmt(nominal.multipathPct, 5)} + ${Util.fmt(nominal.rainPct, 5)}`, nominal.totalPct, '%', `Soit ${RadioPhysics.downtimeText(nominal.downtimeS)} par an. Disponibilité = ${Util.fmt(nominal.availPct, 4)} % (objectif ${Util.fmt(objective, 3)} %). Mois le plus défavorable : ${Util.fmt(nominal.worstMonthPct, 4)} % d’interruption (pluie ramenée au mois par la P.841).`)] : [])
+        .concat(nominal.it ? [] : [
           Util.step(
             'Indisponibilité annuelle totale',
             'p_total = p_trajets multiples + p_pluie',
@@ -930,17 +1574,30 @@
       steps.push(RadioPhysics.fslStep(p.distanceKm, p.fGHz));
 
       // 3. Gaz
-      const gasSpec = RadioPhysics.gasSpecificDbPerKm(p.fGHz);
+      // p.atmosphere (modèles UIT) : { pHpa (air sec), TK, rho, sources } au centre du trajet → UIT-R P.676-13 raie par raie
+      const gz = p.atmosphere ? Object.assign(RadioPhysics.gazP676(p.fGHz, p.atmosphere.pHpa, p.atmosphere.TK, p.atmosphere.rho), p.atmosphere) : null;
+      const gasSpec = gz ? gz.gamma : RadioPhysics.gasSpecificDbPerKm(p.fGHz);
       const gas = gasSpec * p.distanceKm;
-      steps.push(
-        Util.step(
-          'Absorption atmosphérique (O₂ + vapeur d’eau)',
-          'A_gaz = γ_gaz × d',
-          `A_gaz = ${Util.fmt(gasSpec, 3)} × ${f2(p.distanceKm)}`,
-          gas,
-          'dB'
-        )
-      );
+      if (gz)
+        steps.push(
+          Util.step(
+            'Absorption atmosphérique (O₂ + vapeur d’eau)',
+            'A_gaz = (γo + γw) × d   (UIT-R P.676-13, annexe 1, raie par raie)',
+            `γo = ${Util.fmt(gz.gamma0, 4)} · γw = ${Util.fmt(gz.gammaw, 4)} dB/km (p = ${f1(gz.pHpa)} hPa, T = ${f1(gz.TK)} K, ρ = ${f1(gz.rho)} g/m³${gz.sources ? ' : ' + gz.sources : ''}) · d = ${f2(p.distanceKm)} km`,
+            gas,
+            'dB'
+          )
+        );
+      else
+        steps.push(
+          Util.step(
+            'Absorption atmosphérique (O₂ + vapeur d’eau)',
+            'A_gaz = γ_gaz × d',
+            `A_gaz = ${Util.fmt(gasSpec, 3)} × ${f2(p.distanceKm)}`,
+            gas,
+            'dB'
+          )
+        );
 
       // 4. Pluie
       const rain = RadioPhysics.rainAttenuation(p.distanceKm, p.fGHz, rainRate, pol);
@@ -1121,6 +1778,7 @@
         eirp,
         fsl,
         gas,
+        ...(gz ? { gaz: gz } : {}), // modèles UIT : détail P.676 (γo, γw, p, T, ρ, sources)
         rain: rain.total,
         rainGamma: rain.gamma,
         rainDeff: rain.deff,
