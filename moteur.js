@@ -32,7 +32,7 @@
   const { REF, CATALOG, D2D_TERMINALS, RADIO_MEDIA, num } = MBV.Projet;
   const fmt = U.fmt;
   /** Version du moteur : à augmenter à chaque changement VOULU d'un résultat (enregistrée dans les fichiers). */
-  const VERSION = '1.5';
+  const VERSION = '1.8';
   /** Méthodes de calcul (enregistrées dans les fichiers). */
   const METHODES = {
     espaceLibre: 'UIT-R P.525',
@@ -240,8 +240,19 @@
         const offTx = coloc ? 90 : angDiff(bearingDeg(t.node, R.node), bearingDeg(t.node, t.partner) + t.azErr);
         const offRx = coloc ? 90 : angDiff(bearingDeg(R.node, t.node), bearingDeg(R.node, wanted) + R.ant.azErrDeg);
         const rp = R.ant.polarization;
-        const xpd = t.pol === 'V+H' || rp === 'V+H' || t.pol === rp ? 0 : RP.OFFAXIS_XPD_DB;
-        const lvl = RP.interferenceLevelDbm({ txDbm: t.txDbm, lossTxDb: t.lossDb, diamTxM: t.diamM, offTxDeg: offTx, dKm, fGHz: t.fGHz, diamRxM: R.ant.diameterM, offRxDeg: offRx, lossRxDb: num(R.rf.props.lossDb, 0.5), nfdDb: nfd.db, xpdDb: xpd });
+        let xpd = t.pol === 'V+H' || rp === 'V+H' || t.pol === rp ? 0 : RP.OFFAXIS_XPD_DB;
+        // Diagrammes du catalogue : gains hors axe réels ; polarisations croisées → diagramme de polarisation croisée (émetteur d'abord)
+        let gTxC;
+        let gRxC;
+        if ((t.ant && t.ant.cat) || R.ant.cat) {
+          const croisee = xpd > 0;
+          const xTx = croisee && t.ant ? horsAxe(t.ant, t.fGHz, offTx, true) : null;
+          const xRx = croisee && xTx === null ? horsAxe(R.ant, t.fGHz, offRx, true) : null;
+          gTxC = xTx !== null ? xTx : t.ant ? horsAxe(t.ant, t.fGHz, offTx, false) : undefined;
+          gRxC = xRx !== null ? xRx : horsAxe(R.ant, t.fGHz, offRx, false);
+          if (xTx !== null || xRx !== null) xpd = 0;
+        }
+        const lvl = RP.interferenceLevelDbm({ txDbm: t.txDbm, lossTxDb: t.lossDb, diamTxM: t.diamM, offTxDeg: offTx, dKm, fGHz: t.fGHz, diamRxM: R.ant.diameterM, offRxDeg: offRx, lossRxDb: num(R.rf.props.lossDb, 0.5), nfdDb: nfd.db, xpdDb: xpd, gTxDbi: gTxC, gRxDbi: gRxC });
         const rainDb = coloc ? 0 : RP.rainAttenuation(dKm, t.fGHz, rain(), rp === 'H' ? 'H' : 'V').total;
         list.push({ from: t.name, to: t.toName, coloc, dKm, offTx, offRx, gTx: lvl.gTx, gRx: lvl.gRx, nfd: nfd.label, nfdDb: nfd.db, xpdDb: xpd, half: t.half, ch: t.ch, iClearDbm: lvl.iDbm, iDbm: lvl.iDbm - rainDb });
       }
@@ -289,6 +300,66 @@
       return table[Math.min(ia, ib)].id;
     }
 
+    /**
+     * Équipement du catalogue constructeur d'un projet (phase 4, étape 4) : copie gardée dans le projet
+     * d'abord (elle fait foi : mêmes résultats sur tous les postes), puis catalogue du poste ; null sinon.
+     * Copie du projet différente de celle du poste : information (le calcul garde la copie du projet).
+     */
+    function equipement(genre, id, r) {
+      const K = MBV.Catalogue;
+      if (!K || !K.trouverPour) return null;
+      const x = K.trouverPour(etat.topo, genre, id);
+      if (x && K.duProjet(etat.topo, genre, id) === x) {
+        const y = genre === 'antenne' ? K.magasin.trouver(id) : K.magasin.trouverRadio(id);
+        if (y && y !== x && K.empreinte(y) !== K.empreinte(x)) r.issues.push({ level: 'info', text: `${genre === 'antenne' ? 'Antenne' : 'Fiche radio'} « ${id} » : la copie enregistrée dans le projet diffère de celle du catalogue de ce poste ; le calcul utilise celle du projet (Gérer les catalogues… → Équipements du projet).` });
+      }
+      return x;
+    }
+    /**
+     * Antenne d'une extrémité FH : diamètre, polarisation, dépointage et, si elle porte une référence
+     * du catalogue constructeur (props.catalogueId), l'antenne du catalogue (catalogue.js). Référence
+     * absente du projet et du catalogue du poste : modèle générique et avertissement.
+     */
+    function antenneFh(p, r) {
+      const ant = { diameterM: num(p.diameterM, 0.6), polarization: p.polarization || 'V', azErrDeg: num(p.azErrDeg, 0) }; // ant.cat seulement avec une référence (état inchangé sans catalogue)
+      if (p.catalogueId) {
+        ant.cat = equipement('antenne', p.catalogueId, r);
+        if (!ant.cat) r.issues.push({ level: 'warn', text: `Antenne « ${p.catalogueId} » absente du projet et du catalogue de ce poste : modèle générique (Ø ${fmt(ant.diameterM, 1)} m, UIT-R F.699). Importez-la (réglages du projet → Gérer les catalogues…).` });
+      }
+      return ant;
+    }
+    /**
+     * Fiche radio du constructeur d'une ODU ou d'une Full-Outdoor (props.radioId, phase 4, étape 3),
+     * ou null. Référence absente du projet et du catalogue du poste : avertissement et modèle générique.
+     */
+    function radioFh(p, r) {
+      if (!p.radioId) return null;
+      const f = equipement('radio', p.radioId, r);
+      if (!f) r.issues.push({ level: 'warn', text: `Fiche radio « ${p.radioId} » absente du projet et du catalogue de ce poste : seuils, puissances et débits génériques du simulateur. Importez-la (réglages du projet → Gérer les catalogues…).` });
+      return f;
+    }
+    /** Coupe de copolarisation et de polarisation croisée d'une antenne du catalogue, selon sa polarisation. */
+    const coupeCo = (ant) => {
+      const v = ant.polarization === 'H' ? 'HH' : 'VV';
+      return ant.cat.diagrammes[v] ? v : 'H';
+    };
+    const coupeX = (ant) => {
+      const d = ant.cat.diagrammes;
+      const v = ant.polarization === 'H' ? 'HV' : 'VH';
+      return d[v] ? v : d.HV ? 'HV' : d.VH ? 'VH' : null;
+    };
+    /** Gain dans l'axe (dBi) : catalogue (gain du fichier ramené à la fréquence, 20·log(f/f0)) ou diamètre. */
+    const gainAnt = (ant, fGHz) => (ant.cat ? ant.cat.gainDbi + 20 * Math.log10((fGHz * 1000) / ant.cat.fMHz) : RP.dishGainDbi(ant.diameterM, fGHz));
+    /** Perte de dépointage (dB) : diagramme du catalogue, sinon modèle gaussien sur l'ouverture. */
+    const pointAnt = (ant, errDeg, bw) => (ant.cat ? ant.cat.attenuation(coupeCo(ant), errDeg) : RP.pointingLossDb(errDeg, bw));
+    /** XPD de l'antenne dans l'axe (dB) : polarisation croisée du catalogue, sinon valeur type. */
+    const xpdAnt = (ant) => (ant.cat && coupeX(ant) ? ant.cat.attenuation(coupeX(ant), 0) : RP.ANTENNA_XPD_DB);
+    /** Gain hors axe (dBi), en copolarisation ou en polarisation croisée (null si le catalogue ne la donne pas). */
+    const horsAxe = (ant, fGHz, off, croisee) => {
+      if (!ant.cat) return croisee ? null : RP.dishOffAxisGainDbi(ant.diameterM, fGHz, off);
+      const c = croisee ? coupeX(ant) : coupeCo(ant);
+      return c ? gainAnt(ant, fGHz) - ant.cat.attenuation(c, off) : null;
+    };
     /** Résout une extrémité de faisceau FH : antenne (+ ODU + IDU) ou Full-Outdoor. */
     function fhEnd(n) {
       const r = { node: n, issues: [], equipment: [n] };
@@ -296,15 +367,19 @@
       if (n.type === 'fullOutdoor') {
         r.rf = n;
         r.modem = n;
-        r.ant = { diameterM: num(p.diameterM, 0.6), polarization: p.polarization || 'V', azErrDeg: num(p.azErrDeg, 0) };
+        r.ant = antenneFh(p, r);
       } else {
-        r.ant = { diameterM: num(p.diameterM, 0.6), polarization: p.polarization || 'V', azErrDeg: num(p.azErrDeg, 0) };
+        r.ant = antenneFh(p, r);
         r.rf = neighborOfType(n, 'odu', ['if']);
         r.modem = r.rf ? neighborOfType(r.rf, 'idu', ['if']) : null;
         if (!r.rf) r.issues.push({ level: 'error', text: `« ${n.name} » n’est raccordée à aucune ODU : pas d’émetteur-récepteur.` });
         else r.equipment.push(r.rf);
         if (r.rf && !r.modem) r.issues.push({ level: 'warn', text: `ODU « ${r.rf.name} » sans IDU : réglages modem par défaut, aucun port Ethernet.` });
         if (r.modem) r.equipment.push(r.modem);
+      }
+      if (r.rf) {
+        const rd = radioFh(r.rf.props, r);
+        if (rd) r.radio = rd; // seulement avec une fiche (état inchangé sans catalogue)
       }
       const site = siteOf(n);
       if (!site) r.issues.push({ level: 'info', text: `« ${n.name} » n’est fixée sur aucun pylône : hauteur ${fmt(heightOf(n), 0)} m au-dessus du sol.` });
@@ -356,23 +431,81 @@
         A: { half: halves.a, ch: chNoA, txGHz: RP.fhChannelGHz(bandA.id, halves.a, chNoA, chA) },
         B: { half: halves.b, ch: chNoB, txGHz: RP.fhChannelGHz(bandA.id, halves.b, chNoB, chA) },
       };
-      const txA = Math.min(num(A.rf.props.txPowerDbm, 20), bandA.txMax);
-      const txB = Math.min(num(B.rf.props.txPowerDbm, 20), bandB.txMax);
+      const mA = A.modem ? A.modem.props : CATALOG.idu.defaults;
+      const mB = B.modem ? B.modem.props : CATALOG.idu.defaults;
+      const K = MBV.Catalogue;
+      const enGen = (x) => RP.FH_MODULATIONS.some((m) => m.id === x);
+      // Modulation maximale la plus basse des deux modems (bits par symbole si une fiche radio en propose d'autres)
+      const maxMod = K && mA.maxMod && mB.maxMod && (!enGen(mA.maxMod) || !enGen(mB.maxMod)) ? ((K.bitsDe(mB.maxMod) || 99) < (K.bitsDe(mA.maxMod) || 99) ? mB.maxMod : mA.maxMod) : lowerMod(RP.FH_MODULATIONS, mA.maxMod, mB.maxMod);
+      // Fiches radio du constructeur (phase 4, étape 3) : modulations de la largeur de canal
+      const modsDe = (E) => {
+        if (!E.radio) return null;
+        const R = E.radio;
+        const nomR = `${R.fabricant ? R.fabricant + ' ' : ''}${R.modele}`;
+        const mods = R.canal(chA);
+        if (!mods) {
+          issues.push({ level: 'warn', text: `${E.rf.name} : la fiche radio ${nomR} ne décrit pas le canal de ${fmt(chA, 0)} MHz (canaux : ${R.largeurs().join(', ')} MHz) : seuils et débits génériques du simulateur.` });
+          return null;
+        }
+        issues.push({ level: 'info', text: `${E.rf.name} : fiche radio ${nomR} — canal ${fmt(chA, 0)} MHz, ${mods.length} modulation(s) de ${mods[0].id} à ${mods[mods.length - 1].id} : seuils${mods.some((m) => Number.isFinite(m.ptxDbm)) ? ', puissances' : ''} et débits du constructeur${R.couvre(f) ? '' : ` ; ATTENTION : ${fmt(f, 2)} GHz hors des bandes de la fiche (${R.bandes.map((b) => fmt(b.minGHz, 3) + ' – ' + fmt(b.maxGHz, 3)).join(', ')} GHz)`}.` });
+        return mods;
+      };
+      const modsA = modsDe(A);
+      const modsB = modsDe(B);
+      /**
+       * Un sens de transmission avec fiche(s) radio : modulation maximale prise dans la table du récepteur,
+       * puissance réglée = puissance de la modulation de référence (plafonnée par la fiche de l'émetteur),
+       * écart de puissance des autres modulations d'après la fiche (même réduction pour toutes).
+       */
+      const sensFiche = (Tx, Rx, modsTx, modsRx, txReg) => {
+        if (!modsTx && !modsRx) return { tx: txReg, p: {} };
+        const tab = modsRx || RP.FH_MODULATIONS;
+        const idMax = tab[K.plafond(tab, maxMod)].id;
+        const p = { maxModulation: idMax };
+        if (modsRx) {
+          p.radioRx = modsRx;
+          if (Number.isFinite(Rx.radio.xpifDb)) p.xpifDb = Rx.radio.xpifDb;
+        }
+        let tx = txReg;
+        const ref = modsTx ? modsTx[K.plafond(modsTx, idMax)] : null;
+        if (ref && Number.isFinite(ref.ptxDbm)) {
+          const brut = num(Tx.rf.props.txPowerDbm, 20);
+          if (brut > ref.ptxDbm + 1e-9) issues.push({ level: 'info', text: `${Tx.rf.name} : puissance réglée ${fmt(brut, 1)} dBm, limitée à ${fmt(ref.ptxDbm, 1)} dBm (maximum de la fiche radio en ${ref.id}).` });
+          tx = Math.min(brut, ref.ptxDbm);
+          const d = {};
+          for (const m of tab) {
+            const mt = modsTx[K.plafond(modsTx, m.id)];
+            if (Number.isFinite(mt.ptxDbm)) d[m.id] = mt.ptxDbm - ref.ptxDbm;
+          }
+          p.deltaTxDb = d;
+        }
+        return { tx, p };
+      };
+      const ficheAb = sensFiche(A, B, modsA, modsB, Math.min(num(A.rf.props.txPowerDbm, 20), bandA.txMax));
+      const ficheBa = sensFiche(B, A, modsB, modsA, Math.min(num(B.rf.props.txPowerDbm, 20), bandB.txMax));
+      const txA = ficheAb.tx;
+      const txB = ficheBa.tx;
       if (opts.probe) {
-        const tx = (E, partner, q, p) => ({ linkId: link.id, node: E.node, partner, fGHz: q.txGHz, chMHz: chA, txDbm: p, lossDb: num(E.rf.props.lossDb, 0.5), diamM: E.ant.diameterM, pol: E.ant.polarization, azErr: E.ant.azErrDeg, half: q.half, ch: q.ch, name: endName(E.node), toName: endName(partner) });
+        const tx = (E, partner, q, p) => ({ linkId: link.id, node: E.node, partner, fGHz: q.txGHz, chMHz: chA, txDbm: p, lossDb: num(E.rf.props.lossDb, 0.5), diamM: E.ant.diameterM, ant: E.ant, pol: E.ant.polarization, azErr: E.ant.azErrDeg, half: q.half, ch: q.ch, name: endName(E.node), toName: endName(partner) });
         return { tx: [endDead(A) ? null : tx(A, nb, freq.A, txA), endDead(B) ? null : tx(B, na, freq.B, txB)].filter(Boolean) };
       }
       // Bande E : duplex de 10 GHz, chaque sens est calculé à sa propre fréquence (sinon, centre de bande)
       const eBand = RP.isEBand(bandA.id);
       const fAb = eBand ? freq.A.txGHz : f;
       const fBa = eBand ? freq.B.txGHz : f;
-      const gA = RP.dishGainDbi(A.ant.diameterM, f);
-      const gB = RP.dishGainDbi(B.ant.diameterM, f);
-      const gain = (E, fr) => RP.dishGainDbi(E.ant.diameterM, fr);
+      const gA = gainAnt(A.ant, f);
+      const gB = gainAnt(B.ant, f);
+      const gain = (E, fr) => gainAnt(E.ant, fr);
       const bwA = RP.dishBeamwidthDeg(A.ant.diameterM, f);
       const bwB = RP.dishBeamwidthDeg(B.ant.diameterM, f);
-      const pointing = RP.pointingLossDb(A.ant.azErrDeg, bwA) + RP.pointingLossDb(B.ant.azErrDeg, bwB);
-      const hiddenLoss = hiddenPointDb(A.ant.azErrDeg, A.hiddenAz, bwA) + hiddenPointDb(B.ant.azErrDeg, B.hiddenAz, bwB) + A.extraHwLossDb + B.extraHwLossDb;
+      const pointing = pointAnt(A.ant, A.ant.azErrDeg, bwA) + pointAnt(B.ant, B.ant.azErrDeg, bwB);
+      const cache = (E, bw) => (E.ant.cat ? (E.hiddenAz ? pointAnt(E.ant, E.ant.azErrDeg + E.hiddenAz, bw) - pointAnt(E.ant, E.ant.azErrDeg, bw) : 0) : hiddenPointDb(E.ant.azErrDeg, E.hiddenAz, bw));
+      const hiddenLoss = cache(A, bwA) + cache(B, bwB) + A.extraHwLossDb + B.extraHwLossDb;
+      for (const [E, gE] of [
+        [A, gA],
+        [B, gB],
+      ])
+        if (E.ant.cat) issues.push({ level: 'info', text: `${E.node.name} : antenne du catalogue ${E.ant.cat.fabricant ? E.ant.cat.fabricant + ' ' : ''}${E.ant.cat.modele} — ${fmt(gE, 1)} dBi à ${fmt(f, 2)} GHz (${fmt(E.ant.cat.gainDbi, 1)} dBi à ${fmt(E.ant.cat.fMHz / 1000, 3)} GHz dans le fichier)${(f * 1000 < E.ant.cat.fMinMHz * 0.95 || f * 1000 > E.ant.cat.fMaxMHz * 1.05) && E.ant.cat.fMaxMHz > E.ant.cat.fMinMHz ? ' ; ATTENTION : hors de la bande de l’antenne' : ''}, diagramme du constructeur pour le dépointage et les interférences.` });
       const pa = A.ant.polarization;
       const pb = B.ant.polarization;
       let dualPol = pa === 'V+H' && pb === 'V+H';
@@ -399,9 +532,6 @@
         relief: rel.relief,
         pol: pol === 'H' ? 'H' : 'V',
       });
-      const mA = A.modem ? A.modem.props : CATALOG.idu.defaults;
-      const mB = B.modem ? B.modem.props : CATALOG.idu.defaults;
-      const maxMod = lowerMod(RP.FH_MODULATIONS, mA.maxMod, mB.maxMod);
       if (mA.maxMod !== mB.maxMod) issues.push({ level: 'info', text: `Modulations max différentes : la plus basse (${maxMod}) s’applique.` });
       const acm = mA.acm !== false && mB.acm !== false;
       const common = {
@@ -419,6 +549,7 @@
         hiddenLossDb: hiddenLoss,
         extraLossDb: extra,
         extraLossLabel: 'Désadaptation de polarisation',
+        ...(A.ant.cat || B.ant.cat ? { xpdAntenneDb: Math.min(xpdAnt(A.ant), xpdAnt(B.ant)) } : {}),
       };
       // Modèles UIT : cartes numériques au centre du trajet (gaz P.676 raie par raie, pluie R0,01, trajets multiples P.530-19)
       const uit = modelesUit() ? climatUit(na, nb, profile) : null;
@@ -428,8 +559,8 @@
       }
       const interf = interferenceOn() ? { atB: interferenceAt(link, B, na, freq.A.txGHz, chA), atA: interferenceAt(link, A, nb, freq.B.txGHz, chA) } : null;
       const iLvl = (at) => (at && at.list.length ? at.iDbm : undefined);
-      const ab = RP.computeLinkBudget(Object.assign({}, common, { fGHz: fAb, txPowerDbm: txA, gTxDbi: gain(A, fAb), gRxDbi: gain(B, fAb), lossTxDb: num(A.rf.props.lossDb, 0.5), lossRxDb: num(B.rf.props.lossDb, 0.5), nfDb: bandB.nf, xpic: !!mB.xpic, interferenceDbm: iLvl(interf && interf.atB), hiddenLossDb: hiddenLoss - recetteDelta(link, A.node, B.node, 'ab') }));
-      const ba = RP.computeLinkBudget(Object.assign({}, common, { fGHz: fBa, txPowerDbm: txB, gTxDbi: gain(B, fBa), gRxDbi: gain(A, fBa), lossTxDb: num(B.rf.props.lossDb, 0.5), lossRxDb: num(A.rf.props.lossDb, 0.5), nfDb: bandA.nf, xpic: !!mA.xpic, interferenceDbm: iLvl(interf && interf.atA), hiddenLossDb: hiddenLoss - recetteDelta(link, B.node, A.node, 'ba') }));
+      const ab = RP.computeLinkBudget(Object.assign({}, common, { fGHz: fAb, txPowerDbm: txA, gTxDbi: gain(A, fAb), gRxDbi: gain(B, fAb), lossTxDb: num(A.rf.props.lossDb, 0.5), lossRxDb: num(B.rf.props.lossDb, 0.5), nfDb: bandB.nf, xpic: !!mB.xpic, interferenceDbm: iLvl(interf && interf.atB), hiddenLossDb: hiddenLoss - recetteDelta(link, A.node, B.node, 'ab') }, ficheAb.p));
+      const ba = RP.computeLinkBudget(Object.assign({}, common, { fGHz: fBa, txPowerDbm: txB, gTxDbi: gain(B, fBa), gRxDbi: gain(A, fBa), lossTxDb: num(B.rf.props.lossDb, 0.5), lossRxDb: num(A.rf.props.lossDb, 0.5), nfDb: bandA.nf, xpic: !!mA.xpic, interferenceDbm: iLvl(interf && interf.atA), hiddenLossDb: hiddenLoss - recetteDelta(link, B.node, A.node, 'ba') }, ficheBa.p));
       const nameA = endName(na);
       const nameB = endName(nb);
       if (interf) {
@@ -452,8 +583,8 @@
         const obst = obstaclesOnPath(na, nb);
         const lowAtB = RP.buildProfile({ distanceKm: d, fGHz: f, siteA: { groundM: A.ground, antennaM: A.height }, siteB: { groundM: B.ground, antennaM: B.height - sM }, obstacles: obst, relief: rel.relief, pol: pol === 'H' ? 'H' : 'V' });
         const lowAtA = RP.buildProfile({ distanceKm: d, fGHz: f, siteA: { groundM: A.ground, antennaM: A.height - sM }, siteB: { groundM: B.ground, antennaM: B.height }, obstacles: obst, relief: rel.relief, pol: pol === 'H' ? 'H' : 'V' });
-        const g2A = RP.dishGainDbi(dDiam || A.ant.diameterM, f);
-        const g2B = RP.dishGainDbi(dDiam || B.ant.diameterM, f);
+        const g2A = dDiam ? RP.dishGainDbi(dDiam, f) : gainAnt(A.ant, f);
+        const g2B = dDiam ? RP.dishGainDbi(dDiam, f) : gainAnt(B.ant, f);
         if (Math.min(A.height, B.height) - sM < 5) {
           issues.push({ level: 'error', text: `Diversité d’espace inopérante : avec S = ${fmt(sM, 0)} m, l’antenne de diversité serait à moins de 5 m du sol (antennes principales à ${fmt(A.height, 0)} m et ${fmt(B.height, 0)} m).` });
         } else {
@@ -478,13 +609,14 @@
       const iClr = (at) => (at && at.list.length ? at.iClearDbm : undefined);
       // Modèles UIT : données d'équipement de la P.530-19 § 7 (récepteur de chaque sens)
       const knDe = (m) => (m && Number(m.signatureKn) > 0 ? Number(m.signatureKn) : null);
-      const p530 = (mRx) => (uit ? { modelesUit: true, symbolRateMBd: chA / (1 + RP.FH_ROLLOFF), kn: knDe(mRx), dualPol: !!dualPol, xpic: !!mRx.xpic, xpdgDb: RP.ANTENNA_XPD_DB, xpifDb: RP.XPIC_IMPROVEMENT_DB } : {});
+      // Fiche radio du récepteur : Kn par modulation (lignes des seuils) et XPIF
+      const p530 = (mRx, xpif) => (uit ? { modelesUit: true, symbolRateMBd: chA / (1 + RP.FH_ROLLOFF), kn: knDe(mRx), dualPol: !!dualPol, xpic: !!mRx.xpic, xpdgDb: Math.min(xpdAnt(A.ant), xpdAnt(B.ant)), xpifDb: Number.isFinite(xpif) ? xpif : RP.XPIC_IMPROVEMENT_DB } : {});
       // Diversité de fréquence (1+1 FD) : P.530-19 § 6.2.5.2, en modèles UIT seulement
       const fdGHz = protection === '1+1 FD' ? num(link.props.fdSpacingMHz, 300) / 1000 : 0;
       if (protection === '1+1 FD' && !uit) issues.push({ level: 'info', text: 'Diversité de fréquence : amélioration calculée en modèles UIT-R complets (P.530-19 § 6.2.5.2) ; ici, protection 1+1 HSB seule.' });
-      const avail = (bud, dv, at, fr, mRx) =>
-        RP.computeAvailability({ dKm: d, fGHz: fr, polarization: pol, heA: A.ground + A.height, heB: B.ground + B.height, dN1: cl.dN1, r001: uit ? uit.r001 : cl.r001, r001Source: uit ? uit.r001Source : undefined, p53019: uit && uit.p53019 ? uit.p53019 : undefined, latDeg: uit ? uit.lat : cl.lat, rslClearDbm: bud.rslClear, noiseDbm: bud.noise, interferenceDbm: iClr(at), thresholds: bud.thresholds, maxModulation: bud.maxModulation.id, acm, diversity: fdGHz && uit ? { fdGHz } : dv ? { sM: div.sM, vDb: dv.vDb } : null, objectivePct: cl.objective, ...p530(mRx) });
-      const availability = { ab: avail(ab, div && div.ab, interf && interf.atB, fAb, mB), ba: avail(ba, div && div.ba, interf && interf.atA, fBa, mA) };
+      const avail = (bud, dv, at, fr, mRx, xpif) =>
+        RP.computeAvailability({ dKm: d, fGHz: fr, polarization: pol, heA: A.ground + A.height, heB: B.ground + B.height, dN1: cl.dN1, r001: uit ? uit.r001 : cl.r001, r001Source: uit ? uit.r001Source : undefined, p53019: uit && uit.p53019 ? uit.p53019 : undefined, latDeg: uit ? uit.lat : cl.lat, rslClearDbm: bud.rslClear, noiseDbm: bud.noise, interferenceDbm: iClr(at), thresholds: bud.thresholds, maxModulation: bud.maxModulation.id, acm, diversity: fdGHz && uit ? { fdGHz } : dv ? { sM: div.sM, vDb: dv.vDb } : null, objectivePct: cl.objective, ...p530(mRx, xpif) });
+      const availability = { ab: avail(ab, div && div.ab, interf && interf.atB, fAb, mB, ficheAb.p.xpifDb), ba: avail(ba, div && div.ba, interf && interf.atA, fBa, mA, ficheBa.p.xpifDb) };
       if (profile.verdict === 'blocked') issues.push({ level: 'error', text: `Visibilité directe obstruée : diffraction ${fmt(profile.diffractionLossDb, 1)} dB.` });
       else if (profile.verdict === 'partial') issues.push({ level: 'warn', text: `1ère zone de Fresnel dégagée à ${fmt(profile.minRatio * 100, 0)} % seulement (objectif ≥ 60 %).` });
       if (pointing > 0.5) issues.push({ level: 'warn', text: `Dépointage d’antenne : ${fmt(pointing, 1)} dB de pertes.` });

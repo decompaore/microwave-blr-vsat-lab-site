@@ -514,12 +514,12 @@
      * XPD (découplage de polarisation) dégradé par la pluie — UIT-R P.530 :
      * XPD = U − V·log(A), U = 15 + 30·log(f), V = 12,8·f^0,19 (8 ≤ f ≤ 20 GHz) ou 22,6 (20 < f ≤ 35 GHz).
      */
-    xpdUnderRainDb(fGHz, rainAttDb) {
-      if (rainAttDb <= 1) return ANTENNA_XPD_DB;
+    xpdUnderRainDb(fGHz, rainAttDb, xpdAntenneDb = ANTENNA_XPD_DB) {
+      if (rainAttDb <= 1) return xpdAntenneDb;
       const f = Util.clamp(fGHz, 8, 35);
       const U = 15 + 30 * Math.log10(f);
       const V = f <= 20 ? 12.8 * Math.pow(f, 0.19) : 22.6;
-      return Math.min(ANTENNA_XPD_DB, U - V * Math.log10(rainAttDb));
+      return Math.min(xpdAntenneDb, U - V * Math.log10(rainAttDb));
     },
 
     /* ---------------- Fresnel & profil de terrain ---------------- */
@@ -883,6 +883,20 @@
         thresholdDbm: noise + m.snr,
         capacityMbps: RadioPhysics.capacityMbps(m, channelMHz, kind),
       }));
+    },
+    /**
+     * Seuils d'une fiche radio du constructeur (phase 4, étape 3) : seuil à TEB 10⁻⁶ et débit de la
+     * fiche ; C/N requis équivalent = seuil − N. deltaTxDb (facultatif) : { id : écart de puissance
+     * d'émission de la modulation par rapport à la modulation de référence (dB) }.
+     */
+    thresholdTableFiche(mods, channelMHz, noiseDbm, deltaTxDb) {
+      return mods.map((m) => {
+        const t = { id: m.id, bits: m.bits, snr: m.seuilDbm - noiseDbm, thresholdDbm: m.seuilDbm, capacityMbps: Number.isFinite(m.debitMbps) ? m.debitMbps : RadioPhysics.capacityMbps(m, channelMHz, 'FH'), fiche: true };
+        if (deltaTxDb && Number.isFinite(deltaTxDb[m.id]) && deltaTxDb[m.id] !== 0) t.deltaTxDb = deltaTxDb[m.id];
+        if (Number.isFinite(m.kn)) t.kn = m.kn;
+        if (Number.isFinite(m.ptxDbm)) t.ptxDbm = m.ptxDbm;
+        return t;
+      });
     },
     /** Combinaison de rapports signal/bruit et signal/interférence (dB). */
     combineSnrDb(...ratiosDb) {
@@ -1395,7 +1409,7 @@
       const floor = Number.isFinite(p.interferenceDbm) ? 10 * Math.log10(Math.pow(10, p.noiseDbm / 10) + Math.pow(10, p.interferenceDbm / 10)) : p.noiseDbm;
       const maxIdx = Math.max(0, p.thresholds.findIndex((t) => t.id === p.maxModulation));
       const rows = p.thresholds.slice(0, maxIdx + 1).map((t) => {
-        const margin = p.rslClearDbm - (t.snr + floor);
+        const margin = p.rslClearDbm + (t.deltaTxDb || 0) - (t.snr + floor); // fiche radio : puissance d'émission propre à la modulation
         const mp = p.p53019 ? RadioPhysics.multipathP53019(Object.assign({}, p.p53019, { dKm: p.dKm, fGHz: p.fGHz, heA: p.heA, heB: p.heB, marginDb: margin })) : RadioPhysics.multipathFading(Object.assign({}, p, { marginDb: margin }));
         const div = !p.diversity ? null : p.diversity.fdGHz ? RadioPhysics.frequencyDiversity({ p0: mp.p0, dKm: p.dKm, fGHz: p.fGHz, dfGHz: p.diversity.fdGHz, marginDb: margin }) : RadioPhysics.spaceDiversity({ p0: mp.p0, dKm: p.dKm, fGHz: p.fGHz, sM: p.diversity.sM, marginDb: margin, vDb: p.diversity.vDb });
         const multipathPct = mp.pYearPct / (div ? div.I : 1);
@@ -1409,7 +1423,7 @@
             fGHz: p.fGHz,
             marginDb: margin,
             symbolRateMBd: p.symbolRateMBd,
-            kn: p.kn,
+            kn: Number.isFinite(t.kn) ? t.kn : p.kn,
             dualPol: !!p.dualPol,
             xpic: !!p.xpic,
             xpdgDb: p.xpdgDb,
@@ -1520,8 +1534,9 @@
      *   nfdDb, xpdDb, rainDb
      */
     interferenceLevelDbm(p) {
-      const gTx = RadioPhysics.dishOffAxisGainDbi(p.diamTxM, p.fGHz, p.offTxDeg);
-      const gRx = RadioPhysics.dishOffAxisGainDbi(p.diamRxM, p.fGHz, p.offRxDeg);
+      // gTxDbi / gRxDbi : gains hors axe déjà calculés (diagrammes du catalogue), sinon enveloppe UIT-R F.699
+      const gTx = Number.isFinite(p.gTxDbi) ? p.gTxDbi : RadioPhysics.dishOffAxisGainDbi(p.diamTxM, p.fGHz, p.offTxDeg);
+      const gRx = Number.isFinite(p.gRxDbi) ? p.gRxDbi : RadioPhysics.dishOffAxisGainDbi(p.diamRxM, p.fGHz, p.offRxDeg);
       const fsl = RadioPhysics.fslDb(p.dKm, p.fGHz);
       const gas = RadioPhysics.gasSpecificDbPerKm(p.fGHz) * p.dKm;
       const i = p.txDbm - p.lossTxDb + gTx - fsl - gas - (p.rainDb || 0) + gRx - p.lossRxDb - p.nfdDb - p.xpdDb;
@@ -1543,11 +1558,13 @@
      *   rainMmH, polarization 'V' | 'H',
      *   channelMHz, nfDb, maxModulation (id), acm (bool),
      *   dualPol (bool, transmission V+H co-canal), xpic (bool),
-     *   diffractionLossDb, pointingLossDb, extraLossDb, extraLossLabel
+     *   diffractionLossDb, pointingLossDb, extraLossDb, extraLossLabel ;
+     *   fiche radio du constructeur (FH) : radioRx (modulations du récepteur : id, bits, seuilDbm,
+     *   debitMbps, kn), deltaTxDb ({ id : écart de puissance d'émission / modulation de référence }),
+     *   xpifDb (XPIF de la fiche)
      */
     computeLinkBudget(p) {
       const kind = p.kind === 'BLR' ? 'BLR' : 'FH';
-      const table = RadioPhysics.getModTable(kind);
       const steps = [];
       const lossTx = p.lossTxDb || 0;
       const lossRx = p.lossRxDb || 0;
@@ -1664,21 +1681,23 @@
       let sinr = snr;
       let xpdDb = null;
       let ciXpolDb = null;
+      const xpif = Number.isFinite(p.xpifDb) ? p.xpifDb : XPIC_IMPROVEMENT_DB;
       if (p.dualPol) {
-        xpdDb = RadioPhysics.xpdUnderRainDb(p.fGHz, rain.total);
-        ciXpolDb = xpdDb + (p.xpic ? XPIC_IMPROVEMENT_DB : 0);
+        const xpdAnt = Number.isFinite(p.xpdAntenneDb) ? p.xpdAntenneDb : ANTENNA_XPD_DB;
+        xpdDb = RadioPhysics.xpdUnderRainDb(p.fGHz, rain.total, xpdAnt);
+        ciXpolDb = xpdDb + (p.xpic ? xpif : 0);
         steps.push(
           Util.step(
             'Découplage de polarisation (XPD) sous la pluie',
             'XPD = U − V·log(A_pluie)   (UIT-R P.530), plafonné à XPD antenne',
-            rain.total > 1 ? `A_pluie = ${f2(rain.total)} dB` : 'Ciel clair : XPD = XPD de l’antenne',
+            (rain.total > 1 ? `A_pluie = ${f2(rain.total)} dB` : 'Ciel clair : XPD = XPD de l’antenne') + (Number.isFinite(p.xpdAntenneDb) ? ` · XPD antenne = ${f1(p.xpdAntenneDb)} dB (diagramme du constructeur)` : ''),
             xpdDb,
             'dB'
           ),
           Util.step(
             p.xpic ? 'C/I polarisation croisée après XPIC' : 'C/I polarisation croisée (XPIC désactivé !)',
             p.xpic ? 'C/I = XPD + XPIF (gain XPIC)' : 'C/I = XPD',
-            p.xpic ? `C/I = ${f2(xpdDb)} + ${f1(XPIC_IMPROVEMENT_DB)}` : `C/I = ${f2(xpdDb)}`,
+            p.xpic ? `C/I = ${f2(xpdDb)} + ${f1(xpif)}${Number.isFinite(p.xpifDb) ? ' (XPIF de la fiche radio)' : ''}` : `C/I = ${f2(xpdDb)}`,
             ciXpolDb,
             'dB'
           )
@@ -1708,21 +1727,38 @@
       }
 
       // 9. Choix de la modulation (ACM)
-      const thresholds = RadioPhysics.thresholdTable(p.channelMHz, p.nfDb, kind);
+      // Fiche radio du constructeur (p.radioRx) : seuils, débits et puissance d'émission par modulation
+      const thresholds = p.radioRx
+        ? RadioPhysics.thresholdTableFiche(p.radioRx, p.channelMHz, noise, p.deltaTxDb)
+        : p.deltaTxDb // récepteur générique, émetteur décrit par une fiche : seulement l'écart de puissance par modulation
+        ? RadioPhysics.thresholdTable(p.channelMHz, p.nfDb, kind).map((t) => (Number.isFinite(p.deltaTxDb[t.id]) && p.deltaTxDb[t.id] !== 0 ? Object.assign(t, { deltaTxDb: p.deltaTxDb[t.id] }) : t))
+        : RadioPhysics.thresholdTable(p.channelMHz, p.nfDb, kind);
       const maxIdx = Math.max(
         0,
-        table.findIndex((m) => m.id === p.maxModulation)
+        thresholds.findIndex((m) => m.id === p.maxModulation)
       );
       const maxMod = thresholds[maxIdx];
+      // C/(N+I) d'une modulation émise plus fort (ou moins fort) que la modulation de référence
+      const sinrDe = (t) => (t.deltaTxDb ? RadioPhysics.combineSnrDb(snr + t.deltaTxDb, ciXpolDb, ciExtDb === null ? null : ciExtDb + t.deltaTxDb) : sinr);
+      if (p.radioRx)
+        steps.push(
+          Util.step(
+            'Seuils de réception de la fiche du constructeur',
+            'C/N requis = Seuil (TEB 10⁻⁶, fiche) − N',
+            `${maxMod.id} : C/N = ${f1(maxMod.thresholdDbm)} − (${f2(noise)})${thresholds.some((t) => t.deltaTxDb) ? ' · puissance d’émission propre à chaque modulation (fiche) : ' + thresholds.filter((t) => t.deltaTxDb).map((t) => `${t.id} ${t.deltaTxDb > 0 ? '+' : '−'}${f1(Math.abs(t.deltaTxDb))} dB`).join(', ') : ''}`,
+            maxMod.snr,
+            'dB'
+          )
+        );
       let activeIdx = -1;
       if (p.acm !== false) {
         for (let i = maxIdx; i >= 0; i--) {
-          if (sinr >= thresholds[i].snr) {
+          if (sinrDe(thresholds[i]) >= thresholds[i].snr) {
             activeIdx = i;
             break;
           }
         }
-      } else if (sinr >= maxMod.snr) {
+      } else if (sinrDe(maxMod) >= maxMod.snr) {
         activeIdx = maxIdx;
       }
       const active = activeIdx >= 0 ? thresholds[activeIdx] : null;
@@ -1731,9 +1767,10 @@
       const maxCapacity = maxMod.capacityMbps * polFactor;
 
       // Marges
-      const fadeMarginRef = rslClear - maxMod.thresholdDbm; // marge au fading ciel clair (modulation de référence)
-      const marginActive = active ? rsl - active.thresholdDbm : rsl - thresholds[0].thresholdDbm;
-      const marginToCut = rsl - thresholds[0].thresholdDbm; // marge restante avant coupure (QPSK)
+      const dTx = (t) => t.deltaTxDb || 0;
+      const fadeMarginRef = rslClear + dTx(maxMod) - maxMod.thresholdDbm; // marge au fading ciel clair (modulation de référence)
+      const marginActive = active ? rsl + dTx(active) - active.thresholdDbm : rsl + dTx(thresholds[0]) - thresholds[0].thresholdDbm;
+      const marginToCut = rsl + dTx(thresholds[0]) - thresholds[0].thresholdDbm; // marge restante avant coupure (QPSK)
       steps.push(
         Util.step(
           'Marge au fading (ciel clair, modulation de référence ' + maxMod.id + ')',
@@ -1755,10 +1792,10 @@
           Util.step(
             'Modulation active ' + (p.acm !== false ? '(ACM)' : '(fixe)'),
             'plus haute modulation telle que C/(N+I) ≥ C/N requis',
-            `${f2(sinr)} dB ≥ ${f1(active.snr)} dB requis pour ${active.id}`,
+            `${f2(sinrDe(active))} dB ≥ ${f1(active.snr)} dB requis pour ${active.id}${active.deltaTxDb ? ` (émission ${active.deltaTxDb > 0 ? '+' : '−'}${f1(Math.abs(active.deltaTxDb))} dB dans cette modulation)` : ''}`,
             capacity,
             'Mbit/s',
-            p.dualPol ? 'Capacité doublée : deux polarisations (V+H) sur le même canal.' : ''
+            [p.dualPol ? 'Capacité doublée : deux polarisations (V+H) sur le même canal.' : '', p.radioRx ? 'Débit de la fiche du constructeur.' : ''].filter(Boolean).join(' ')
           )
         );
       } else {
@@ -1766,7 +1803,7 @@
           Util.step(
             'Liaison coupée',
             'C/(N+I) < C/N requis ' + (p.acm !== false ? 'en QPSK' : 'pour la modulation fixe'),
-            `${f2(sinr)} dB < ${f1(p.acm !== false ? thresholds[0].snr : maxMod.snr)} dB`,
+            `${f2(p.acm !== false ? sinrDe(thresholds[0]) : sinrDe(maxMod))} dB < ${f1(p.acm !== false ? thresholds[0].snr : maxMod.snr)} dB`,
             0,
             'Mbit/s'
           )

@@ -473,6 +473,29 @@
         log('Cartes UIT : ' + e.message + '.', 'error');
       });
   }
+  /* Catalogue constructeur : met en mémoire les antennes gardées sur le poste (une fois, puis après chaque import ou suppression). */
+  const catEtat = { prete: false, encours: false };
+  function catPreparer() {
+    const K = MBV.Catalogue;
+    if (!K || !K.Stock.disponible() || catEtat.prete || catEtat.encours) return;
+    catEtat.encours = true;
+    const avant = K.magasin.version();
+    K.preparer()
+      .then(() => {
+        catEtat.prete = true;
+        catEtat.encours = false;
+        if (K.magasin.version() !== avant) update({ keepInspector: true });
+      })
+      .catch((e) => {
+        catEtat.prete = true;
+        catEtat.encours = false;
+        log('Catalogue : ' + e.message + '.', 'error');
+      });
+  }
+  function catChangees() {
+    catEtat.prete = false;
+    update({ keepInspector: true });
+  }
   /** Après un import ou une suppression de carte UIT : relire les cartes et recalculer. */
   function uitChangees() {
     uitEtat.prete = false;
@@ -481,8 +504,11 @@
   /** Point d'entrée : recalcule et redessine tout. */
   function update(opts = {}) {
     M.projeterSites();
+    // Format 5 : antennes et fiches radio choisies copiées dans le projet (la copie du projet fait foi)
+    if (MBV.Catalogue && MBV.Catalogue.completer) MBV.Catalogue.completer(S.topo);
     terrainPreparer();
     uitPreparer();
+    catPreparer();
     planifierFond();
     computeAll();
     render();
@@ -872,11 +898,11 @@
       case 'obstacle':
         return `${fmt(p.heightM, 0)} m · Ø ${fmt(p.widthKm, 1)} km`;
       case 'odu':
-        return `${RP.getFhBand(p.band).id} GHz · ${fmt(p.txPowerDbm, 0)} dBm`;
+        return `${RP.getFhBand(p.band).id} GHz · ${fmt(p.txPowerDbm, 0)} dBm${p.radioId ? ' · ' + String(p.radioId).replace(/^.*\//, '') : ''}`;
       case 'fullOutdoor':
         return `${RP.getFhBand(p.band).id} GHz · ${fmt(p.diameterM, 1)} m`;
       case 'antenna':
-        return `Ø ${fmt(p.diameterM, 1)} m · ${p.polarization} · ${fmt(heightOf(n), 0)} m`;
+        return p.catalogueId ? `${String(p.catalogueId).replace(/@.*$/, '').replace(/^.*\//, '')} · ${p.polarization} · ${fmt(heightOf(n), 0)} m` : `Ø ${fmt(p.diameterM, 1)} m · ${p.polarization} · ${fmt(heightOf(n), 0)} m`;
       case 'idu':
         return `${p.acm ? 'ACM' : 'Fixe'} ${p.maxMod}${p.xpic ? ' · XPIC' : ''}`;
       case 'blrBts':
@@ -1836,7 +1862,29 @@
   const opt = (arr) => arr.map((v) => (Array.isArray(v) ? v : [v, String(v)]));
   const fhBandOpts = () => RP.FH_BANDS.map((b) => [b.id, b.label]);
   const blrBandOpts = () => RP.BLR_BANDS.map((b) => [b.id, b.label]);
-  const fhModOpts = () => RP.FH_MODULATIONS.map((m) => [m.id, m.id]);
+  const fhModOpts = (radio) => {
+    // Fiche radio du constructeur : modulations de la fiche au-delà de la table générique (2048QAM, 4096QAM…)
+    const o = RP.FH_MODULATIONS.map((m) => [m.id, m.id]);
+    const K = MBV.Catalogue;
+    if (radio && K) for (const l of Object.values(radio.canaux)) for (const m of l) if (!o.some(([id]) => K.canonMod(id) === K.canonMod(m.id))) o.push([m.id, m.id + ' (fiche radio)']);
+    return o;
+  };
+  /** Fiche radio de l'ODU d'une IDU, ou d'une Full-Outdoor (null si aucune). */
+  const ficheRadioDe = (rf) => (rf && rf.props.radioId && MBV.Catalogue && MBV.Catalogue.trouverPour(S.topo, 'radio', rf.props.radioId)) || null;
+  /** Champs « Fiche radio » d'une ODU ou d'une Full-Outdoor. */
+  function radioFields(n, band) {
+    const p = n.props;
+    const K = MBV.Catalogue;
+    const rs = K && K.magasin ? K.magasin.radios.filter((r) => r.couvre(band.f)).sort((x, y) => x.id.localeCompare(y.id)) : [];
+    const r = ficheRadioDe(n);
+    const o = [['', 'Générique (seuils et débits du simulateur)']].concat(rs.map((x) => [x.id, `${x.fabricant ? x.fabricant + ' ' : ''}${x.modele}`]));
+    if (p.radioId && !rs.some((x) => x.id === p.radioId)) o.push([p.radioId, `${p.radioId} (${!r ? 'absente de ce poste' : !r.couvre(band.f) ? 'hors de la bande' : 'copie du projet'})`]);
+    const mods = r ? r.canal(num(p.channelMHz, 28)) : null;
+    return [
+      { key: 'radioId', label: 'Fiche radio (catalogue constructeur)', kind: 'select', options: o, hint: rs.length || p.radioId ? 'Seuils de réception, puissance d’émission et débit de chaque modulation d’après la fiche du constructeur. La puissance réglée est celle de la modulation maximale.' : 'Aucune fiche radio de ce poste pour cette bande (réglages du projet → Gérer les catalogues…).' },
+      ...(r ? [{ kind: 'info', label: 'Fiche radio', value: () => (mods ? `${mods.length} modulations (${mods[0].id} → ${mods[mods.length - 1].id}) · seuil ${mods[0].id} ${fmt(mods[0].seuilDbm, 1)} dBm${Number.isFinite(mods[0].ptxDbm) ? ' · puissance max ' + fmt(mods[0].ptxDbm, 1) + ' dBm' : ''}` : `canal de ${num(p.channelMHz, 28)} MHz absent de la fiche (canaux ${r.largeurs().join(', ')} MHz)`) }] : []),
+    ];
+  }
   const blrModOpts = () => RP.BLR_MODULATIONS.map((m) => [m.id, m.id]);
   const modcodOpts = () => SP.MODCODS.map((m) => [m.id, m.id]);
   const polOpts = [['V', 'Verticale (V)'], ['H', 'Horizontale (H)'], ['V+H', 'Double V+H (XPIC)']];
@@ -1886,7 +1934,7 @@
         F.push(
           { kind: 'info', label: 'Ports', value: () => '4 × GbE RJ45 + 2 × 10 GbE SFP+' },
           { key: 'acm', label: 'Modulation adaptative (ACM)', kind: 'check' },
-          { key: 'maxMod', label: p.acm ? 'Modulation maximale' : 'Modulation fixe', kind: 'select', options: fhModOpts() },
+          { key: 'maxMod', label: p.acm ? 'Modulation maximale' : 'Modulation fixe', kind: 'select', options: fhModOpts(ficheRadioDe(neighborOfType(n, 'odu', ['if']))) },
           { key: 'xpic', label: 'XPIC (annuleur de polarisation croisée)', kind: 'check', hint: 'Nécessaire si les antennes sont en double polarisation V+H.' },
           ...(S.topo.settings.modeles === 'uit' ? [{ key: 'signatureKn', label: 'Signature normalisée Kn (M + NM)', kind: 'number', min: 0, max: 10, step: 0.01, hint: 'Fiche du constructeur (UIT-R F.1093) : évanouissements sélectifs de la P.530-19 § 5.1. Vide ou 0 : non comptés.' }] : []),
           { key: 'vlans', label: 'VLAN autorisés', kind: 'text', placeholder: 'all ou 100,200,300' }
@@ -1899,6 +1947,7 @@
           { key: 'txPowerDbm', label: 'Puissance d’émission Tx', kind: 'range', min: -10, max: band.txMax, step: 1, unit: 'dBm' },
           { key: 'channelMHz', label: 'Largeur de canal', kind: 'select', options: band.channels.map((c) => [String(c), c + ' MHz']) },
           { key: 'lossDb', label: 'Pertes de branchement', kind: 'number', min: 0, max: 6, step: 0.1, unit: 'dB' },
+          ...radioFields(n, band),
           ...freqPlanFields(n),
           { kind: 'info', label: 'Puissance max de la bande', value: () => band.txMax + ' dBm' },
           { kind: 'info', label: 'Portée typique', value: () => band.typicalHopKm }
@@ -1911,12 +1960,13 @@
           { key: 'band', label: 'Bande de fréquence', kind: 'select', options: fhBandOpts() },
           { key: 'txPowerDbm', label: 'Puissance d’émission Tx', kind: 'range', min: -10, max: band.txMax, step: 1, unit: 'dBm' },
           { key: 'channelMHz', label: 'Largeur de canal', kind: 'select', options: band.channels.map((c) => [String(c), c + ' MHz']) },
+          ...radioFields(n, band),
           ...freqPlanFields(n),
           { key: 'diameterM', label: 'Antenne intégrée', kind: 'select', options: opt([0.3, 0.6, 0.9]).map(([v]) => [String(v), fmt(v, 1) + ' m']) },
           { key: 'polarization', label: 'Polarisation', kind: 'select', options: polOpts },
           { key: 'heightM', label: 'Hauteur de fixation', kind: 'range', min: 2, max: mountMaxHeight(n), step: 1, unit: 'm', hint: mountHint(n) },
           { key: 'acm', label: 'Modulation adaptative (ACM)', kind: 'check' },
-          { key: 'maxMod', label: p.acm ? 'Modulation maximale' : 'Modulation fixe', kind: 'select', options: fhModOpts() },
+          { key: 'maxMod', label: p.acm ? 'Modulation maximale' : 'Modulation fixe', kind: 'select', options: fhModOpts(ficheRadioDe(n)) },
           { key: 'xpic', label: 'XPIC', kind: 'check' },
           ...(S.topo.settings.modeles === 'uit' ? [{ key: 'signatureKn', label: 'Signature normalisée Kn (M + NM)', kind: 'number', min: 0, max: 10, step: 0.01, hint: 'Fiche du constructeur (UIT-R F.1093) : évanouissements sélectifs de la P.530-19 § 5.1. Vide ou 0 : non comptés.' }] : []),
           { key: 'uplink', label: 'Sortie réseau', kind: 'select', options: [['rj45', 'RJ45 PoE++ (2,5 GbE)'], ['fiber', 'Fibre SFP+ (10 GbE)']] },
@@ -1929,12 +1979,21 @@
       case 'antenna': {
         const odu = neighborOfType(n, 'odu', ['if']);
         const band = odu ? RP.getFhBand(odu.props.band) : null;
+        // Catalogue constructeur : antennes du poste dont la bande couvre celle de l'ODU (± 10 %)
+        const K = MBV.Catalogue;
+        const dansBande = (a) => !band || (band.f * 1000 >= a.fMinMHz * 0.9 && band.f * 1000 <= a.fMaxMHz * 1.1);
+        const cats = K && K.magasin ? K.magasin.antennes.filter(dansBande).sort((x, y) => x.id.localeCompare(y.id)) : [];
+        // Copie du projet d'abord (format 5), puis catalogue du poste
+        const cat = p.catalogueId && K && K.trouverPour ? K.trouverPour(S.topo, 'antenne', p.catalogueId) : null;
+        const optsCat = [['', 'Générique (gain d’après le diamètre, UIT-R F.699)']].concat(cats.map((a) => [a.id, `${a.fabricant ? a.fabricant + ' ' : ''}${a.modele} — ${fmt(a.gainDbi, 1)} dBi`]));
+        if (p.catalogueId && !cats.some((a) => a.id === p.catalogueId)) optsCat.push([p.catalogueId, `${p.catalogueId} (${!cat ? 'absente de ce poste' : !dansBande(cat) ? 'hors de la bande de l’ODU' : 'copie du projet'})`]);
         F.push(
-          { key: 'diameterM', label: 'Diamètre', kind: 'select', options: RP.FH_DISH_SIZES.map((v) => [String(v), fmt(v, 1) + ' m']) },
+          { key: 'catalogueId', label: 'Modèle (catalogue constructeur)', kind: 'select', options: optsCat, hint: cats.length || p.catalogueId ? 'Gain réel du fichier du constructeur, diagramme pour le dépointage, les interférences et la XPD.' : 'Aucune antenne du catalogue de ce poste pour cette bande (réglages du projet → Gérer les catalogues…).' },
+          { key: 'diameterM', label: cat ? 'Diamètre (non utilisé : antenne du catalogue)' : 'Diamètre', kind: 'select', options: RP.FH_DISH_SIZES.map((v) => [String(v), fmt(v, 1) + ' m']) },
           { key: 'polarization', label: 'Polarisation', kind: 'select', options: polOpts },
           { key: 'heightM', label: 'Hauteur de fixation', kind: 'range', min: 2, max: mountMaxHeight(n), step: 1, unit: 'm', hint: mountHint(n) },
-          { kind: 'info', label: 'Gain', value: () => (band ? fmt(RP.dishGainDbi(num(p.diameterM, 0.6), band.f), 1) + ' dBi à ' + fmt(band.f, 1) + ' GHz' : 'raccordez une ODU') },
-          { kind: 'info', label: 'Ouverture à −3 dB', value: () => (band ? fmt(RP.dishBeamwidthDeg(num(p.diameterM, 0.6), band.f), 2) + '°' : '—') },
+          { kind: 'info', label: 'Gain', value: () => (band ? (cat ? fmt(cat.gainDbi + 20 * Math.log10((band.f * 1000) / cat.fMHz), 1) + ' dBi à ' + fmt(band.f, 1) + ' GHz (catalogue : ' + fmt(cat.gainDbi, 1) + ' dBi à ' + fmt(cat.fMHz / 1000, 3) + ' GHz)' : fmt(RP.dishGainDbi(num(p.diameterM, 0.6), band.f), 1) + ' dBi à ' + fmt(band.f, 1) + ' GHz') : 'raccordez une ODU') },
+          { kind: 'info', label: 'Ouverture à −3 dB', value: () => (cat && Number.isFinite(cat.ouvertureH) ? fmt(cat.ouvertureH, 2) + '° (catalogue)' : band ? fmt(RP.dishBeamwidthDeg(num(p.diameterM, 0.6), band.f), 2) + '°' : '—') },
           { key: 'azErrDeg', label: 'Dépointage azimut', kind: 'range', min: -5, max: 5, step: 0.1, unit: '°', diag: true }
         );
         break;
@@ -2732,7 +2791,10 @@
       <div class="field"><label>Objectif de disponibilité</label><select id="set-objective">${obj.map((v) => `<option value="${v}" ${v === cl.objective ? 'selected' : ''}>${fmt(v, 3)} % (${RP.downtimeText(((100 - v) / 100) * 365.25 * 86400)} de coupure / an)</option>`).join('')}</select></div>
       <div class="field"><label>Interférences entre bonds FH</label><div class="inline"><input type="checkbox" id="set-interf" ${st.interference ? 'checked' : ''}><span class="small-muted">calculer le brouillage (plan de fréquences)</span></div></div>
       <div class="small-muted" id="uit-resume">…</div>
-      <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-uit" title="Importer les cartes numériques des recommandations UIT-R (pluie, hauteur de pluie, réfractivité…), les supprimer, lire leur valeur en un point">Gérer les cartes UIT…</button></div></div>`;
+      <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-uit" title="Importer les cartes numériques des recommandations UIT-R (pluie, hauteur de pluie, réfractivité…), les supprimer, lire leur valeur en un point">Gérer les cartes UIT…</button></div>
+      <div class="small-muted" id="cat-resume" style="margin-top:8px">…</div>
+      <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-catalogue" title="Importer, consulter, modifier, dupliquer, exporter ou supprimer les antennes (.msi, NSMA) et les fiches radio (.csv, .json) des constructeurs ; équipements copiés dans le projet">Gérer les catalogues…</button></div>
+      <div class="field" style="margin-top:6px"><label>Équipements dans le fichier</label><div class="inline"><input type="checkbox" id="set-sans-equip" ${st.sansEquipements ? 'checked' : ''}><span class="small-muted">enregistrer le projet <b>sans</b> les antennes et fiches radio des constructeurs (à rouvrir sur un poste qui les a)</span></div></div></div>`;
   }
   function bindProjectSettings() {
     const t = $('#set-title');
@@ -2789,6 +2851,13 @@
     terrainResume();
     $('#set-uit').addEventListener('click', openCartesUit);
     uitResume();
+    $('#set-catalogue').addEventListener('click', openCatalogues);
+    $('#set-sans-equip').addEventListener('change', (e) => {
+      if (e.target.checked) S.topo.settings.sansEquipements = true;
+      else delete S.topo.settings.sansEquipements;
+      log(e.target.checked ? 'Le fichier du projet sera enregistré sans les antennes ni les fiches radio des constructeurs : il faudra les importer sur le poste qui l’ouvrira.' : 'Le fichier du projet contiendra une copie des antennes et des fiches radio utilisées.', 'info');
+    });
+    catResume();
     $('#set-lat').addEventListener('change', (e) => {
       S.topo.settings.refLat = num(e.target.value, REF.lat);
       update();
@@ -2941,6 +3010,524 @@
   /* --- Cartes numériques de l'UIT-R (cartes-uit.js) : gardées sur ce poste --- */
   const CUIT = MBV.CartesUIT;
   const pasUit = (x) => String(+Math.abs(x).toFixed(4)).replace('.', ','); // pas de grille sans zéros inutiles : 0,125 ; 1,5
+  /* ------------------------------------------------------------------
+   * Catalogues constructeurs (catalogue.js) : antennes importées sur le poste
+   * ------------------------------------------------------------------ */
+  const CAT = MBV.Catalogue;
+  async function catResume() {
+    const el = $('#cat-resume');
+    if (!el) return;
+    if (!CAT || !CAT.Stock.disponible()) {
+      el.textContent = 'Ce navigateur ne permet pas de garder un catalogue sur le poste.';
+      return;
+    }
+    try {
+      const l = await CAT.Stock.liste();
+      const r = await CAT.Stock.radios.liste();
+      const fab = [...new Set(l.concat(r).map((a) => a.fabricant || '?'))].slice(0, 4).join(', ');
+      el.textContent = l.length || r.length ? `Catalogue du poste : ${l.length} antenne(s)${r.length ? ` et ${r.length} fiche(s) radio` : ''} (${fab}).` : 'Aucune antenne de constructeur sur ce poste.';
+    } catch (e) {
+      el.textContent = 'Catalogue indisponible : ' + e.message + '.';
+    }
+  }
+  function openCatalogues() {
+    openDialog(
+      'Catalogues constructeurs : antennes et radios',
+      `<div class="mnt">
+      <p>Importez les <b>fichiers d’antennes</b> fournis par les constructeurs : format Planet <code>.msi</code> (ou <code>.pln</code>), format NSMA <code>.ant</code> / <code>.nsm</code>, ou une <b>archive .zip</b> qui en contient plusieurs. Le simulateur lit le gain, la fréquence, les ouvertures et les <b>diagrammes de rayonnement</b> (copolarisation et polarisation croisée). <a href="#" id="cat-aide">Où trouver ces fichiers ?</a></p>
+      <p>Les <b>fiches radio</b> (seuil de réception à TEB 10⁻⁶, puissance d’émission et débit pour chaque largeur de canal et chaque modulation ; Kn et XPIF) s’importent en <code>.csv</code> ou <code>.json</code> : remplissez le <a href="#" id="cat-modele">modèle de fiche (CSV)</a> avec la documentation du constructeur. Tous ces fichiers restent <b>sur ce poste</b>, sans aucun envoi.</p>
+      <div class="inline"><button class="btn btn-xs btn-accent" id="cat-import">Importer des antennes ou des fiches radio…</button><button class="btn btn-xs btn-ghost" id="cat-demo" title="Trois antennes et deux fiches radio fabriquées par le simulateur (valeurs typiques, pas celles d’un constructeur), pour s’exercer">Ajouter le catalogue de démonstration</button><input type="file" id="cat-file" multiple accept=".msi,.pln,.ant,.nsm,.adf,.txt,.zip,.csv,.json" hidden><span class="small-muted" id="cat-etat"></span></div>
+      <div class="section-title" style="margin-top:10px">Équipements du projet</div>
+      <div id="eq-projet" style="margin:6px 0 10px"></div>
+      <div class="section-title" style="margin-top:10px">Antennes</div>
+      <div id="cat-liste" style="margin:6px 0 10px"></div>
+      <div id="cat-diag"></div>
+      <div class="section-title" style="margin-top:10px">Fiches radio</div>
+      <div id="rad-liste" style="margin:6px 0 10px"></div>
+      <div id="rad-detail"></div></div>`,
+      [{ label: 'Fermer', cls: 'btn-accent', action: catResume }]
+    );
+    $('#cat-aide').addEventListener('click', (e) => {
+      e.preventDefault();
+      $('#modal-dialog').hidden = true;
+      openDocs('guide-fichiers', 'catalogue');
+    });
+    $('#cat-modele').addEventListener('click', (e) => {
+      e.preventDefault();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['\uFEFF' + CAT.MODELE_CSV], { type: 'text/csv' }));
+      a.download = 'modele-fiche-radio.csv';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        URL.revokeObjectURL(a.href);
+        a.remove();
+      }, 500);
+      log('Catalogue : modèle de fiche radio enregistré (modele-fiche-radio.csv).', 'info');
+    });
+    $('#cat-import').addEventListener('click', () => $('#cat-file').click());
+    $('#cat-demo').addEventListener('click', () => ajouterDemo());
+    $('#cat-file').addEventListener('change', (e) => {
+      const files = Array.from(e.target.files || []);
+      e.target.value = '';
+      importerCatalogue(files);
+    });
+    catRafraichir();
+  }
+  /**
+   * Catalogue de démonstration (phase 4, étape 6) : antennes et fiches radio fabriquées par le simulateur,
+   * enregistrées sur le poste (une version déjà présente et modifiée n'est pas écrasée).
+   */
+  async function ajouterDemo() {
+    const etat = $('#cat-etat');
+    if (!CAT || !CAT.Stock.disponible()) return toast('Ce navigateur ne permet pas de garder un catalogue sur le poste.', 'warn');
+    try {
+      const D = CAT.demonstration();
+      const dejaA = await CAT.Stock.liste();
+      const dejaR = await CAT.Stock.radios.liste();
+      let n = 0;
+      for (const a of D.antennes)
+        if (!dejaA.some((x) => x.id === a.id)) {
+          await CAT.Stock.enregistrer(a);
+          CAT.magasin.ajouter(a);
+          n++;
+        }
+      for (const r of D.radios)
+        if (!dejaR.some((x) => x.id === r.id)) {
+          await CAT.Stock.radios.enregistrer(r);
+          CAT.magasin.ajouterRadio(r);
+          n++;
+        }
+      stat('cat_demo');
+      const txt = n ? `Catalogue de démonstration : ${n} équipement(s) ajouté(s) sur ce poste (valeurs typiques, pas celles d’un constructeur).` : 'Catalogue de démonstration déjà présent sur ce poste.';
+      if (etat) etat.textContent = txt;
+      log(txt, 'ok');
+      catChangees();
+      catRafraichir();
+    } catch (e) {
+      if (etat) etat.textContent = e.message;
+    }
+  }
+  /** Relit les trois listes de la fenêtre des catalogues. */
+  function catRafraichir() {
+    catListe();
+    radListe();
+    eqProjet();
+  }
+  /** Enregistre un texte dans un fichier téléchargé. */
+  function catTelecharger(nom, texte, type) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([texte], { type }));
+    a.download = nom;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 500);
+  }
+  const genreTxt = (g) => (g === 'antenne' ? 'antenne' : 'fiche radio');
+  /**
+   * Après la modification d'un équipement du poste : si le projet en garde une copie différente,
+   * proposer de la remplacer (sinon le calcul garde la copie du projet).
+   */
+  function proposerMajProjet(genre, x) {
+    const p = CAT.duProjet(S.topo, genre, x.id);
+    if (!p || CAT.empreinte(p) === CAT.empreinte(x)) return;
+    if (!confirm(`Le projet en cours garde sa propre copie de cette ${genreTxt(genre)} (« ${x.id} »). Remplacer aussi la copie du projet par la version modifiée ?\n\nSinon, le calcul du projet continue d’utiliser sa copie.`)) return;
+    pushHistory();
+    CAT.garderDansProjet(S.topo, genre, x);
+    log(`Projet : copie de la ${genreTxt(genre)} « ${x.id} » mise à jour depuis le catalogue du poste.`, 'ok');
+  }
+  /** Enregistre sur le poste un équipement modifié ou dupliqué, puis recalcule. */
+  async function catGarder(genre, x, quoi) {
+    if (genre === 'antenne') {
+      await CAT.Stock.enregistrer(x);
+      CAT.magasin.ajouter(x);
+    } else {
+      await CAT.Stock.radios.enregistrer(x);
+      CAT.magasin.ajouterRadio(x);
+    }
+    log(`Catalogue : ${genreTxt(genre)} « ${x.id} » ${quoi}.`, 'ok');
+    proposerMajProjet(genre, x);
+    catChangees();
+    catRafraichir();
+  }
+  /** Duplique un équipement du poste sous un autre nom de modèle. */
+  async function catDupliquer(genre, x) {
+    const nom = prompt(`Nom du nouveau modèle (copie de « ${x.modele} ») :`, x.modele + ' (copie)');
+    if (nom === null) return;
+    try {
+      const c = CAT.dupliquer(x, nom);
+      const deja = genre === 'antenne' ? await CAT.Stock.liste() : await CAT.Stock.radios.liste();
+      if (deja.some((y) => y.id === c.id)) throw new Error(`« ${c.id} » existe déjà sur ce poste`);
+      await catGarder(genre, c, `créée (copie de « ${x.id} »)`);
+    } catch (e) {
+      toast('Duplication impossible : ' + e.message, 'error');
+    }
+  }
+  /**
+   * Équipements utilisés par le projet en cours, comparés au catalogue du poste : copie identique,
+   * différente (le calcul utilise celle du projet), ou absente du poste (projet reçu d'un autre poste).
+   */
+  function eqProjet() {
+    const box = $('#eq-projet');
+    if (!box || !CAT) return;
+    CAT.completer(S.topo);
+    const l = CAT.etatEquipements(S.topo);
+    const sans = S.topo.settings.sansEquipements ? ' <b>Réglage du projet : fichier enregistré sans ces équipements.</b>' : '';
+    if (!l.length) {
+      box.innerHTML = `<p class="small-muted">Le projet n’utilise aucune antenne ni fiche radio de constructeur.${sans}</p>`;
+      return;
+    }
+    const ETAT = {
+      identique: 'identique à celle du poste',
+      differente: '<span class="t-warn">différente de celle du poste</span> (le calcul utilise celle du projet)',
+      'absente-poste': '<span class="t-warn">absente de ce poste</span> (copie du projet utilisée)',
+      'poste-seul': 'sur le poste, copiée à l’enregistrement',
+      manquante: '<span class="t-err">absente du projet et du poste</span> : modèle générique',
+    };
+    box.innerHTML = `<table class="data-table mnt-table eq-table"><thead><tr><th>Type</th><th>Équipement</th><th>Copie du projet</th><th></th></tr></thead><tbody>${l
+      .map((e) => {
+        const b = [];
+        if (e.etat === 'differente') b.push(`<button class="btn btn-xs eq-reprendre" title="Remplacer la copie du projet par la version du poste (les résultats peuvent changer)">Reprendre celle du poste</button>`, `<button class="btn btn-xs btn-ghost eq-poste" title="Remplacer la version du poste par la copie du projet">Copier sur le poste</button>`);
+        if (e.etat === 'absente-poste') b.push(`<button class="btn btn-xs eq-poste" title="Ajouter cet équipement au catalogue de ce poste, pour d’autres projets">Ajouter au poste</button>`);
+        return `<tr data-id="${esc(e.id)}" data-genre="${e.genre}" class="eq-ligne"><td>${e.genre === 'antenne' ? 'Antenne' : 'Fiche radio'}</td><td>${esc(e.id)}</td><td>${ETAT[e.etat]}</td><td>${b.join(' ')}</td></tr>`;
+      })
+      .join('')}</tbody></table><div class="small-muted">Le fichier du projet garde une copie de ces équipements : il donne les mêmes résultats sur tous les postes, sans import.${sans}</div>`;
+    const de = (b) => {
+      const tr = b.closest('tr');
+      return l.find((x) => x.id === tr.dataset.id && x.genre === tr.dataset.genre);
+    };
+    $$('.eq-reprendre', box).forEach((b) =>
+      b.addEventListener('click', () => {
+        const e = de(b);
+        pushHistory();
+        CAT.garderDansProjet(S.topo, e.genre, e.poste);
+        log(`Projet : copie de la ${genreTxt(e.genre)} « ${e.id} » remplacée par celle du poste.`, 'ok');
+        update({ keepInspector: true });
+        eqProjet();
+      })
+    );
+    $$('.eq-poste', box).forEach((b) =>
+      b.addEventListener('click', async () => {
+        const e = de(b);
+        if (e.poste && !confirm(`Remplacer la ${genreTxt(e.genre)} « ${e.id} » du poste par la copie du projet ?`)) return;
+        try {
+          await catGarder(e.genre, e.projet, e.poste ? 'remplacée sur le poste par la copie du projet' : 'ajoutée au poste depuis le projet');
+        } catch (err) {
+          toast('Enregistrement impossible : ' + err.message, 'error');
+        }
+      })
+    );
+  }
+  /** Liste des fiches radio du poste ; clic : tableau des modulations. */
+  async function radListe() {
+    const box = $('#rad-liste');
+    if (!box || !CAT || !CAT.Stock.disponible()) return;
+    let l;
+    try {
+      l = await CAT.Stock.radios.liste();
+    } catch (e) {
+      box.innerHTML = `<p class="small-muted">${esc(e.message)}</p>`;
+      return;
+    }
+    if (!l.length) {
+      box.innerHTML = '<p class="small-muted">Aucune fiche radio sur ce poste.</p>';
+      $('#rad-detail').innerHTML = '';
+      return;
+    }
+    const rs = l.map((f) => {
+      try {
+        return CAT.radioDeFiche(f);
+      } catch (e) {
+        return new CAT.Radio(f);
+      }
+    });
+    const bandes = (r) => (r.bandes.length ? r.bandes.map((b) => `${fmt(b.minGHz, 3)} – ${fmt(b.maxGHz, 3)}`).join(', ') : 'toutes');
+    box.innerHTML = `<table class="data-table mnt-table rad-table"><thead><tr><th>Fabricant</th><th>Modèle</th><th>Bandes (GHz)</th><th>Canaux (MHz)</th><th>Modulations</th><th>XPIF</th><th></th></tr></thead><tbody>${rs
+      .map((r) => {
+        const ms = [...new Set(Object.values(r.canaux).flat().map((m) => m.id))];
+        return `<tr data-id="${esc(r.id)}" class="rad-ligne" title="Afficher les seuils"><td>${esc(r.fabricant || '—')}</td><td>${esc(r.modele)}</td><td class="num">${bandes(r)}</td><td class="num">${r.largeurs().join(', ')}</td><td>${esc(ms[0])} → ${esc(ms[ms.length - 1])} (${ms.length})</td><td class="num">${Number.isFinite(r.xpifDb) ? fmt(r.xpifDb, 0) + ' dB' : '—'}</td><td class="cat-actions"><button class="btn btn-xs btn-ghost rad-modif" title="Modifier les seuils, puissances, débits, Kn, bandes et XPIF">Modifier</button><button class="btn btn-xs btn-ghost rad-dupl" title="Créer une copie sous un autre nom de modèle">Dupliquer</button><button class="btn btn-xs btn-ghost rad-export" title="Enregistrer cette fiche en CSV (format du modèle)">Exporter</button><button class="btn btn-xs btn-ghost rad-suppr" title="Supprimer cette fiche du poste">Supprimer</button></td></tr>`;
+      })
+      .join('')}</tbody></table><div class="small-muted">Total : ${rs.length} fiche(s). Cliquez sur une ligne pour voir ses seuils. Pour l’utiliser dans un bond, choisissez-la dans les paramètres de l’ODU ou de la Full-Outdoor (« Fiche radio »).</div>`;
+    $$('.rad-ligne', box).forEach((tr) =>
+      tr.addEventListener('click', (e) => {
+        if (e.target.closest('.cat-actions')) return;
+        const r = rs.find((x) => x.id === tr.dataset.id);
+        if (r) radDetail(r);
+      })
+    );
+    const radDe = (b) => rs.find((x) => x.id === b.closest('tr').dataset.id);
+    $$('.rad-modif', box).forEach((b) => b.addEventListener('click', () => radModifier(radDe(b))));
+    $$('.rad-dupl', box).forEach((b) => b.addEventListener('click', () => catDupliquer('radio', radDe(b))));
+    $$('.rad-export', box).forEach((b) =>
+      b.addEventListener('click', () => {
+        const r = radDe(b);
+        const nom = `${r.fabricant ? r.fabricant + '-' : ''}${r.modele}`.replace(/[^\p{L}\p{N}_.-]+/gu, '_') + '.csv';
+        catTelecharger(nom, '\uFEFF' + CAT.ecrireRadiosCsv([r]), 'text/csv');
+        log(`Catalogue : fiche radio « ${r.id} » exportée (${nom}).`, 'info');
+      })
+    );
+    $$('.rad-suppr', box).forEach((b) =>
+      b.addEventListener('click', async () => {
+        const id = b.closest('tr').dataset.id;
+        if (!confirm(`Supprimer la fiche radio « ${id} » de ce poste ?`)) return;
+        try {
+          await CAT.Stock.radios.supprimer(id);
+          CAT.magasin.retirerRadio(id);
+          log(`Catalogue : fiche radio ${id} supprimée de ce poste.`, 'info');
+          catChangees();
+        } catch (e) {
+          toast('Suppression impossible : ' + e.message, 'error');
+        }
+        radListe();
+        eqProjet();
+      })
+    );
+  }
+  /** Lecture d'un nombre saisi (virgule admise) ; vide → undefined. */
+  const nbSaisi = (v) => {
+    const t = String(v === undefined || v === null ? '' : v).trim();
+    return t === '' ? undefined : Number(t.replace(/\s/g, '').replace(',', '.'));
+  };
+  const nbAff = (x) => (Number.isFinite(x) ? String(x).replace('.', ',') : '');
+  /** Formulaire de modification d'une fiche radio du poste (mêmes contrôles qu'à l'import). */
+  function radModifier(r) {
+    const box = $('#rad-detail');
+    if (!box || !r) return;
+    const bandesTxt = r.bandes.map((b) => `${nbAff(b.minGHz)} – ${nbAff(b.maxGHz)}`).join(' ; ');
+    box.innerHTML =
+      `<div class="section-title">Modifier la fiche radio : ${esc(r.id)}</div>
+      <div class="rad-form">
+      <div class="field"><label>Fabricant</label><input type="text" class="rad-f-fab" value="${esc(r.fabricant || '')}"></div>
+      <div class="field"><label>Modèle</label><input type="text" class="rad-f-mod" value="${esc(r.modele)}"></div>
+      <div class="field"><label>Bandes (GHz)</label><input type="text" class="rad-f-bandes" value="${esc(bandesTxt)}" placeholder="7,125 – 8,5 ; 10,7 – 11,7 (vide : toutes)"></div>
+      <div class="field"><label>XPIF</label><div class="inline"><input type="text" class="rad-f-xpif" value="${nbAff(r.xpifDb)}" placeholder="vide : valeur du simulateur"><span class="unit">dB</span></div></div>` +
+      r
+        .largeurs()
+        .map(
+          (c) => `<div class="calc-group-title">Canal de ${c} MHz</div><table class="data-table rad-seuils rad-edit" data-canal="${c}"><thead><tr><th>Modulation</th><th>Seuil (dBm)</th><th>Puissance max (dBm)</th><th>Débit (Mbit/s)</th><th>Kn</th><th title="Gain système publié (puissance − seuil) : contrôle à ± 0,5 dB">Gain système (dB)</th></tr></thead><tbody>${r
+            .canal(c)
+            .map((m) => `<tr data-mod="${esc(m.id)}" data-bits="${m.bits}"><td>${esc(m.id)}</td>${['seuilDbm', 'ptxDbm', 'debitMbps', 'kn', 'gainSysDb'].map((k) => `<td><input type="text" class="rad-v" data-k="${k}" value="${nbAff(m[k])}" size="7"></td>`).join('')}</tr>`)
+            .join('')}</tbody></table>`
+        )
+        .join('') +
+      `<div class="inline" style="margin-top:8px"><button class="btn btn-xs btn-accent rad-f-ok">Enregistrer</button><button class="btn btn-xs btn-ghost rad-f-annuler">Annuler</button><span class="small-muted rad-f-etat"></span></div>
+      <p class="small-muted">L’identifiant « ${esc(r.id)} » est conservé (les projets qui utilisent cette fiche la retrouvent). Pour ajouter ou retirer une modulation ou un canal : exportez la fiche en CSV, modifiez-la dans un tableur, puis importez-la de nouveau.</p></div>`;
+    $('.rad-f-annuler', box).addEventListener('click', () => radDetail(r));
+    $('.rad-f-ok', box).addEventListener('click', async () => {
+      const etat = $('.rad-f-etat', box);
+      try {
+        const bandes = [];
+        for (const t of $('.rad-f-bandes', box).value.split(/[;\n]/).map((x) => x.trim()).filter(Boolean)) {
+          const m = /^([\d.,]+)\s*[-–—à]\s*([\d.,]+)$/.exec(t);
+          if (!m) throw new Error(`bande « ${t} » illisible (attendu : 7,125 – 8,5)`);
+          bandes.push({ minGHz: nbSaisi(m[1]), maxGHz: nbSaisi(m[2]) });
+        }
+        const canaux = {};
+        $$('.rad-edit', box).forEach((tb) => {
+          canaux[tb.dataset.canal] = $$('tr[data-mod]', tb).map((tr) => {
+            const m = { id: tr.dataset.mod, bits: Number(tr.dataset.bits) };
+            $$('.rad-v', tr).forEach((i) => {
+              const v = nbSaisi(i.value);
+              if (v !== undefined) m[i.dataset.k] = v;
+            });
+            return m;
+          });
+        });
+        const x = nbSaisi($('.rad-f-xpif', box).value);
+        const n = CAT.modifierRadio(r, { fabricant: $('.rad-f-fab', box).value.trim() || undefined, modele: $('.rad-f-mod', box).value.trim(), bandes, xpifDb: x, canaux });
+        await catGarder('radio', n, 'modifiée');
+        radDetail(n);
+      } catch (e) {
+        etat.textContent = 'Refusé : ' + e.message.replace(/^fiche « [^»]*» : /, '') + '.';
+      }
+    });
+  }
+  /** Seuils, puissances et débits d'une fiche radio, par largeur de canal. */
+  function radDetail(r) {
+    const box = $('#rad-detail');
+    if (!box) return;
+    const v = (x, d, u) => (Number.isFinite(x) ? fmt(x, d) + u : '—');
+    const sg = (x) => (Number.isFinite(x) ? (x > 0 ? '+' : '') + fmt(x, 1) + ' dB' : '—');
+    // Contrôle ± 0,5 dB du gain système publié (phase 4, étape 5) et comparaison indicative au modèle générique
+    stat('rad_detail');
+    const ctl = CAT.controleGainSysteme(r);
+    const tol = fmt(CAT.TOLERANCE_DB, 1);
+    const avecGs = ctl.n > 0;
+    box.innerHTML =
+      `<div class="section-title">Fiche radio : ${esc(r.fabricant || '')} ${esc(r.modele)}</div>` +
+      `<p class="small-muted rad-controle">${avecGs ? (ctl.ko ? `<span class="t-warn">Gain système de la documentation : ${ctl.ko} écart(s) de plus de ${tol} dB avec puissance − seuil sur ${ctl.n}</span> (écart max ${fmt(ctl.ecartMax, 2)} dB) : vérifiez la saisie.` : `<span class="t-ok">Gain système de la documentation conforme à ± ${tol} dB</span> (${ctl.n} modulations, écart max ${fmt(ctl.ecartMax, 2)} dB).`) : `Gain système non fourni : ajoutez la colonne gain_systeme_db pour contrôler la saisie à ± ${tol} dB.`}</p>` +
+      r
+        .largeurs()
+        .map((c) => {
+          const g = CAT.comparerGenerique(r, c);
+          const gl = (m) => (g ? g.lignes.find((x) => x.id === m.id) : null) || {};
+          return `<div class="calc-group-title">Canal de ${c} MHz</div><table class="data-table rad-seuils" data-canal="${c}"><thead><tr><th>Modulation</th><th>Seuil (TEB ${esc(String(r.ber || '1e-6').replace('1e-', '10⁻'))})</th><th>Puissance max</th><th>Débit</th><th>Kn</th>${avecGs ? '<th title="Gain système publié (puissance − seuil)">Gain système</th><th title="Puissance − seuil − gain système publié">Contrôle</th>' : ''}<th title="Seuil générique du simulateur, même canal">Seuil générique</th><th title="Seuil de la fiche − seuil générique (à titre indicatif)">Fiche − générique</th></tr></thead><tbody>${r
+            .canal(c)
+            .map((m) => {
+              const e = Number.isFinite(m.gainSysDb) && Number.isFinite(m.ptxDbm) ? m.ptxDbm - m.seuilDbm - m.gainSysDb : null;
+              const x = gl(m);
+              return `<tr data-mod="${esc(m.id)}"><td>${esc(m.id)}</td><td class="num">${v(m.seuilDbm, 1, ' dBm')}</td><td class="num">${v(m.ptxDbm, 1, ' dBm')}</td><td class="num">${v(m.debitMbps, 0, ' Mbit/s')}</td><td class="num">${v(m.kn, 3, '')}</td>${avecGs ? `<td class="num">${v(m.gainSysDb, 1, ' dB')}</td><td class="num rad-ctl ${e === null ? '' : Math.abs(e) <= CAT.TOLERANCE_DB + 1e-9 ? 't-ok' : 't-warn'}">${e === null ? '—' : sg(e)}</td>` : ''}<td class="num">${v(x.seuilGenerique, 1, ' dBm')}</td><td class="num">${sg(x.ecart)}</td></tr>`;
+            })
+            .join('')}</tbody></table>${g ? `<div class="small-muted">Seuils génériques : bruit du ${esc(g.bande || 'récepteur')} (NF ${fmt(g.nfDb, 1)} dB) + C/N requis du simulateur. Écart à titre indicatif : le calcul utilise toujours la fiche.</div>` : ''}`;
+        })
+        .join('') +
+      `<p class="small-muted">Fichier : ${esc(r.fichier || '—')} (${esc(r.format === 'json' ? 'JSON' : 'CSV')})${Number.isFinite(r.xpifDb) ? ` · XPIF ${fmt(r.xpifDb, 1)} dB` : ''}${r.origine ? ' · ' + esc(r.origine) : ''}${r.modifie ? ' · modifiée le ' + esc(new Date(r.modifie).toLocaleDateString('fr-FR')) : ''}${(r.notes || []).length ? '<br>Remarques : ' + r.notes.map(esc).join(' ; ') : ''}</p>`;
+  }
+  async function catListe() {
+    const box = $('#cat-liste');
+    if (!box) return;
+    if (!CAT || !CAT.Stock.disponible()) {
+      box.innerHTML = '<p class="small-muted">Ce navigateur ne permet pas de garder un catalogue sur le poste.</p>';
+      $('#cat-import').disabled = true;
+      return;
+    }
+    let l;
+    try {
+      l = await CAT.Stock.liste();
+    } catch (e) {
+      box.innerHTML = `<p class="small-muted">${esc(e.message)}</p>`;
+      return;
+    }
+    if (!l.length) {
+      box.innerHTML = '<p class="small-muted">Aucune antenne sur ce poste.</p>';
+      $('#cat-diag').innerHTML = '';
+      return;
+    }
+    const ghz = (a) => (a.fMinMHz && a.fMaxMHz && a.fMaxMHz > a.fMinMHz ? `${fmt(a.fMinMHz / 1000, 2)} – ${fmt(a.fMaxMHz / 1000, 2)}` : fmt(a.fMHz / 1000, 3));
+    box.innerHTML = `<table class="data-table mnt-table cat-table"><thead><tr><th>Fabricant</th><th>Modèle</th><th>Fréquence (GHz)</th><th>Gain</th><th>Ouverture H / V</th><th>Avant / arrière</th><th>Pol.</th><th>Diagrammes</th><th></th></tr></thead><tbody>${l
+      .map(
+        (a) =>
+          `<tr data-id="${esc(a.id)}" class="cat-ligne" title="Afficher le diagramme"><td>${esc(a.fabricant || '—')}</td><td>${esc(a.modele)}</td><td class="num">${ghz(a)}</td><td class="num">${fmt(a.gainDbi, 1)} dBi</td><td class="num">${Number.isFinite(a.ouvertureH) ? fmt(a.ouvertureH, 1) : '—'} / ${Number.isFinite(a.ouvertureV) ? fmt(a.ouvertureV, 1) : '—'} °</td><td class="num">${Number.isFinite(a.avantArriere) ? fmt(a.avantArriere, 0) + ' dB' : '—'}</td><td>${esc(a.polarisation || '—')}</td><td>${esc(Object.keys(a.diagrammes || {}).join(', '))}</td><td class="cat-actions"><button class="btn btn-xs btn-ghost cat-modif" title="Modifier le fabricant, le modèle, le gain, les fréquences, la polarisation">Modifier</button><button class="btn btn-xs btn-ghost cat-dupl" title="Créer une copie sous un autre nom de modèle">Dupliquer</button><button class="btn btn-xs btn-ghost cat-export" title="Enregistrer le fichier de l’antenne (.msi, ou NSMA .ant si elle a des coupes de polarisation croisée)">Exporter</button><button class="btn btn-xs btn-ghost cat-suppr" title="Supprimer cette antenne du poste">Supprimer</button></td></tr>`
+      )
+      .join('')}</tbody></table><div class="small-muted">Total : ${l.length} antenne(s). Cliquez sur une ligne pour voir son diagramme. Pour l’utiliser dans un bond, choisissez-la dans les paramètres de l’antenne (« Modèle »).</div>`;
+    $$('.cat-ligne', box).forEach((tr) =>
+      tr.addEventListener('click', (e) => {
+        if (e.target.closest('.cat-actions')) return;
+        const f = l.find((x) => x.id === tr.dataset.id);
+        if (f) catDiagramme(new CAT.Antenne(f));
+      })
+    );
+    const antDe = (b) => new CAT.Antenne(l.find((x) => x.id === b.closest('tr').dataset.id));
+    $$('.cat-modif', box).forEach((b) => b.addEventListener('click', () => catModifier(antDe(b))));
+    $$('.cat-dupl', box).forEach((b) => b.addEventListener('click', () => catDupliquer('antenne', antDe(b))));
+    $$('.cat-export', box).forEach((b) =>
+      b.addEventListener('click', () => {
+        const x = CAT.exporterAntenne(antDe(b));
+        catTelecharger(x.nom, x.texte, 'text/plain');
+        log(`Catalogue : antenne exportée (${x.nom}, format ${x.format === 'msi' ? 'Planet .msi' : 'NSMA'}).`, 'info');
+      })
+    );
+    $$('.cat-suppr', box).forEach((b) =>
+      b.addEventListener('click', async () => {
+        const id = b.closest('tr').dataset.id;
+        if (!confirm(`Supprimer l’antenne « ${id} » de ce poste ?`)) return;
+        try {
+          await CAT.Stock.supprimer(id);
+          CAT.magasin.retirer(id);
+          log(`Catalogue : antenne ${id} supprimée de ce poste.`, 'info');
+          catChangees();
+        } catch (e) {
+          toast('Suppression impossible : ' + e.message, 'error');
+        }
+        catListe();
+        eqProjet();
+      })
+    );
+  }
+  /** Formulaire de modification d'une antenne du poste (les diagrammes ne changent pas). */
+  function catModifier(a) {
+    const box = $('#cat-diag');
+    if (!box || !a) return;
+    const ch = (cls, lab, v, unit, ph) => `<div class="field"><label>${lab}</label><div class="inline"><input type="text" class="${cls}" value="${esc(v)}"${ph ? ` placeholder="${esc(ph)}"` : ''}>${unit ? `<span class="unit">${unit}</span>` : ''}</div></div>`;
+    box.innerHTML = `<div class="section-title">Modifier l’antenne : ${esc(a.id)}</div><div class="cat-form">
+      ${ch('cat-f-fab', 'Fabricant', a.fabricant || '')}${ch('cat-f-mod', 'Modèle', a.modele)}${ch('cat-f-gain', 'Gain maximal', nbAff(a.gainDbi), 'dBi')}
+      ${ch('cat-f-f', 'Fréquence du diagramme', nbAff(a.fMHz), 'MHz')}${ch('cat-f-fmin', 'Fréquence basse', nbAff(a.fMinMHz), 'MHz')}${ch('cat-f-fmax', 'Fréquence haute', nbAff(a.fMaxMHz), 'MHz')}
+      ${ch('cat-f-pol', 'Polarisation', a.polarisation || '', '', 'V, H, double…')}${ch('cat-f-com', 'Commentaire', a.commentaire || '')}
+      <div class="inline" style="margin-top:8px"><button class="btn btn-xs btn-accent cat-f-ok">Enregistrer</button><button class="btn btn-xs btn-ghost cat-f-annuler">Annuler</button><span class="small-muted cat-f-etat"></span></div>
+      <p class="small-muted">L’identifiant « ${esc(a.id)} » est conservé. Les diagrammes de rayonnement ne se modifient pas ici : importez de nouveau le fichier du constructeur.</p></div>`;
+    $('.cat-f-annuler', box).addEventListener('click', () => catDiagramme(a));
+    $('.cat-f-ok', box).addEventListener('click', async () => {
+      try {
+        const v = (c) => $('.' + c, box).value;
+        const n = CAT.modifierAntenne(a, { fabricant: v('cat-f-fab').trim(), modele: v('cat-f-mod').trim(), gainDbi: nbSaisi(v('cat-f-gain')), fMHz: nbSaisi(v('cat-f-f')), fMinMHz: nbSaisi(v('cat-f-fmin')), fMaxMHz: nbSaisi(v('cat-f-fmax')), polarisation: v('cat-f-pol').trim(), commentaire: v('cat-f-com').trim() });
+        await catGarder('antenne', n, 'modifiée');
+        catDiagramme(n);
+      } catch (e) {
+        $('.cat-f-etat', box).textContent = 'Refusé : ' + e.message.replace(/^antenne « [^»]*» : /, '') + '.';
+      }
+    });
+  }
+  /** Diagramme polaire (0 à −40 dB) de la coupe horizontale : copolarisation, et polarisation croisée si le fichier la donne. */
+  function catDiagramme(a) {
+    const box = $('#cat-diag');
+    if (!box) return;
+    const R = 120;
+    const cx = 140;
+    const cy = 140;
+    const DYN = 40;
+    const coupes = [
+      [a.diagrammes.H ? 'H' : a.diagrammes.HH ? 'HH' : a.diagrammes.VV ? 'VV' : null, 'copolarisation', '#0e7490', ''],
+      [a.diagrammes.HV ? 'HV' : a.diagrammes.VH ? 'VH' : null, 'polarisation croisée', '#d97706', '4 3'],
+    ].filter((c) => c[0]);
+    const trace = ([c, , coul, tir]) => {
+      const pts = [];
+      for (let ang = 0; ang <= 360; ang += 0.5) {
+        const at = Math.min(DYN, a.attenuation(c, ang));
+        const r = R * (1 - at / DYN);
+        const th = ((ang - 90) * Math.PI) / 180;
+        pts.push(`${(cx + r * Math.cos(th)).toFixed(1)},${(cy + r * Math.sin(th)).toFixed(1)}`);
+      }
+      return `<polyline points="${pts.join(' ')}" fill="none" stroke="${coul}" stroke-width="1.6"${tir ? ` stroke-dasharray="${tir}"` : ''}/>`;
+    };
+    const cercles = [0, 10, 20, 30].map((d) => `<circle cx="${cx}" cy="${cy}" r="${(R * (1 - d / DYN)).toFixed(1)}" fill="none" stroke="#94a3b8" stroke-width="0.6"/><text x="${cx + 3}" y="${(cy - R * (1 - d / DYN) + 10).toFixed(1)}" font-size="9" fill="#64748b">−${d} dB</text>`).join('');
+    const rayons = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((g) => {
+      const th = ((g - 90) * Math.PI) / 180;
+      return `<line x1="${cx}" y1="${cy}" x2="${(cx + R * Math.cos(th)).toFixed(1)}" y2="${(cy + R * Math.sin(th)).toFixed(1)}" stroke="#cbd5e1" stroke-width="0.5"/><text x="${(cx + (R + 11) * Math.cos(th) - 8).toFixed(1)}" y="${(cy + (R + 11) * Math.sin(th) + 3).toFixed(1)}" font-size="9" fill="#64748b">${g}°</text>`;
+    });
+    const at = (ang) => a.attenuation(coupes[0][0], ang);
+    box.innerHTML = `<div class="section-title">Diagramme horizontal : ${esc(a.fabricant || '')} ${esc(a.modele)}</div>
+      <div class="inline" style="align-items:flex-start;gap:16px"><svg class="cat-polaire" viewBox="0 0 280 280" width="280" height="280" style="background:#fff;border-radius:6px">${cercles}${rayons.join('')}${coupes.map(trace).join('')}</svg>
+      <div class="small-muted">${coupes.map(([c, l, coul, tir]) => `<div><span style="display:inline-block;width:22px;border-top:2px ${tir ? 'dashed' : 'solid'} ${coul};vertical-align:middle"></span> ${esc(l)} (coupe ${esc(c)})</div>`).join('')}
+      <p>Gain maximal : <b>${fmt(a.gainDbi, 1)} dBi</b> à ${fmt(a.fMHz / 1000, 3)} GHz (parabole équivalente : Ø ≈ ${fmt(a.diametreEquivalentM(), 2)} m).<br>Affaiblissement à 5° : ${fmt(at(5), 1)} dB ; à 30° : ${fmt(at(30), 1)} dB ; à 180° : ${fmt(at(180), 1)} dB.${a.diagrammes.HV || a.diagrammes.VH ? `<br>Polarisation croisée dans l’axe : ${fmt(a.attenuation(a.diagrammes.HV ? 'HV' : 'VH', 0), 1)} dB (XPD de l’antenne).` : ''}</p>
+      <p>Fichier : ${esc(a.fichier || '—')} (${esc(a.format === 'nsma' ? 'NSMA' : 'Planet .msi')})${a.commentaire ? ' — ' + esc(a.commentaire) : ''}${a.origine ? ' · ' + esc(a.origine) : ''}${a.modifie ? ' · modifiée le ' + esc(new Date(a.modifie).toLocaleDateString('fr-FR')) : ''}</p></div></div>`;
+  }
+  async function importerCatalogue(files) {
+    const etat = $('#cat-etat');
+    const dire = (t) => etat && (etat.textContent = t);
+    dire('Lecture…');
+    let n = 0;
+    try {
+      const { antennes, radios, ignores } = await CAT.lire(await Promise.all(files.map(async (f) => ({ nom: f.name, octets: new Uint8Array(await f.arrayBuffer()) }))));
+      for (const a of antennes) {
+        a.importe = new Date().toISOString();
+        await CAT.Stock.enregistrer(a);
+        CAT.magasin.retirer(a.id);
+        log(`Catalogue : antenne ${a.fabricant || ''} ${a.modele} importée (${fmt(a.gainDbi, 1)} dBi à ${fmt(a.fMHz / 1000, 3)} GHz, diagrammes ${Object.keys(a.diagrammes).join(', ')}).`, 'ok');
+        n++;
+      }
+      let nr = 0;
+      for (const r of radios) {
+        r.importe = new Date().toISOString();
+        await CAT.Stock.radios.enregistrer(r);
+        CAT.magasin.retirerRadio(r.id);
+        log(`Catalogue : fiche radio ${r.fabricant || ''} ${r.modele} importée (canaux ${r.largeurs().join(', ')} MHz${(r.notes || []).length ? ' ; ' + r.notes.join(' ; ') : ''}).`, 'ok');
+        nr++;
+      }
+      for (const x of ignores) log(`Catalogue : ${x}.`, 'info');
+      const quoi = nr ? `${n} antenne(s) et ${nr} fiche(s) radio importée(s)` : `${n} antenne(s) importée(s)`;
+      dire(`${quoi}.${ignores.length ? ` ${ignores.length} fichier(s) non lu(s) : voir le journal.` : ''}`);
+      toast(`${quoi}.`, 'ok');
+      if (n || nr) catChangees();
+    } catch (e) {
+      dire('Refusé : ' + e.message + '.');
+      log('Catalogue : ' + e.message + '.', 'error');
+      toast('Import refusé : voir le journal.', 'error');
+    }
+    catRafraichir();
+  }
   async function uitResume() {
     const el = $('#uit-resume');
     if (!el) return;
@@ -3456,15 +4043,20 @@
   function modTable(bud) {
     const act = bud.activeModulation;
     const maxIdx = bud.thresholds.findIndex((t) => t.id === bud.maxModulation.id);
+    // Fiche radio du constructeur : écart de puissance d'émission de chaque modulation (par rapport à la modulation maximale)
+    const ptx = bud.thresholds.some((t) => t.deltaTxDb);
+    const fiche = bud.thresholds.some((t) => t.fiche);
+    const ko = (t) => (t.deltaTxDb ? RP.combineSnrDb(bud.snr + t.deltaTxDb, bud.ciXpolDb, bud.ciExtDb === null ? null : bud.ciExtDb + t.deltaTxDb) : bud.sinr) < t.snr;
     return (
-      '<table class="data-table"><thead><tr><th>Modulation</th><th>C/N requis</th><th>Seuil</th><th>Débit</th></tr></thead><tbody>' +
+      `<table class="data-table"><thead><tr><th>Modulation</th><th>C/N requis</th><th>Seuil${fiche ? ' (fiche)' : ''}</th>${ptx ? '<th>Ptx</th>' : ''}<th>Débit</th></tr></thead><tbody>` +
       bud.thresholds
         .map((t, i) => {
-          const cls = act && t.id === act.id ? 'active-row' : i > maxIdx || bud.sinr < t.snr ? 'ko' : '';
-          return `<tr class="${cls}"><td>${t.id}</td><td class="num">${fmt(t.snr, 1)} dB</td><td class="num">${fmt(t.thresholdDbm, 1)} dBm</td><td class="num">${fmt(t.capacityMbps * (bud.capacityMbps && act ? bud.capacityMbps / act.capacityMbps : 1), 0)}</td></tr>`;
+          const cls = act && t.id === act.id ? 'active-row' : i > maxIdx || ko(t) ? 'ko' : '';
+          return `<tr class="${cls}"><td>${esc(t.id)}</td><td class="num">${fmt(t.snr, 1)} dB</td><td class="num">${fmt(t.thresholdDbm, 1)} dBm</td>${ptx ? `<td class="num">${t.deltaTxDb ? (t.deltaTxDb > 0 ? '+' : '−') + fmt(Math.abs(t.deltaTxDb), 1) + ' dB' : '—'}</td>` : ''}<td class="num">${fmt(t.capacityMbps * (bud.capacityMbps && act ? bud.capacityMbps / act.capacityMbps : 1), 0)}</td></tr>`;
         })
         .join('') +
-      '</tbody></table>'
+      '</tbody></table>' +
+      (fiche || ptx ? '<p class="small-muted">Seuils, débits et puissances de la fiche radio du constructeur ; Ptx : écart de puissance d’émission de la modulation par rapport à la modulation maximale.</p>' : '')
     );
   }
 
@@ -4408,7 +5000,8 @@
       URL.revokeObjectURL(a.href);
       a.remove();
     }, 500);
-    log('Topologie sauvegardée : ' + a.download, 'ok');
+    const eq = data.equipements;
+    log('Topologie sauvegardée : ' + a.download + (eq ? ` (avec ${eq.antennes.length} antenne(s) et ${eq.radios.length} fiche(s) radio des constructeurs)` : S.topo.settings.sansEquipements && MBV.Catalogue && MBV.Catalogue.equipementsDe(S.topo) ? ' (sans les équipements des constructeurs, à importer sur le poste qui l’ouvrira)' : ''), 'ok');
     stat('save');
   }
   /** Après ouverture d'un fichier : ce qui a été écarté, corrigé, ou calculé avec un autre moteur. */
@@ -5008,6 +5601,7 @@
     mode: () => S.mode,
     analysis: () => S.analysis,
     settings: () => S.topo.settings,
+    topo: () => S.topo,
     /* --- Pannes (mode Dépannage) --- */
     faultCtx: () => faultCtx(),
     injectFault(q, type, hidden = true) {

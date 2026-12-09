@@ -2579,6 +2579,144 @@
     },
   });
 
+  /* --- TP 23 : équipements des constructeurs (phase 4, étape 6) --- */
+  const bond23 = (api) => st(api, 'ANT-CENTRE', 'ANT-ZI');
+  const ID_SAISIE23 = 'TP 23/RADIO-18 (saisie)';
+  /** Fiche radio « saisie par le bureau d'études » : RADIO-18 de démonstration, seuil 1024QAM (28 MHz) mal recopié (−65 au lieu de −63 dBm). */
+  function saisie23(juste) {
+    const K = MBV.Catalogue;
+    const o = K.ficheRadio(K.demonstration().radios[0]);
+    delete o.id;
+    o.fabricant = 'TP 23';
+    o.modele = 'RADIO-18 (saisie)';
+    o.fichier = 'fiche saisie par le bureau d’études';
+    o.canaux['28'] = o.canaux['28'].map((m) => (m.id === '1024QAM' ? Object.assign({}, m, { seuilDbm: juste ? -63 : -65 }) : m));
+    return JSON.parse(JSON.stringify(K.ficheRadio(K.radioDeFiche(o))));
+  }
+  const copie23 = (api) => (MBV.Catalogue && api.topo ? MBV.Catalogue.duProjet(api.topo(), 'radio', ID_SAISIE23) : null);
+  const antDemo23 = (api) => ['ANT-CENTRE', 'ANT-ZI'].map((n) => (api.node(n) || { props: {} }).props.catalogueId || '');
+  LABS.push({
+    id: 'tp23',
+    
+    num: 'TP 23',
+    title: 'Équipements des constructeurs : fiche radio, antennes et contrôle à ± 0,5 dB',
+    subtitle: 'Bond FH de 9,5 km à 18 GHz : fiche radio saisie, catalogue de démonstration, objectif de disponibilité',
+    duration: '3 h',
+    tags: ['fh'],
+    mode: 'design',
+    level: 'Master / Ingénieur',
+    context:
+      '<p>Un bureau d’études raccorde une <b>zone industrielle</b> au <b>site central</b> d’un opérateur par un faisceau hertzien de <b>9,5 km à 18 GHz</b> (canal de 28 MHz, 1024QAM, paraboles de 0,6 m, objectif de disponibilité <b>99,95 %</b> en 1024QAM). Un technicien a recopié la documentation du constructeur dans une <b>fiche radio</b> : seuils de réception à TEB 10⁻⁶, puissance d’émission, débit et <b>gain système</b> de chaque modulation. La fiche est enregistrée dans le projet. Vous devez vérifier cette saisie, remplacer les antennes génériques par des antennes de catalogue, puis valider l’objectif.</p><p class="small-muted">Les équipements utilisés sont ceux du <b>catalogue de démonstration</b> du simulateur : valeurs typiques, pas celles d’un constructeur réel.</p>',
+    objectives: [
+      'Lire une fiche radio de constructeur : seuil à TEB 10⁻⁶, puissance par modulation, débit, gain système.',
+      'Contrôler une saisie à ± 0,5 dB grâce au gain système publié, et mesurer l’effet d’une faute de saisie sur la conclusion d’une étude.',
+      'Utiliser un diagramme d’antenne de catalogue (gain, ouverture, XPD) à la place du modèle générique.',
+      'Atteindre un objectif de disponibilité avec des équipements réels et justifier le choix.',
+      'Comprendre pourquoi le fichier du projet garde une copie des équipements (mêmes résultats sur tous les postes).',
+    ],
+    releves: [
+      ['RSL, marge 1024QAM et disponibilité avec la fiche saisie', 'dBm / dB / %'],
+      ['Modulation et écart signalés par le contrôle ± 0,5 dB', 'dB'],
+      ['Marge et disponibilité après correction', 'dB / %'],
+      ['Gain de l’antenne générique / de catalogue (0,6 m, 18 GHz)', 'dBi'],
+      ['Configuration retenue et disponibilité finale', '%'],
+      ['Seuil de la fiche − seuil générique (1024QAM)', 'dB'],
+    ],
+    steps: [
+      {
+        title: 'Le bilan avec la fiche saisie',
+        html: '<p>Sélectionnez le bond <b>ANT-CENTRE ↔ ANT-ZI</b>, onglet <b>Bilan de liaison</b>. Les deux ODU utilisent la fiche radio <b>RADIO-18 (saisie)</b> enregistrée dans le projet : lisez le message d’information du bilan. Relevez la puissance émise, le RSL, le seuil de la modulation 1024QAM, la marge et la disponibilité annuelle.</p>',
+        question: 'Pourquoi la puissance émise n’est-elle pas la puissance réglée sur l’ODU (22 dBm) ? L’objectif de 99,95 % est-il atteint ?',
+        check: (api) => {
+          const s = bond23(api);
+          if (!s || !s.availability) return { ok: false, msg: 'Bond introuvable.' };
+          const a = s.availability.ab;
+          return { ok: !!api.stats().tab_budget, msg: `Marge ${f(s.budgets.ab.fadeMarginRef, 1)} dB · disponibilité ${dispoTxt(a)}${api.stats().tab_budget ? '' : ' · ouvrez l’onglet Bilan de liaison'}` };
+        },
+      },
+      {
+        title: 'Contrôler la saisie à ± 0,5 dB',
+        html: '<p>Cliquez sur le <b>fond du canevas</b>, puis <b>Gérer les catalogues…</b>. Dans le tableau <b>Équipements du projet</b>, la fiche est <b>absente de ce poste</b> : cliquez sur <b>Ajouter au poste</b>. Elle apparaît dans la liste des fiches radio : cliquez sur sa ligne pour afficher son détail.</p><div class="formula">Gain système publié = Ptx − Seuil   (contrôle : |Ptx − Seuil − Gain système| ≤ 0,5 dB)</div>',
+        question: 'Quelle modulation le contrôle signale-t-il, avec quel écart ? Quelle est la valeur la plus probable du seuil ? Pourquoi une tolérance de 0,5 dB, et pas 0 ?',
+        check: (api) => {
+          const K = MBV.Catalogue;
+          const r = K && K.magasin.trouverRadio(ID_SAISIE23);
+          const vu = !!api.stats().rad_detail;
+          return { ok: !!r && vu, msg: !r ? 'Ajoutez la fiche du projet au poste (Gérer les catalogues… → Équipements du projet).' : !vu ? 'Affichez le détail de la fiche (clic sur sa ligne).' : `Contrôle : ${K.controleGainSysteme(r).ko} écart(s) de plus de 0,5 dB.` };
+        },
+      },
+      {
+        title: 'Corriger la fiche',
+        html: '<p>Dans la liste des fiches radio, cliquez sur <b>Modifier</b> pour la fiche <b>RADIO-18 (saisie)</b>, corrigez le seuil fautif et enregistrez. Acceptez de <b>remplacer aussi la copie du projet</b> : sinon le calcul garde l’ancienne copie. Revenez au bilan du bond.</p>',
+        question: 'Que deviennent la marge et la disponibilité ? Quelle aurait été la conséquence d’une étude rendue avec la fiche fautive ?',
+        check: (api) => {
+          const c = copie23(api);
+          if (!c) return { ok: false, msg: 'Copie de la fiche absente du projet.' };
+          const x = MBV.Catalogue.controleGainSysteme(c);
+          return { ok: x.n === 16 && x.ko === 0, msg: x.ko ? `Copie du projet : ${x.ko} écart(s) de plus de 0,5 dB (corrigez la fiche et remplacez la copie du projet).` : x.n < 16 ? 'Le gain système doit rester renseigné pour toutes les modulations.' : 'Copie du projet conforme à ± 0,5 dB.' };
+        },
+      },
+      {
+        title: 'Des antennes de catalogue',
+        html: '<p>Dans <b>Gérer les catalogues…</b>, cliquez sur <b>Ajouter le catalogue de démonstration</b>. Cliquez sur l’antenne <b>PAR-0,6-18</b> pour voir son diagramme. Sélectionnez ensuite chaque antenne du bond et choisissez ce modèle dans le paramètre <b>Modèle (catalogue constructeur)</b>.</p>',
+        question: 'Comparez le gain de l’antenne générique de 0,6 m et celui de l’antenne du catalogue à 18 GHz. Que donne en plus le diagramme du constructeur (ouverture, avant / arrière, polarisation croisée) ? Quel effet sur le bilan ?',
+        check: (api) => {
+          const ids = antDemo23(api);
+          const K = MBV.Catalogue;
+          const ok = ids.every((id) => K && K.estDemo({ id }) && /@18700$/.test(id));
+          return { ok, msg: ok ? `Antennes : ${ids.join(' / ')}` : 'Choisissez une antenne du catalogue de démonstration (18 GHz) aux deux extrémités.' };
+        },
+      },
+      {
+        title: 'Atteindre 99,95 %',
+        html: '<p>Cherchez une configuration qui atteint l’objectif <b>avec les antennes du catalogue</b> et la fiche corrigée : antenne plus grande (<b>PAR-1,2-18</b> : pensez à mettre aussi le diamètre de l’antenne à 1,2 m pour le dessin et le pylône), modulation maximale plus basse sur les IDU… Relevez chaque essai.</p>',
+        question: 'Présentez vos essais (configuration, marge, disponibilité, débit). Quelle solution recommandez-vous au client, et pourquoi ?',
+        check: (api) => {
+          const s = bond23(api);
+          const a = s && s.availability ? s.availability.ab : null;
+          const K = MBV.Catalogue;
+          const c = copie23(api);
+          const juste = !!c && K.controleGainSysteme(c).ko === 0;
+          const cat = antDemo23(api).every((id) => K && K.estDemo({ id }));
+          return { ok: !!a && a.meets && juste && cat, msg: a ? `Disponibilité ${dispoTxt(a)}${a.meets ? ' ≥ 99,95 % ✔' : ' < objectif'}${juste ? '' : ' · fiche non corrigée'}${cat ? '' : ' · antennes génériques'}` : 'Bond introuvable.' };
+        },
+      },
+      {
+        title: 'Fiche et modèle générique, copie dans le projet',
+        html: '<p>Affichez de nouveau le détail de la fiche radio : la colonne <b>Fiche − générique</b> compare chaque seuil à celui du modèle générique du simulateur (bruit du récepteur de 18 GHz + C/N requis). Enregistrez enfin le projet : le fichier garde une <b>copie</b> de la fiche et des antennes (tableau <b>Équipements du projet</b>).</p>',
+        question: 'De combien la fiche diffère-t-elle du modèle générique ? Comment l’expliquez-vous ? Pourquoi le fichier du projet garde-t-il une copie des équipements ?',
+        check: (api) => {
+          const K = MBV.Catalogue;
+          const e = K && api.topo ? K.equipementsDe(api.topo()) : null;
+          const ok = !!e && e.radios.length === 1 && e.antennes.length >= 1;
+          return { ok, msg: ok ? `Fichier du projet : ${e.antennes.length} antenne(s) et ${e.radios.length} fiche(s) radio copiées.` : 'Les équipements du catalogue doivent être utilisés par le projet.' };
+        },
+      },
+    ],
+    conclusion:
+      '<p>Un logiciel de planification ne vaut que par ses données d’entrée. Une fiche de constructeur mal recopiée de 2 dB a suffi à faire déclarer conforme un bond qui ne l’était pas. Contrôler la saisie à <b>± 0,5 dB</b> (gain système, exemple de bilan du constructeur), utiliser les vrais diagrammes d’antenne et garder une copie des équipements dans le projet sont les trois réflexes d’un ingénieur de transmission.</p>',
+    build() {
+      const nodes = [];
+      const links = [];
+      nodes.push(N('tower', 'Site Centre', 100, 560, { heightM: 35, groundM: 430 }), N('tower', 'Site Zone industrielle', 1100, 560, { heightM: 35, groundM: 440 }));
+      const odu = { band: '18', txPowerDbm: 22, channelMHz: 28, lossDb: 0.3, radioId: ID_SAISIE23 };
+      fhSite(nodes, links, 'Site Centre', 'CENTRE', 100, 560, 'left', odu, { diameterM: 0.6, polarization: 'V', heightM: 30 }, { maxMod: '1024QAM' });
+      fhSite(nodes, links, 'Site Zone industrielle', 'ZI', 1100, 560, 'right', Object.assign({}, odu), { diameterM: 0.6, polarization: 'V', heightM: 30 }, { maxMod: '1024QAM' });
+      links.push(Lk('ANT-CENTRE', 'ANT-ZI', { protection: '1+0' }));
+      nodes.push(N('router', 'Routeur Centre', 40, 700, { loopback: '10.255.0.1' }), N('router', 'Routeur ZI', 1160, 700, { loopback: '10.255.0.2' }));
+      links.push(Lk('IDU-CENTRE', 'Routeur Centre'), Lk('IDU-ZI', 'Routeur ZI'));
+      nodes.push(N('server', 'Cœur réseau', 40, 830, { ip: '10.0.0.1' }), N('pc', 'Entreprises ZI', 1160, 830, { ip: '10.0.0.30' }));
+      links.push(Lk('Routeur Centre', 'Cœur réseau'), Lk('Routeur ZI', 'Entreprises ZI'));
+      return {
+        settings: { scaleKm: 0.475, rainMmH: 0, climate: 'soudanien', availObjective: 99.95 },
+        nodes,
+        links,
+        flows: [Fl('Entreprises ZI', 'Cœur réseau', 150, 'data', 'Trafic des entreprises')],
+        equipements: { antennes: [], radios: [saisie23(false)] },
+      };
+    },
+  });
+
   /* --- Direct-to-Device : scénarios d'usage opérateur mobile --- */
   /**
    * Cœur d'un opérateur mobile : cœur EPC/5GC, serveur, station sol NTN (fibre) et,

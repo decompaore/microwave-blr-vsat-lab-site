@@ -3706,3 +3706,20 @@ figure.f-fig figcaption {
   color: var(--t-err);
   min-height: 1.2em;
 }
+
+/* Catalogues constructeurs : équipements du projet, modification des fiches (phase 4, étape 4) */
+.eq-table .t-warn {
+  color: var(--t-warn);
+}
+.eq-table .t-err {
+  color: var(--t-err);
+}
+.cat-actions {
+  white-space: nowrap;
+}
+.cat-actions .btn + .btn {
+  margin-left: 2px;
+}
+.rad-edit input {
+  width: 6.5em;
+}

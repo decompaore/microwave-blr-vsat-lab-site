@@ -14,7 +14,7 @@
  *     Les fonctions relisent `etat` à chaque appel : plusieurs modèles peuvent
  *     coexister (un par projet).
  *
- * Dépend de : radio_physics.js, d2d_physics.js, pannes.js (types connus), terrain.js (relief réel, facultatif) ; moteur.js (version, à l'enregistrement). Fonctionne sous Node.
+ * Dépend de : radio_physics.js, d2d_physics.js, pannes.js (types connus), terrain.js (relief réel, facultatif), catalogue.js (équipements du projet, format 5) ; moteur.js (version, à l'enregistrement). Fonctionne sous Node.
  * ===================================================================== */
 (function (root) {
   'use strict';
@@ -276,11 +276,11 @@
   }
 
   const FORMAT = 'mbv-lab';
-  const VERSION = 4; // version du format de fichier (augmentée quand une migration devient nécessaire)
+  const VERSION = 5; // version du format de fichier (augmentée quand une migration devient nécessaire)
 
   /** Projet → objet enregistrable en JSON (historique, session, examen). */
   function ecrire(topo) {
-    return {
+    const j = {
       format: FORMAT,
       version: VERSION,
       settings: JSON.parse(JSON.stringify(topo.settings)),
@@ -288,12 +288,18 @@
       links: topo.links.map((l) => ({ id: l.id, a: l.a, b: l.b, medium: l.medium, props: JSON.parse(JSON.stringify(l.props || {})) })),
       flows: JSON.parse(JSON.stringify(topo.flows)),
     };
+    // Format 5 : copie des antennes et fiches radio utilisées (absente si le projet n'en utilise aucune)
+    const K = MBV.Catalogue;
+    const eq = K && K.equipementsDe ? K.equipementsDe(topo) : null;
+    if (eq) j.equipements = eq;
+    return j;
   }
 
   /** Projet → fichier : en plus, version du moteur et méthodes de calcul (champs ignorés par les anciennes versions). */
   function enregistrer(topo, date = new Date()) {
     const j = ecrire(topo);
     const MO = MBV.Moteur || {};
+    if (topo.settings.sansEquipements === true) delete j.equipements; // réglage du projet : fichier sans données des constructeurs
     const { format, version, ...reste } = j;
     return Object.assign({ format, version, application: { moteur: MO.VERSION || '', methodes: MO.methodes ? MO.methodes(topo.settings) : Object.assign({}, MO.METHODES), enregistreLe: date.toISOString() } }, reste);
   }
@@ -342,6 +348,8 @@
     2: (j) => j,
     // Version 4 : réglage « modeles » (pédagogiques ou UIT complets) ; absent = pédagogiques, résultats inchangés
     3: (j) => j,
+    // Version 5 : copie des antennes et fiches radio du projet (« equipements ») ; absente = catalogue du poste, résultats inchangés
+    4: (j) => j,
   };
   const RELIEFS = ['dessine', 'reel'];
   const MODELES = ['pedagogique', 'uit'];
@@ -407,6 +415,19 @@
     if (topo.settings.modeles !== undefined && !MODELES.includes(topo.settings.modeles)) {
       delete topo.settings.modeles;
       avertissements.push('Modèles de propagation illisibles : modèles pédagogiques rétablis.');
+    }
+    if (topo.settings.sansEquipements !== undefined && typeof topo.settings.sansEquipements !== 'boolean') {
+      delete topo.settings.sansEquipements;
+      avertissements.push('Réglage « équipements dans le fichier » illisible : équipements inclus.');
+    }
+    // Format 5 : équipements du projet (antennes, fiches radio), contrôlés comme à l'import
+    if (json.equipements !== undefined) {
+      const K = MBV.Catalogue;
+      if (!K || !K.lireEquipements) avertissements.push('Équipements du projet ignorés (catalogue indisponible) : modèles génériques.');
+      else {
+        const eq = K.lireEquipements(json.equipements, avertissements);
+        if (eq && (eq.antennes.length || eq.radios.length)) topo.equipements = eq;
+      }
     }
     const M = modele({ topo, t: 0, cable: opts.cable || 'ethernet' });
     const ignores = [];
