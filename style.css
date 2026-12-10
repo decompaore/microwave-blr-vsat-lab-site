@@ -832,6 +832,24 @@ body:not([data-mode='diag']) .diag-only {
   border-color: var(--muted);
   border-top-style: dotted;
 }
+/* Mention de la source du fond de carte (OpenStreetMap) */
+.carte-attribution {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  max-width: 40%;
+  text-align: right;
+  padding: 3px 8px;
+  background: var(--overlay);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 10.5px;
+  color: var(--text-2);
+  pointer-events: none;
+}
+.carte-attribution[hidden] {
+  display: none;
+}
 .canvas-hint {
   position: absolute;
   left: 50%;
@@ -3723,3 +3741,71 @@ figure.f-fig figcaption {
 .rad-edit input {
   width: 6.5em;
 }
+
+/* Mesures de terrain (relevés RSL) : fenêtre plus large, nombres sur une ligne */
+.modal-box.modal-small:has(.mnt.mesures) {
+  max-width: 900px;
+}
+.mesures .data-table td.num {
+  white-space: nowrap;
+}
+.mesures .mes-erreurs {
+  margin: 4px 0 0 18px;
+  padding: 0;
+}
+
+/* Mesures en roulant : points sur le plan, légende, graphiques */
+.dt-legende {
+  position: absolute;
+  right: 10px;
+  top: 44px;
+  padding: 6px 9px;
+  background: var(--overlay);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--text-2);
+  pointer-events: none;
+}
+.dt-legende[hidden] {
+  display: none;
+}
+.dt-cle {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+.dt-points circle {
+  stroke: rgba(0, 0, 0, 0.45);
+  stroke-width: 0.4px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.dt-c0 { fill: #16a34a; background: #16a34a; }
+.dt-c1 { fill: #84cc16; background: #84cc16; }
+.dt-c2 { fill: #eab308; background: #eab308; }
+.dt-c3 { fill: #f97316; background: #f97316; }
+.dt-c4 { fill: #dc2626; background: #dc2626; }
+.dt-e0 { fill: #1d4ed8; background: #1d4ed8; }
+.dt-e1 { fill: #60a5fa; background: #60a5fa; }
+.dt-e2 { fill: #16a34a; background: #16a34a; }
+.dt-e3 { fill: #f97316; background: #f97316; }
+.dt-e4 { fill: #dc2626; background: #dc2626; }
+.dt-ex { fill: #94a3b8; }
+.dt-graphe {
+  background: #fff;
+  border-radius: 6px;
+  font-size: 9px;
+  fill: #475569;
+}
+.dt-graphe .dt-grille { stroke: #e2e8f0; stroke-width: 0.6; }
+.dt-graphe .dt-bande { fill: #cbd5e1; opacity: 0.45; }
+.dt-graphe .dt-diag { stroke: #334155; stroke-width: 1; stroke-dasharray: 4 3; }
+.dt-graphe .dt-moy { stroke: #0e7490; stroke-width: 1.6; }
+.dt-graphe .dt-nuage circle { fill: #0e7490; opacity: 0.55; }
+.dt-graphe .dt-barre { fill: #94a3b8; }
+.dt-graphe .dt-barre.ok { fill: #16a34a; }

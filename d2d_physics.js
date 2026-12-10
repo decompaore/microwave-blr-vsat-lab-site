@@ -1042,6 +1042,10 @@
      *   rural ouvert : L = L_urbain − 4,78·(log f)² + 18,33·log f − 40,94
      *   suburbain    : L = L_urbain − 2·(log(f/28))² − 5,4
      *   RSRP = P_tx − 10·log(12·N_RB) + G_bts − L_câbles − L − M_SF + G_term − L_corps − L_env
+     * Options des mesures en roulant (absentes : calcul inchangé) : mediane (M_SF = 0, valeur médiane
+     * des emplacements), recepteur { gainDbi, pertesDb } (antenne de mesure à la place du terminal).
+     * Option recalage { a, b, dMinKm, dMaxKm } (modèle recalé sur des mesures de terrain) : correction
+     * C = a + b·log10(d), d borné à la plage des mesures, ajoutée au RSRP (écart mesure − calcul).
      */
     terrestrialCell(o = {}) {
       const band = D2D.getBand(o.band || 'B20');
@@ -1059,19 +1063,25 @@
       const slope = 44.9 - 6.55 * Math.log10(hb);
       const base = (f <= 1500 ? 69.55 + 26.16 * lf : 46.3 + 33.9 * lf) - 13.82 * Math.log10(hb) - ahm;
       const corr = terrain === 'rural' ? -4.78 * lf * lf + 18.33 * lf - 40.94 : terrain === 'suburbain' ? -2 * Math.pow(Math.log10(f / 28), 2) - 5.4 : 0;
-      const loss = base + slope * Math.log10(d) + corr;
+      const rc = o.recalage;
+      const dRc = rc ? Math.min(Math.max(d, rc.dMinKm), rc.dMaxKm) : d;
+      const corrRecal = rc ? rc.a + rc.b * Math.log10(dRc) : 0;
+      const loss = base + slope * Math.log10(d) + corr - corrRecal;
       const sigma = terrain === 'urbain' ? 8 : 6;
-      const msf = SHADOW_QUANTILE * sigma;
+      const msf = o.mediane ? 0 : SHADOW_QUANTILE * sigma;
       const pRe = (o.txDbm != null ? o.txDbm : 46) - Util.linToDb(12 * nRb);
-      const fixed = pRe + (o.gainDbi != null ? o.gainDbi : 17) - 2 + term.gainDbi - term.bodyLossDb - env.lossDb - msf - (o.hiddenLossDb || 0);
+      const rx = o.recepteur ? o.recepteur.gainDbi - o.recepteur.pertesDb : term.gainDbi - term.bodyLossDb - env.lossDb;
+      const fixed = pRe + (o.gainDbi != null ? o.gainDbi : 17) - 2 + rx - msf - (o.hiddenLossDb || 0);
       const rsrp = fixed - loss;
       const nRe = -174 + Util.linToDb(15000) + term.nfDb;
       const snr = rsrp - nRe;
       const rate = D2D.linkRate(snr, nRb * RB_KHZ, 'LTE', 'dl');
       const thr = o.thresholdDbm != null ? o.thresholdDbm : -115;
-      const radiusKm = Math.pow(10, (fixed - thr - base - corr) / slope);
+      // Modèle recalé : pente corrigée (b) et décalage (a) ; rayon approché sans les bornes de distance
+      const radiusKm = Math.pow(10, (fixed - thr - base - corr + (rc ? rc.a : 0)) / (slope - (rc ? rc.b : 0)));
       const steps = [
-        st('licence', `Affaiblissement de parcours (${f <= 1500 ? 'Okumura-Hata' : 'COST-231 Hata'}, ${terrain})`, 'L = A + B·log f − 13,82·log h_b − a(h_m) + (44,9 − 6,55·log h_b)·log d + correction', `f = ${f0(f)} MHz ; h_b = ${f0(hb)} m ; d = ${f2(d)} km`, loss, 'dB'),
+        st('licence', `Affaiblissement de parcours (${f <= 1500 ? 'Okumura-Hata' : 'COST-231 Hata'}, ${terrain})`, 'L = A + B·log f − 13,82·log h_b − a(h_m) + (44,9 − 6,55·log h_b)·log d + correction', `f = ${f0(f)} MHz ; h_b = ${f0(hb)} m ; d = ${f2(d)} km`, loss + corrRecal, 'dB'),
+        ...(rc ? [st('licence', 'Correction du modèle recalé sur les mesures', 'C = a + b·log(d), d borné à la plage mesurée', `C = ${f2(rc.a)} + ${f2(rc.b)} × log(${f2(dRc)})`, corrRecal, 'dB', `Retirée de l’affaiblissement : L recalé = ${f1(loss + corrRecal)} − (${f1(corrRecal)}) = ${f1(loss)} dB.`)] : []),
         st('master', 'Marge d’ombrage terrestre (90 % des emplacements)', 'M_SF = 1,28 × σ', `M_SF = 1,28 × ${sigma}`, msf, 'dB'),
         st('bac', 'RSRP de la cellule terrestre', 'RSRP = P_tx − 10·log(12·N_RB) + G_bts − 2 − L − M_SF + G_term − L_corps − L_env', `RSRP = ${f0(o.txDbm != null ? o.txDbm : 46)} − 10·log(12 × ${nRb}) + ${f0(o.gainDbi != null ? o.gainDbi : 17)} − 2 − ${f1(loss)} − ${f1(msf)} + ${f1(term.gainDbi)} − ${f0(term.bodyLossDb)} − ${f0(env.lossDb)}`, rsrp, 'dBm', rsrp >= thr ? 'Couverture terrestre suffisante : le terminal y reste.' : 'Sous le seuil de couverture : le terminal cherche une autre cellule (satellite).'),
         st('licence', 'Rayon de couverture de la cellule', 'd_max tel que RSRP(d_max) = seuil', `seuil ${f0(thr)} dBm`, radiusKm, 'km'),

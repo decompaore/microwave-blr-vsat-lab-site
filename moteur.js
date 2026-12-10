@@ -32,7 +32,7 @@
   const { REF, CATALOG, D2D_TERMINALS, RADIO_MEDIA, num } = MBV.Projet;
   const fmt = U.fmt;
   /** Version du moteur : à augmenter à chaque changement VOULU d'un résultat (enregistrée dans les fichiers). */
-  const VERSION = '1.8';
+  const VERSION = '1.9';
   /** Méthodes de calcul (enregistrées dans les fichiers). */
   const METHODES = {
     espaceLibre: 'UIT-R P.525',
@@ -54,7 +54,8 @@
     directVersMobile: '3GPP TR 38.811 § 6.6 (visibilité directe, ombrage et encombrement par scénario, scintillation ionosphérique), UIT-R P.2109-2, P.531-16 (retard, Faraday), P.676-13',
   });
   /** Méthodes de calcul d'un projet selon ses réglages (enregistrées dans les fichiers). */
-  const methodes = (settings) => Object.assign({}, settings && settings.modeles === 'uit' ? METHODES_UIT : METHODES);
+  const METHODE_RECALAGE = 'Modèle recalé sur des mesures en roulant : C = a + b·log10(d), d borné à la plage mesurée, validation croisée en blocs contigus';
+  const methodes = (settings) => Object.assign({}, settings && settings.modeles === 'uit' ? METHODES_UIT : METHODES, settings && settings.modeleRecale === true ? { recalage: METHODE_RECALAGE } : {});
   const RHO_DEFAUT = 7.5; // g/m³ : densité de vapeur d'eau de l'atmosphère de référence (UIT-R P.835) si la carte P.836 manque
   const C_KM_MS = 299.792458; // km par ms
   const STATUS_RANK = { optimal: 0, degraded: 1, down: 2 };
@@ -395,6 +396,8 @@
       return r;
     }
 
+    /** Puissance d'émission retenue par le dernier calcul de chaque bond FH (sens ab, ba). */
+    const ptxBond = new Map();
     function computeFh(link, opts = {}) {
       const na = nodeById(link.a);
       const nb = nodeById(link.b);
@@ -485,6 +488,7 @@
       const ficheBa = sensFiche(B, A, modsB, modsA, Math.min(num(B.rf.props.txPowerDbm, 20), bandB.txMax));
       const txA = ficheAb.tx;
       const txB = ficheBa.tx;
+      if (!opts.probe) ptxBond.set(link.id, { ab: txA, ba: txB }); // puissance du calcul, comparée aux relevés de terrain (hors de l'état du bond)
       if (opts.probe) {
         const tx = (E, partner, q, p) => ({ linkId: link.id, node: E.node, partner, fGHz: q.txGHz, chMHz: chA, txDbm: p, lossDb: num(E.rf.props.lossDb, 0.5), diamM: E.ant.diameterM, ant: E.ant, pol: E.ant.polarization, azErr: E.ant.azErrDeg, half: q.half, ch: q.ch, name: endName(E.node), toName: endName(partner) });
         return { tx: [endDead(A) ? null : tx(A, nb, freq.A, txA), endDead(B) ? null : tx(B, na, freq.B, txB)].filter(Boolean) };
@@ -717,6 +721,8 @@
         lossRxDb: 0.5,
         nfDb: band.nf,
       };
+      const rcb = recalageBudget(bts, d);
+      if (rcb) common.recalage = rcb;
       const dl = RP.computeLinkBudget(Object.assign({}, common, { txPowerDbm: Math.min(num(bts.props.txPowerDbm, 30), band.txMax), gTxDbi: gBts, gRxDbi: gCpe, hiddenLossDb: cpeHidden - recetteDelta(link, bts, cpe, 'dl') }));
       const ul = RP.computeLinkBudget(Object.assign({}, common, { txPowerDbm: Math.min(num(cpe.props.txPowerDbm, 23), 27), gTxDbi: gCpe, gRxDbi: gBts, hiddenLossDb: cpeHidden - recetteDelta(link, cpe, bts, 'ul') }));
       const nCpe = Math.max(1, radioLinksOf(bts).filter((l) => l.medium === 'blr').length);
@@ -1284,6 +1290,8 @@
           const bp = bts.props;
           const tp = d2dTermParams(t, { tech: 'LTE' });
           const cellP = { band: bp.cellBand || 'B20', txDbm: num(bp.cellTxDbm, 46), gainDbi: num(bp.cellGainDbi, 17), hbM: num(bp.cellHeightM, 30), channelMHz: num(bp.cellChannelMHz, 10), terrain: bp.terrain || 'rural', dKm: distKm(t, bts), terminal: tp.terminal, environment: tp.environment, thresholdDbm: coreThreshold() };
+          const rcc = recalageDe(bts);
+          if (rcc) cellP.recalage = { a: rcc.a, b: rcc.b, dMinKm: rcc.dMinKm, dMaxKm: rcc.dMaxKm };
           const hidC = (hw(bts).extraLossDb || 0) + (hw(t).extraLossDb || 0) - recetteDelta(l, bts, t, 'dl');
           const cell = D2.terrestrialCell(Object.assign({}, cellP, { hiddenLossDb: hidC }));
           if (hidC) cell.design = D2.terrestrialCell(cellP);
@@ -1513,6 +1521,125 @@
       }
       return rows;
     }
+    /**
+     * Bonds FH auxquels un relevé de terrain peut être rattaché : [{ id, nom, a, b }]
+     * (a, b : noms des sites des extrémités A et B du calcul ; sens 'ab' = reçu en b).
+     */
+    function bondsMesurables() {
+      return etat.topo.links
+        .filter((l) => l.medium === 'fh' && l.state && l.state.ends)
+        .map((l) => ({ id: l.id, nom: linkName(l), a: endName(l.state.ends.A.node), b: endName(l.state.ends.B.node) }));
+    }
+    /**
+     * Calcul auquel comparer un relevé RSL : RSL en ciel clair du projet (sans écart de recette ni panne simulée),
+     * puissance d'émission du calcul. null si le bond n'a pas de bilan.
+     */
+    function calculReleve(lien, sens) {
+      const l = linkById(lien);
+      const st = l && l.state;
+      if (!st || l.medium !== 'fh' || !st.budgets || !st.budgets[sens] || !st.ends) return null;
+      const b = st.budgets[sens];
+      return { nom: linkName(l), recepteur: endName((sens === 'ab' ? st.ends.B : st.ends.A).node), calcDbm: b.rslClear + b.hiddenLossDb, ptxDbm: (ptxBond.get(lien) || {})[sens] };
+    }
+    /** Comparaison des relevés RSL du projet au calcul (mesures.js) : { lignes, stats }. */
+    function comparaisonMesures() {
+      const MS = MBV.Mesures;
+      const rel = ((etat.topo.mesures && etat.topo.mesures.rsl) || []).filter((r) => linkById(r.lien)); // bond supprimé : relevé ignoré (retiré à l'enregistrement)
+      if (!MS) return { lignes: [], stats: null };
+      const lignes = MS.comparer(rel, calculReleve);
+      return { lignes, stats: MS.statistiques(lignes) };
+    }
+    /* --- Mesures en roulant (phase 5, étape 3) : niveau prédit en un point quelconque --- */
+    const GENRES_EMETTEURS = { gnodeb: 'Cellule 4G', blrBts: 'Station BLR' };
+    /** Émetteurs auxquels un parcours peut être rattaché : [{ id, noms (équipement, site), genre, nom, grandeur }]. */
+    function emetteursMesurables() {
+      return etat.topo.nodes
+        .filter((n) => GENRES_EMETTEURS[n.type])
+        .map((n) => ({ id: n.id, noms: [n.name, siteOf(n) ? siteOf(n).name : ''].filter(Boolean), genre: n.type, nom: `${GENRES_EMETTEURS[n.type]} ${n.name}${siteOf(n) ? ' (' + siteOf(n).name + ')' : ''}`, grandeur: n.type === 'gnodeb' ? 'rsrp' : 'rsl' }));
+    }
+    const predCache = new Map();
+    /**
+     * Prédiction du niveau médian reçu en (lat, lon) par l'antenne de mesure rc { hauteurM, gainDbi, pertesDb } :
+     *  - cellule 4G : RSRP d'Okumura-Hata / COST-231 (D2.terrestrialCell, médiane : sans marge d'ombrage) ;
+     *  - station BLR : RSL = Ptx − 0,5 + G_secteur − perte hors secteur − FSL − gaz − diffraction (profil,
+     *    relief réel si le projet l'utilise) + G_rx − pertes.
+     * Réglages du projet seulement (ni recette ni pannes matérielles simulées). null si l'émetteur est inconnu.
+     */
+    function predirePoint(em, lat, lon, rc) {
+      const g0 = geoOf(em);
+      const geo = MBV.Projet.geodesique(g0, { lat, lon });
+      const dKm = geo.km;
+      const bp = em.props;
+      if (em.type === 'gnodeb') {
+        const c = D2.terrestrialCell({ band: bp.cellBand || 'B20', txDbm: num(bp.cellTxDbm, 46), gainDbi: num(bp.cellGainDbi, 17), hbM: num(bp.cellHeightM, 30), channelMHz: num(bp.cellChannelMHz, 10), terrain: bp.terrain || 'rural', dKm, mediane: true, recepteur: rc });
+        return { pred: c.rsrp, dKm, perteDb: c.lossDb };
+      }
+      if (em.type !== 'blrBts') return null;
+      const band = RP.getBlrBand(bp.band);
+      const sectorDeg = num(bp.sectorDeg, 90);
+      const off = U.angleDiff(geo.azimutDeg, num(bp.azimuthDeg, 0));
+      const offLoss = RP.sectorPatternLossDb(off, sectorDeg);
+      const d = Math.max(dKm, 0.01);
+      const fsl = RP.fslDb(d, band.f);
+      const gaz = RP.gasSpecificDbPerKm(band.f) * d;
+      // Profil : sol du point lu dans le MNT en relief réel, sinon au niveau du site
+      let relief = null;
+      let solPoint = groundOf(em);
+      if (modele.reliefReel && modele.reliefReel()) {
+        const T = MBV.Terrain;
+        const n = Math.min(300, Math.max(50, Math.ceil(d / 0.05)));
+        const pr = T.magasin.profil(g0, { lat, lon }, n);
+        if (!pr.manquantes) {
+          relief = { d: pr.h.map((_, i) => (d * i) / n), h: pr.h };
+          solPoint = pr.h[pr.h.length - 1];
+        }
+      }
+      const prof = RP.buildProfile({ distanceKm: d, fGHz: band.f, siteA: { groundM: groundOf(em), antennaM: heightOf(em) }, siteB: { groundM: solPoint, antennaM: rc.hauteurM }, obstacles: [], relief, samples: 60 });
+      const pred = Math.min(num(bp.txPowerDbm, 30), band.txMax) - 0.5 + RP.sectorGainDbi(sectorDeg) - offLoss - fsl - gaz - prof.diffractionLossDb + rc.gainDbi - rc.pertesDb;
+      return { pred, dKm, perteDb: fsl + gaz + prof.diffractionLossDb + offLoss };
+    }
+    /** Comparaison d'un parcours au calcul (mémoire : réglages de l'émetteur, position, relief, points). */
+    function comparaisonParcours(p) {
+      const MS = MBV.Mesures;
+      const em = nodeById(p.emetteur);
+      if (!MS || !em) return null;
+      const T = MBV.Terrain;
+      const cle = [p.id, p.points.length, p.points.length ? p.points[0].join() + p.points[p.points.length - 1].join() : '', JSON.stringify(p.recepteur), em.type, JSON.stringify(em.props), JSON.stringify(geoOf(em)), groundOf(em), heightOf(em), modele.reliefReel && modele.reliefReel() && T ? T.magasin.version : 'dessine'].join('|');
+      const deja = predCache.get(p.id);
+      if (deja && deja.cle === cle) return deja.r;
+      const rc = Object.assign({}, MS.RECEPTEUR_DEFAUT, p.recepteur || {});
+      const r = MS.comparerParcours(p, (lat, lon) => predirePoint(em, lat, lon, rc));
+      r.emetteur = emetteursMesurables().find((e) => e.id === em.id);
+      if (predCache.size > 50) predCache.clear();
+      predCache.set(p.id, { cle, r });
+      return r;
+    }
+    /** Recalage retenu de l'émetteur si le projet utilise le modèle recalé (settings.modeleRecale), sinon null. */
+    function recalageDe(em) {
+      const s = etat.topo.settings || {};
+      if (s.modeleRecale !== true || !etat.topo.mesures || !etat.topo.mesures.recalages) return null;
+      return etat.topo.mesures.recalages.find((r) => r.emetteur === em.id) || null;
+    }
+    /** Étape de bilan du recalage d'une station BLR à la distance dKm (null sans recalage). */
+    function recalageBudget(em, dKm) {
+      const r = recalageDe(em);
+      const MS = MBV.Mesures;
+      if (!r || !MS) return null;
+      const dB = Math.min(Math.max(dKm, r.dMinKm), r.dMaxKm);
+      const c = MS.correction(r, dKm);
+      return { correctionDb: c, formule: 'C = a + b·log(d), d borné à la plage mesurée', substitution: `C = ${fmt(r.a, 2)} + ${fmt(r.b, 2)} × log(${fmt(dB, 2)})`, note: `Recalé sur ${r.n} points mesurés de ${fmt(r.dMinKm, 2)} à ${fmt(r.dMaxKm, 2)} km (erreur de contrôle ${fmt(r.rmsAvant, 1)} → ${fmt(r.rmsValidation, 1)} dB).` };
+    }
+    /** Recalages possibles d'un émetteur : toutes ses mesures en roulant (modèle brut), validation croisée. */
+    function recalagesEmetteur(emId) {
+      const MS = MBV.Mesures;
+      const ps = ((etat.topo.mesures && etat.topo.mesures.parcours) || []).filter((p) => p.emetteur === emId);
+      const lignes = [];
+      for (const p of ps) {
+        const c = comparaisonParcours(p);
+        if (c) lignes.push(c.lignes);
+      }
+      return Object.assign(MS.recalagesPossibles(lignes), { parcours: ps.length });
+    }
     function recetteTol() {
       const rc = recetteCfg();
       return rc && Number.isFinite(Number(rc.tol)) ? Number(rc.tol) : RECETTE_TOL;
@@ -1621,7 +1748,7 @@
       return '';
     }
 
-    return { worst, rain, climate, interferenceOn, angDiff, HALF_TXT, oppHalf, resolveHalves, endName, interferenceAt, failed, PN, hw, deadHw, cableCut, isDead, faultOf, isHidden, revealedIssue, ifCablesOf, endDead, hiddenPointDb, downState, lowerMod, fhEnd, computeFh, computeBlr, recetteCfg, recetteOn, hash32, recU, recetteDelta, recetteVsat, linkName, vsatChain, satGeometryFor, computeSatellite, constellationOf, satHist, trackServing, clockTxt, isD2dTerm, d2dProfileOf, d2dDefaultSats, d2dConstellation, d2dMoving, d2dTermParams, ntnChip, reachUp, coreFrom, d2dCut, dirCap, computeFeeders, d2dSatGeometry, d2dBudget, computeD2d, coreThreshold, rateTxt, fhRadioEnd, fhLinkOfNode, faultCtx, healthSignature, worse, tirerPannes, recetteRows, recetteVerdict, recetteTol, computeWired, computeAll, logLinkChanges, modOf };
+    return { worst, rain, climate, interferenceOn, angDiff, HALF_TXT, oppHalf, resolveHalves, endName, interferenceAt, failed, PN, hw, deadHw, cableCut, isDead, faultOf, isHidden, revealedIssue, ifCablesOf, endDead, hiddenPointDb, downState, lowerMod, fhEnd, computeFh, computeBlr, recetteCfg, recetteOn, hash32, recU, recetteDelta, recetteVsat, linkName, vsatChain, satGeometryFor, computeSatellite, constellationOf, satHist, trackServing, clockTxt, isD2dTerm, d2dProfileOf, d2dDefaultSats, d2dConstellation, d2dMoving, d2dTermParams, ntnChip, reachUp, coreFrom, d2dCut, dirCap, computeFeeders, d2dSatGeometry, d2dBudget, computeD2d, coreThreshold, rateTxt, fhRadioEnd, fhLinkOfNode, faultCtx, healthSignature, worse, tirerPannes, recetteRows, recetteVerdict, recetteTol, bondsMesurables, calculReleve, comparaisonMesures, emetteursMesurables, predirePoint, comparaisonParcours, recalageDe, recalagesEmetteur, computeWired, computeAll, logLinkChanges, modOf };
   }
 
   /** État minimal d'un projet, pour un calcul sans interface. */
@@ -1644,7 +1771,7 @@
    * Calcule un projet complet sans interface. Le projet reçu n'est pas modifié.
    * @param {object} projet objet JSON (fichier, TP, exemple)
    * @param {object} opts pluieMmH (celle du projet par défaut), t (horloge, s)
-   * @returns {object} { topo, liaisons [{ id, nom, medium, etat }], reseau, recette, evenements, ignores, avertissements }
+   * @returns {object} { topo, liaisons [{ id, nom, medium, etat }], reseau, recette, mesures { lignes, stats } (relevés de terrain), parcours [{ parcours, comparaison }] (mesures en roulant), bonds, emetteurs, evenements, ignores, avertissements }
    */
   function calculer(projet, opts = {}) {
     const { topo, ignores, avertissements } = MBV.Projet.lire(JSON.parse(JSON.stringify(projet)));
@@ -1652,7 +1779,7 @@
     const etat = nouvelEtat(topo, opts);
     const mot = creer(etat, MBV.Projet.modele(etat));
     mot.computeAll();
-    return { topo, liaisons: topo.links.map((l) => ({ id: l.id, nom: mot.linkName(l), medium: l.medium, etat: l.state })), reseau: etat.analyse, recette: mot.recetteRows(), evenements: etat.evenements, ignores, avertissements };
+    return { topo, liaisons: topo.links.map((l) => ({ id: l.id, nom: mot.linkName(l), medium: l.medium, etat: l.state })), reseau: etat.analyse, recette: mot.recetteRows(), mesures: mot.comparaisonMesures(), parcours: ((topo.mesures && topo.mesures.parcours) || []).map((p) => ({ parcours: p, comparaison: mot.comparaisonParcours(p) })), bonds: mot.bondsMesurables(), emetteurs: mot.emetteursMesurables(), recalages: mot.emetteursMesurables().filter((e) => ((topo.mesures && topo.mesures.parcours) || []).some((p) => p.emetteur === e.id)).map((e) => ({ emetteur: e, possibles: mot.recalagesEmetteur(e.id), retenu: ((topo.mesures && topo.mesures.recalages) || []).find((r) => r.emetteur === e.id) || null })), evenements: etat.evenements, ignores, avertissements };
   }
 
   MBV.Moteur = { VERSION, METHODES, METHODES_UIT, methodes, rhoP836, C_KM_MS, STATUS_RANK, RECETTE_TOL, RECETTE_ECART_MAX, D2D_MEDIA, creer, nouvelEtat, calculer, verdictRecette: recetteVerdict };

@@ -738,6 +738,7 @@
     const y1 = v.y1 + pad;
     if (y0 < HORIZON_Y) el('rect', { class: 'bg-space', x: x0, y: y0, width: x1 - x0, height: HORIZON_Y - y0 }, L.bg);
     el('rect', { class: 'bg-earth', x: x0, y: HORIZON_Y, width: x1 - x0, height: Math.max(0, y1 - HORIZON_Y) }, L.bg);
+    if (tuiles.g && tuiles.g.firstChild) L.bg.appendChild(tuiles.g);
     if (fond.img && fondActif()) el('image', { id: 'fond-carte', href: fond.img.href, x: fond.img.x, y: fond.img.y, width: fond.img.w, height: fond.img.h, preserveAspectRatio: 'none', opacity: U.clamp(num(S.topo.settings.fond.opacite, 0.6), 0.1, 1), style: 'image-rendering:auto;pointer-events:none' }, L.bg);
     // Étoiles déterministes par tuile de 200 px
     const tile = 200;
@@ -785,6 +786,8 @@
     el('line', { x1: bx + 5 * GRID, y1: by - 4, x2: bx + 5 * GRID, y2: by + 4 }, sb);
     const st = el('text', { x: bx + 2.5 * GRID, y: by - 7, 'text-anchor': 'middle' }, sb);
     st.textContent = fmt(5 * num(S.topo.settings.scaleKm, 2), 2).replace(/,00$/, '') + ' km';
+    // Mesures en roulant affichées (points du parcours choisi)
+    dessinerParcours();
     // Pluie
     const r = rain();
     if (r > 0 && S.mode === 'weather') {
@@ -797,16 +800,17 @@
     $('#zoom-value').textContent = Math.round(S.view.k * 100) + ' %';
     renderBackground();
     planifierFond();
+    planifierTuiles();
   }
 
   /* ------------------------------------------------------------------
    * Fond de carte hors ligne (carte.js) : relief ombré et / ou carte importée,
    * calculé pour la zone visible quand la vue ne bouge plus.
    * ------------------------------------------------------------------ */
-  const fond = { img: null, cle: '', minuteur: 0, points: [], cartes: new Map(), message: '' };
+  const fond = { img: null, cle: '', minuteur: 0, points: [], cartes: new Map(), paquets: new Map(), message: '' };
   function fondActif() {
     const f = S.topo.settings.fond;
-    return !!(f && (f.relief || f.carte) && MBV.Carte);
+    return !!(f && (f.relief || f.carte || f.vecteurs) && MBV.Carte);
   }
   function planifierFond() {
     clearTimeout(fond.minuteur);
@@ -836,6 +840,16 @@
     if (fond.cartes.size >= 2) fond.cartes.delete(fond.cartes.keys().next().value);
     fond.cartes.set(id, m);
     return m;
+  }
+  /** Paquet de carte vectorielle (OSM) lu en mémoire (2 au plus). */
+  async function paquetEnMemoire(id) {
+    if (fond.paquets.has(id)) return fond.paquets.get(id);
+    const c = await MBV.Terrain.Stock.chargerVecteurs(id);
+    if (!c) return null;
+    const p = await MBV.Carte.ouvrirPaquet(c.octets, c.nom);
+    if (fond.paquets.size >= 2) fond.paquets.delete(fond.paquets.keys().next().value);
+    fond.paquets.set(id, p);
+    return p;
   }
   async function rendreFond() {
     if (!fondActif()) return;
@@ -872,20 +886,175 @@
     } else fond.points = [];
     const carte = f.carte ? await carteEnMemoire(f.carte) : null;
     if (f.carte && !carte) fond.message = 'Carte de fond introuvable sur ce poste (importée sur un autre poste ?).';
+    let paquet = null;
+    if (f.vecteurs) {
+      try {
+        paquet = await paquetEnMemoire(f.vecteurs);
+      } catch (e) {
+        fond.message = e.message + '.';
+      }
+      if (!paquet && !fond.message) fond.message = 'Paquet de carte introuvable sur ce poste (importé sur un autre poste ?).';
+    }
     const st = S.topo.settings;
-    const cle = [x0, x1, y0, y1, W, H, !!relief, f.carte || '', st.refLat, st.refLon, st.scaleKm, T ? T.magasin.version : 0].join('|');
+    const cle = [x0, x1, y0, y1, W, H, !!relief, f.carte || '', paquet ? f.vecteurs : '', st.refLat, st.refLon, st.scaleKm, T ? T.magasin.version : 0].join('|');
     if (cle === fond.cle) return;
-    const r = MBV.Carte.rendre({ largeur: W, hauteur: H, geoDe, metresParPixel: (((x1 - x0) / W) * kmPerPx() * 1000), altitude: relief ? (la, lo) => T.altitude(la, lo) : null, relief, carte, exageration: 3 });
+    const r = relief || carte || !paquet ? MBV.Carte.rendre({ largeur: W, hauteur: H, geoDe, metresParPixel: (((x1 - x0) / W) * kmPerPx() * 1000), altitude: relief ? (la, lo) => T.altitude(la, lo) : null, relief, carte, exageration: 3 }) : { couverts: 0 };
+    // Paquet vectoriel : dessiné plus finement que le relief (2 fois au plus), par-dessus
+    const kv = paquet ? Math.max(1, Math.min(2, 2400 / W)) : 1;
+    const W2 = Math.round(W * kv);
+    const H2 = Math.round(H * kv);
     const cv = document.createElement('canvas');
-    cv.width = W;
-    cv.height = H;
-    cv.getContext('2d').putImageData(new ImageData(r.pixels, W, H), 0, 0);
+    cv.width = W2;
+    cv.height = H2;
+    const cx = cv.getContext('2d');
+    if (r.couverts) {
+      if (kv === 1) cx.putImageData(new ImageData(r.pixels, W, H), 0, 0);
+      else {
+        const tmp = document.createElement('canvas');
+        tmp.width = W;
+        tmp.height = H;
+        tmp.getContext('2d').putImageData(new ImageData(r.pixels, W, H), 0, 0);
+        cx.drawImage(tmp, 0, 0, W2, H2);
+      }
+    }
+    let nVect = 0;
+    if (paquet) {
+      const a = M.geoDuPlan(x0, y0);
+      const b = M.geoDuPlan(x1, y1);
+      const c = M.geoDuPlan(x0, y1);
+      const d = M.geoDuPlan(x1, y0);
+      const n = MBV.Carte.dessinerVecteurs(cx, paquet, {
+        largeur: W2,
+        hauteur: H2,
+        versPixel: (la, lo) => {
+          const p = M.planDe(la, lo);
+          return { x: ((p.x - x0) / (x1 - x0)) * W2, y: ((p.y - y0) / (y1 - y0)) * H2 };
+        },
+        metresParPixel: (kmPerPx() * 1000) / S.view.k,
+        vue: { nord: a.lat, sud: b.lat, ouest: Math.min(a.lon, c.lon), est: Math.max(b.lon, d.lon) },
+        fondClair: !r.couverts,
+        echelle: W2 / ((x1 - x0) * S.view.k),
+      });
+      nVect = n.lignes + n.surfaces + n.lieux;
+      if (!nVect && !fond.message) fond.message = 'Le paquet de carte ne couvre pas la zone visible (ou rien à cette échelle).';
+    }
     fond.cle = cle;
-    fond.img = r.couverts ? { href: cv.toDataURL('image/png'), x: x0, y: y0, w: x1 - x0, h: y1 - y0, couverts: r.couverts } : null;
-    if (!r.couverts && !fond.message) fond.message = relief ? 'Aucune altitude importée dans la zone visible.' : 'La carte importée est hors de la zone visible.';
+    fond.img = r.couverts || nVect ? { href: cv.toDataURL('image/png'), x: x0, y: y0, w: x1 - x0, h: y1 - y0, couverts: r.couverts + nVect } : null;
+    if (!r.couverts && !nVect && !fond.message) fond.message = relief ? 'Aucune altitude importée dans la zone visible.' : 'La carte importée est hors de la zone visible.';
+    majAttribution();
     renderBackground();
     const m = $('#fond-etat');
     if (m) m.textContent = fond.message;
+  }
+
+  /* ------------------------------------------------------------------
+   * Fond OpenStreetMap EN LIGNE : désactivé par défaut, réglage de ce poste
+   * (jamais enregistré dans le projet), absent pendant un examen. Tuiles
+   * affichées à la demande, 2 requêtes à la fois au plus, sans téléchargement
+   * préalable ni mise en cache par l'application (politique d'usage OSM).
+   * ------------------------------------------------------------------ */
+  const OSM_CLE = 'mbv-osm-en-ligne';
+  const OSM_URL_CLE = 'mbv-osm-url';
+  const tuiles = { g: null, el: new Map(), file: [], enCours: 0, minuteur: 0, message: '', erreurs: 0 };
+  function osmUrl() {
+    try {
+      return MBV.Carte.controlerUrlTuiles(lsGetE(OSM_URL_CLE) || MBV.Carte.URL_TUILES_OSM);
+    } catch (e) {
+      return MBV.Carte.URL_TUILES_OSM;
+    }
+  }
+  const osmActif = () => !!MBV.Carte && lsGetE(OSM_CLE) === '1' && !S.examActive;
+  function planifierTuiles() {
+    clearTimeout(tuiles.minuteur);
+    if (!osmActif()) return viderTuiles();
+    tuiles.minuteur = setTimeout(majTuiles, 250);
+  }
+  function viderTuiles() {
+    for (const t of tuiles.el.values()) t.abandon = true;
+    tuiles.el.clear();
+    tuiles.file = [];
+    tuiles.enCours = 0;
+    tuiles.message = '';
+    if (tuiles.g) tuiles.g.remove();
+    tuiles.g = null;
+    majAttribution();
+  }
+  function retirerTuile(k, t) {
+    if (t.charge === 'en-cours') tuiles.enCours--;
+    t.abandon = true;
+    t.node.remove();
+    tuiles.el.delete(k);
+  }
+  function majTuiles() {
+    if (!osmActif()) return viderTuiles();
+    const C = MBV.Carte;
+    const v = visibleWorld();
+    const y0 = Math.max(HORIZON_Y, v.y0);
+    tuiles.message = '';
+    let liste = [];
+    if (v.y1 > y0 + 1) {
+      const a = M.geoDuPlan(v.x0, y0);
+      const b = M.geoDuPlan(v.x1, v.y1);
+      const e = { nord: Math.min(85, a.lat), sud: Math.max(-85, b.lat), ouest: Math.max(-180, Math.min(a.lon, M.geoDuPlan(v.x0, v.y1).lon)), est: Math.min(180, Math.max(b.lon, M.geoDuPlan(v.x1, y0).lon)) };
+      const z = C.zoomPour((kmPerPx() * 1000) / S.view.k, (e.nord + e.sud) / 2);
+      liste = e.nord > e.sud && e.est > e.ouest ? C.tuilesDe(e, z) : [];
+      if (!liste) {
+        liste = [];
+        tuiles.message = 'Zone trop vaste pour le fond en ligne : zoomez.';
+      }
+    }
+    const voulues = new Set(liste.map((t) => `${t.z}/${t.x}/${t.y}`));
+    for (const [k, t] of [...tuiles.el]) if (!voulues.has(k)) retirerTuile(k, t);
+    if (!tuiles.g) tuiles.g = el('g', { id: 'fond-osm', style: 'pointer-events:none' });
+    const modele = osmUrl();
+    for (const t of liste) {
+      const k = `${t.z}/${t.x}/${t.y}`;
+      if (tuiles.el.has(k)) continue;
+      const nw = C.coinTuile(t.x, t.y, t.z);
+      const se = C.coinTuile(t.x + 1, t.y + 1, t.z);
+      const p1 = M.planDe(nw.lat, nw.lon);
+      const p2 = M.planDe(se.lat, se.lon);
+      const o = { node: el('image', { class: 'tuile-osm', 'data-tuile': k, x: p1.x, y: p1.y, width: Math.max(0.01, p2.x - p1.x), height: Math.max(0.01, p2.y - p1.y), preserveAspectRatio: 'none' }, tuiles.g), url: C.urlTuile(modele, t.z, t.x, t.y), charge: 'attente' };
+      tuiles.el.set(k, o);
+      tuiles.file.push(o);
+    }
+    tuiles.file = tuiles.file.filter((t) => !t.abandon);
+    if (tuiles.g.firstChild && tuiles.g.parentNode !== L.bg) renderBackground();
+    lancerTuiles();
+    majAttribution();
+    const m = $('#osm-etat');
+    if (m) m.textContent = tuiles.message;
+  }
+  /** Lance les tuiles en attente, PARALLELE_TUILES à la fois au plus. */
+  function lancerTuiles() {
+    while (tuiles.enCours < MBV.Carte.PARALLELE_TUILES && tuiles.file.length) {
+      const t = tuiles.file.shift();
+      if (t.abandon) continue;
+      t.charge = 'en-cours';
+      tuiles.enCours++;
+      const fin = (ok) => {
+        if (t.abandon || t.charge !== 'en-cours') return;
+        t.charge = ok ? 'ok' : 'erreur';
+        if (!ok) tuiles.erreurs++;
+        tuiles.enCours--;
+        lancerTuiles();
+      };
+      t.node.addEventListener('load', () => fin(true), { once: true });
+      t.node.addEventListener('error', () => fin(false), { once: true });
+      t.node.setAttribute('href', t.url);
+    }
+  }
+  /** Mention de la source sous la carte (paquet OSM affiché ou fond en ligne). */
+  function majAttribution() {
+    const d = $('#carte-attribution');
+    if (!d) return;
+    const f = S.topo.settings.fond || {};
+    const textes = [];
+    const p = f.vecteurs && fond.img && fondActif() ? fond.paquets.get(f.vecteurs) : null;
+    if (p) textes.push(`Carte « ${p.nom} » : ${p.attribution}${p.dateDonnees ? ', données du ' + p.dateDonnees.slice(0, 10).split('-').reverse().join('/') : ''}`);
+    if (osmActif() && tuiles.el.size) textes.push(`Fond en ligne : ${MBV.Carte.ATTRIBUTION_OSM}${osmUrl() !== MBV.Carte.URL_TUILES_OSM ? ' (' + osmUrl().replace(/^https?:\/\/([^/]+).*$/, '$1') + ')' : ''}`);
+    d.textContent = textes.join(' · ');
+    d.hidden = !textes.length;
   }
 
   function nodeSubLabel(n) {
@@ -2759,20 +2928,36 @@
       <div class="field"><label>Origine du plan (long.)</label><div class="inline"><input type="number" id="set-lon" step="0.01" value="${num(st.refLon, REF.lon)}"><span class="unit">° E</span></div></div>
       <div class="hint small-muted">L’origine (x = 0, horizon) sert à calculer les coordonnées des stations VSAT placées sur le plan. Par défaut : Ouagadougou.</div></div>
       ${propagationSettingsHtml()}
+      <div class="section"><div class="section-title">Mesures de terrain</div>
+      <div class="small-muted" id="mes-resume">…</div>
+      <div class="small-muted" id="dt-resume">…</div>
+      <div class="inline" style="margin-top:4px"><input type="checkbox" id="set-recale" ${st.modeleRecale ? 'checked' : ''}><label for="set-recale" class="small-muted">utiliser les modèles recalés sur les mesures en roulant</label></div>
+      <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-mesures" title="Importer ou saisir des relevés RSL des bonds FH (CSV, Excel), les comparer au calcul">Relevés RSL…</button><button class="btn btn-xs" id="set-parcours" title="Importer des mesures en roulant (drive test) d’une cellule 4G ou d’une station BLR, les voir sur le plan, les comparer au calcul">Mesures en roulant…</button></div></div>
       <div class="section"><div class="section-title">Altitudes du terrain (MNT)</div>
       <div class="field"><label>Relief du terrain</label><select id="set-relief"><option value="dessine" ${st.relief === 'reel' ? '' : 'selected'}>Dessiné sur le plan (sol plat, obstacles)</option><option value="reel" ${st.relief === 'reel' ? 'selected' : ''}>Réel (altitudes importées, MNT)</option></select></div>
       <div class="small-muted" id="mnt-resume">…</div>
-      <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-sites-import" title="Créer ou placer des pylônes et immeubles d’après un fichier CSV : nom ; latitude ; longitude ; altitude ; hauteur ; type">Importer des sites (CSV)…</button><input type="file" id="sites-file" accept=".csv,.txt" hidden><button class="btn btn-xs" id="set-sites-export" title="Enregistrer les pylônes et immeubles du projet avec leurs coordonnées (CSV)">Exporter les sites</button></div>
+      <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-sites-import" title="Créer ou placer des pylônes et immeubles d’après un fichier CSV ou Excel (nom ; latitude ; longitude ; altitude ; hauteur ; type) ou les repères d’un fichier Google Earth (.kml, .kmz)">Importer des sites…</button><input type="file" id="sites-file" accept=".csv,.txt,.xlsx,.kml,.kmz" hidden><button class="btn btn-xs" id="set-sites-export" title="Enregistrer les pylônes et immeubles du projet avec leurs coordonnées (CSV)">Exporter les sites</button></div>
       <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-mnt" title="Importer des tuiles SRTM ou Copernicus, les supprimer, lire l’altitude d’un point">Gérer les altitudes…</button></div></div>
       <div class="section"><div class="section-title">Fond de carte (hors ligne)</div>
       <div class="field"><label>Relief ombré</label><div class="inline"><input type="checkbox" id="set-fond-relief" ${st.fond && st.fond.relief ? 'checked' : ''}><span class="small-muted">teintes et ombrage d’après les altitudes importées</span></div></div>
       <div class="field"><label>Carte importée</label><select id="set-fond-carte"><option value="">Aucune</option></select></div>
+      <div class="field"><label>Carte routière (paquet OSM)</label><select id="set-fond-vecteurs"><option value="">Aucune</option></select></div>
       <div class="field"><label>Opacité du fond</label><div class="inline"><input type="range" id="set-fond-opacite" min="0.1" max="1" step="0.05" value="${num(st.fond && st.fond.opacite, 0.6)}"></div></div>
       <div class="small-muted" id="fond-etat">${esc(fondActif() ? fond.message : '')}</div>
-      <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-cartes" title="Importer une carte géoréférencée (image + .pgw / .jgw / .wld, .kml ou .kmz), la supprimer">Gérer les cartes…</button></div></div>
+      <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-cartes" title="Importer un paquet de carte OpenStreetMap (.mbvcarte) ou une carte géoréférencée (image + .pgw / .jgw / .wld, .kml ou .kmz), les supprimer">Gérer les cartes…</button></div></div>
+      ${osmSettingsHtml()}
       ${teacherHtml}
       <div class="section"><div class="section-title">Raccourcis clavier</div>
       <div class="small-muted">V sélection · L lier · F flux · P ping · C panne (Diagnostic) · Suppr supprimer · Ctrl+Z / Ctrl+Y annuler / rétablir · Ctrl+S sauvegarder · + / − / 0 zoom · Échap annuler · molette = zoom · glisser le fond = déplacer la vue</div></div>`;
+  }
+  function osmSettingsHtml() {
+    if (S.examActive) return `<div class="section"><div class="section-title">Fond OpenStreetMap en ligne</div><div class="small-muted">Indisponible pendant un examen.</div></div>`;
+    const on = lsGetE(OSM_CLE) === '1';
+    return `<div class="section"><div class="section-title">Fond OpenStreetMap en ligne (ce poste)</div>
+      <div class="field"><label>Fond en ligne</label><div class="inline"><input type="checkbox" id="set-osm" ${on ? 'checked' : ''}><span class="small-muted">afficher les tuiles d’un serveur de cartes</span></div></div>
+      <div class="hint small-muted"><b>Envoi réseau :</b> cette option demande les tuiles de la zone affichée à un serveur externe (qui voit votre adresse IP et la zone consultée). Désactivée par défaut, gardée sur ce poste seulement (jamais dans le projet), absente pendant un examen. Hors connexion : utilisez un paquet de carte.</div>
+      <div class="field"><label>Adresse des tuiles</label><input type="text" id="set-osm-url" value="${esc(lsGetE(OSM_URL_CLE) || MBV.Carte.URL_TUILES_OSM)}" spellcheck="false"></div>
+      <div class="small-muted" id="osm-etat">${esc(on ? tuiles.message : '')}</div></div>`;
   }
   function propagationSettingsHtml() {
     const st = S.topo.settings;
@@ -2834,8 +3019,30 @@
       S.topo.settings.fond.opacite = num(e.target.value, 0.6);
       renderBackground();
     });
+    $('#set-fond-vecteurs').addEventListener('change', (e) => reglerFond('vecteurs', e.target.value || undefined));
     $('#set-cartes').addEventListener('click', openCartes);
     remplirChoixCartes();
+    if ($('#set-osm')) {
+      $('#set-osm').addEventListener('change', (e) => {
+        lsSetE(OSM_CLE, e.target.checked ? '1' : null);
+        stat(e.target.checked ? 'osm_en_ligne' : 'osm_hors_ligne');
+        log(e.target.checked ? `Fond OpenStreetMap en ligne activé sur ce poste : tuiles demandées à ${osmUrl().replace(/^https?:\/\/([^/]+).*$/, '$1')}.` : 'Fond OpenStreetMap en ligne désactivé : plus aucune tuile demandée.', 'info');
+        planifierTuiles();
+      });
+      $('#set-osm-url').addEventListener('change', (e) => {
+        const v = e.target.value.trim();
+        try {
+          if (v && v !== MBV.Carte.URL_TUILES_OSM) lsSetE(OSM_URL_CLE, MBV.Carte.controlerUrlTuiles(v));
+          else lsSetE(OSM_URL_CLE, null);
+          $('#osm-etat').textContent = '';
+          viderTuiles();
+          planifierTuiles();
+        } catch (err) {
+          $('#osm-etat').textContent = 'Refusée : ' + err.message + '.';
+          e.target.value = osmUrl();
+        }
+      });
+    }
     $('#set-sites-import').addEventListener('click', () => $('#sites-file').click());
     $('#sites-file').addEventListener('change', (e) => {
       const f = e.target.files && e.target.files[0];
@@ -2852,6 +3059,11 @@
     $('#set-uit').addEventListener('click', openCartesUit);
     uitResume();
     $('#set-catalogue').addEventListener('click', openCatalogues);
+    $('#set-mesures').addEventListener('click', () => openMesures());
+    $('#set-parcours').addEventListener('click', openParcours);
+    mesResume();
+    dtResume();
+    $('#set-recale').addEventListener('change', (e) => activerRecalage(e.target.checked));
     $('#set-sans-equip').addEventListener('change', (e) => {
       if (e.target.checked) S.topo.settings.sansEquipements = true;
       else delete S.topo.settings.sansEquipements;
@@ -3677,18 +3889,20 @@
     const f = Object.assign({}, S.topo.settings.fond || {});
     if (v === undefined) delete f[k];
     else f[k] = v;
-    if (!f.relief && !f.carte) delete S.topo.settings.fond;
+    if (!f.relief && !f.carte && !f.vecteurs) delete S.topo.settings.fond;
     else S.topo.settings.fond = f;
     fond.cle = '';
     update({ keepInspector: true });
   }
   async function remplirChoixCartes() {
-    const sel = $('#set-fond-carte');
-    if (!sel || !MBV.Terrain || !MBV.Terrain.Stock.disponible()) return;
+    if (!$('#set-fond-carte') || !MBV.Terrain || !MBV.Terrain.Stock.disponible()) return;
+    const remplir = (sel, l, cur) => {
+      if (sel) sel.innerHTML = '<option value="">Aucune</option>' + l.map((c) => `<option value="${esc(c.id)}" ${c.id === cur ? 'selected' : ''}>${esc(c.nom)}</option>`).join('') + (cur && !l.some((c) => c.id === cur) ? `<option value="${esc(cur)}" selected>(absente de ce poste)</option>` : '');
+    };
     try {
-      const l = await MBV.Terrain.Stock.listeCartes();
-      const cur = (S.topo.settings.fond || {}).carte || '';
-      sel.innerHTML = '<option value="">Aucune</option>' + l.map((c) => `<option value="${esc(c.id)}" ${c.id === cur ? 'selected' : ''}>${esc(c.nom)}</option>`).join('') + (cur && !l.some((c) => c.id === cur) ? `<option value="${esc(cur)}" selected>(absente de ce poste)</option>` : '');
+      const f = S.topo.settings.fond || {};
+      remplir($('#set-fond-carte'), await MBV.Terrain.Stock.listeCartes(), f.carte || '');
+      remplir($('#set-fond-vecteurs'), await MBV.Terrain.Stock.listeVecteurs(), f.vecteurs || '');
     } catch (e) {
       /* stockage indisponible : choix « Aucune » seulement */
     }
@@ -3698,9 +3912,11 @@
     openDialog(
       'Cartes de fond (hors ligne)',
       `<div class="mnt">
-      <p>Importez une <b>carte géoréférencée</b> en degrés (WGS 84) : image <code>.png</code> ou <code>.jpg</code> avec son fichier de géoréférencement (<code>.pgw</code>, <code>.jgw</code>, <code>.wld</code> : sélectionnez les deux fichiers ensemble, export QGIS « Enregistrer comme image »), superposition Google Earth <code>.kmz</code> (ou <code>.kml</code> + image), ou image seule (emprise à saisir). La carte reste <b>sur ce poste</b> et s’affiche sous le réseau, hors connexion. Vérifiez que vous avez le droit d’utiliser la carte (licence, mention de la source).</p>
-      <div class="inline"><button class="btn btn-xs btn-accent" id="cartes-import">Importer une carte…</button><input type="file" id="cartes-file" multiple accept=".png,.jpg,.jpeg,.pgw,.jgw,.pngw,.jpgw,.wld,.kml,.kmz" hidden><span class="small-muted" id="cartes-etat"></span></div>
+      <p><b>Paquet de carte OpenStreetMap</b> (<code>.mbvcarte</code>) : routes, pistes, cours d’eau, zones bâties, forêts, limites et localités d’une région, préparé une fois par l’enseignant avec <code>node tools/carte-region.js</code> (voir le guide) et copié sur les postes. Dessiné sous le réseau, hors connexion, avec la mention « © les contributeurs d’OpenStreetMap ».</p>
+      <p>Ou une <b>carte géoréférencée</b> en degrés (WGS 84) : image <code>.png</code> ou <code>.jpg</code> avec son fichier de géoréférencement (<code>.pgw</code>, <code>.jgw</code>, <code>.wld</code> : sélectionnez les deux fichiers ensemble, export QGIS « Enregistrer comme image »), superposition Google Earth <code>.kmz</code> (ou <code>.kml</code> + image), ou image seule (emprise à saisir). La carte reste <b>sur ce poste</b> et s’affiche sous le réseau, hors connexion. Vérifiez que vous avez le droit d’utiliser la carte (licence, mention de la source).</p>
+      <div class="inline"><button class="btn btn-xs btn-accent" id="cartes-import">Importer une carte…</button><input type="file" id="cartes-file" multiple accept=".mbvcarte,.png,.jpg,.jpeg,.pgw,.jgw,.pngw,.jpgw,.wld,.kml,.kmz" hidden><span class="small-muted" id="cartes-etat"></span></div>
       <div id="cartes-emprise"></div>
+      <div id="paquets-liste" style="margin:10px 0"></div>
       <div id="cartes-liste" style="margin:10px 0"></div></div>`,
       [{ label: 'Fermer', cls: 'btn-accent', action: remplirChoixCartes }]
     );
@@ -3720,6 +3936,7 @@
       $('#cartes-import').disabled = true;
       return;
     }
+    paquetsListe();
     const l = await MBV.Terrain.Stock.listeCartes();
     const cur = (S.topo.settings.fond || {}).carte;
     box.innerHTML = l.length
@@ -3746,6 +3963,69 @@
       })
     );
   }
+  /** Paquets de carte OpenStreetMap gardés sur ce poste. */
+  async function paquetsListe() {
+    const box = $('#paquets-liste');
+    if (!box) return;
+    const l = await MBV.Terrain.Stock.listeVecteurs();
+    const cur = (S.topo.settings.fond || {}).vecteurs;
+    const date = (d) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '—');
+    box.innerHTML = l.length
+      ? `<table class="data-table cartes-table"><thead><tr><th>Paquet de carte (OpenStreetMap)</th><th>Emprise</th><th>Données du</th><th>Taille</th><th></th></tr></thead><tbody>${l
+          .map((c) => `<tr data-id="${esc(c.id)}"><td>${esc(c.nom)}${c.id === cur ? ' <b>(affiché)</b>' : ''}</td><td class="small-muted">${esc(empriseTxt(c.emprise))}</td><td class="num">${date(c.dateDonnees)}</td><td class="num">${fmt(c.taille / 1048576, 1)} Mo</td><td><button class="btn btn-xs paquet-voir">Afficher</button> <button class="btn btn-xs btn-ghost paquet-suppr">Supprimer</button></td></tr>`)
+          .join('')}</tbody></table>`
+      : '<p class="small-muted">Aucun paquet de carte OpenStreetMap sur ce poste.</p>';
+    $$('.paquet-voir', box).forEach((b) =>
+      b.addEventListener('click', () => {
+        reglerFond('vecteurs', b.closest('tr').dataset.id);
+        voirEmprise(l.find((c) => c.id === b.closest('tr').dataset.id));
+        paquetsListe();
+      })
+    );
+    $$('.paquet-suppr', box).forEach((b) =>
+      b.addEventListener('click', async () => {
+        const id = b.closest('tr').dataset.id;
+        const nom = b.closest('tr').cells[0].textContent;
+        if (!confirm(`Supprimer le paquet de carte « ${nom} » de ce poste ?`)) return;
+        await MBV.Terrain.Stock.supprimerVecteurs(id);
+        fond.paquets.delete(id);
+        if ((S.topo.settings.fond || {}).vecteurs === id) reglerFond('vecteurs', undefined);
+        log(`Fond de carte : paquet « ${nom} » supprimé de ce poste.`, 'info');
+        paquetsListe();
+      })
+    );
+  }
+  /** Garde un paquet de carte (.mbvcarte) sur le poste après l'avoir relu entièrement. */
+  async function importerPaquet(f) {
+    const octets = new Uint8Array(await f.arrayBuffer());
+    const p = await MBV.Carte.ouvrirPaquet(octets, f.name);
+    const deja = (await MBV.Terrain.Stock.listeVecteurs()).find((c) => c.nom === p.nom && c.dateDonnees === p.dateDonnees && c.taille === octets.byteLength);
+    const id = deja ? deja.id : 'paquet-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    await MBV.Terrain.Stock.enregistrerVecteurs({ id, nom: p.nom, emprise: p.emprise, attribution: p.attribution, dateDonnees: p.dateDonnees, extrait: p.extrait, octets: octets.buffer, importe: new Date().toISOString() });
+    fond.paquets.delete(id);
+    stat('carte_paquet');
+    log(`Fond de carte : paquet « ${p.nom} » importé (${p.lignes.length.toLocaleString('fr-FR')} lignes, ${p.surfaces.length.toLocaleString('fr-FR')} surfaces, ${p.lieux.length.toLocaleString('fr-FR')} localités ; ${empriseTxt(p.emprise)}).`, 'ok');
+    return { id, emprise: p.emprise };
+  }
+  /** Montre une emprise si elle est loin de la vue : origine du plan déplacée seulement si le projet n'a aucun site en coordonnées réelles. */
+  function voirEmprise(e) {
+    if (!e) return;
+    const v = visibleWorld();
+    const c = M.planDe((e.nord + e.sud) / 2, (e.est + e.ouest) / 2);
+    if (c.x > v.x0 && c.x < v.x1 && c.y > v.y0 && c.y < v.y1) return;
+    const a = M.planDe(e.nord, e.ouest);
+    const b = M.planDe(e.sud, e.est);
+    if (a.y < HORIZON_Y - 1 && !S.topo.nodes.some((n) => M.enCoordonnees(n))) {
+      log('La carte est au nord de l’origine du plan : déplacez l’origine du plan (réglages du projet) ou importez des sites en coordonnées réelles pour la voir.', 'warn');
+      return;
+    }
+    const r = wrap.getBoundingClientRect();
+    const k = U.clamp(Math.min(r.width / Math.max(1, b.x - a.x), r.height / Math.max(1, b.y - a.y)) * 0.9, 0.05, 4);
+    S.view.k = k;
+    S.view.x = r.width / 2 - k * c.x;
+    S.view.y = r.height / 2 - k * c.y;
+    applyView();
+  }
   const TYPES_IMAGE = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
   const extDe = (n) => String(n).split('.').pop().toLowerCase();
   /** Garde une carte (image + emprise) sur le poste et l'affiche. */
@@ -3763,12 +4043,21 @@
     const dire = (t) => etat && (etat.textContent = t);
     const erreurs = [];
     let derniere = null;
+    let paquetOk = false;
     const images = files.filter((f) => TYPES_IMAGE[extDe(f.name)]);
     const base = (n) => n.replace(/\.[^.]+$/, '').toLowerCase();
     const utilisees = new Set();
     for (const f of files) {
       const x = extDe(f.name);
       try {
+        if (x === 'mbvcarte') {
+          dire(`Lecture de ${f.name}…`);
+          const r = await importerPaquet(f);
+          reglerFond('vecteurs', r.id);
+          voirEmprise(r.emprise);
+          paquetOk = true;
+          continue;
+        }
         if (x === 'kmz') {
           dire(`Lecture de ${f.name}…`);
           const zip = await MBV.Terrain.lireZip(f.name, await f.arrayBuffer());
@@ -3785,7 +4074,7 @@
           if (!img) throw new Error(`${f.name} : sélectionnez aussi l’image « ${k.image || '?'} » avec le fichier .kml`);
           utilisees.add(img);
           derniere = await enregistrerCarte(k.nom || base(img.name), await img.arrayBuffer(), TYPES_IMAGE[extDe(img.name)], k.emprise);
-        } else if (!TYPES_IMAGE[x] && !['pgw', 'jgw', 'pngw', 'jpgw', 'wld', 'tfw'].includes(x)) throw new Error(`${f.name} : format non reconnu (image .png / .jpg avec .pgw / .jgw / .wld, .kml ou .kmz)`);
+        } else if (!TYPES_IMAGE[x] && !['pgw', 'jgw', 'pngw', 'jpgw', 'wld', 'tfw'].includes(x)) throw new Error(`${f.name} : format non reconnu (paquet .mbvcarte, image .png / .jpg avec .pgw / .jgw / .wld, .kml ou .kmz)`);
       } catch (e) {
         erreurs.push(e.message);
       }
@@ -3803,7 +4092,7 @@
       }
     }
     for (const m of erreurs) log('Fond de carte : ' + m + '.', 'error');
-    dire(erreurs.length ? 'Refusé : ' + erreurs.join(' ; ') + '.' : derniere ? 'Carte importée et affichée.' : '');
+    dire(erreurs.length ? 'Refusé : ' + erreurs.join(' ; ') + '.' : derniere ? 'Carte importée et affichée.' : paquetOk ? 'Paquet de carte importé et affiché.' : '');
     if (derniere) reglerFond('carte', derniere);
     if (seules.length) demanderEmprise(seules[0]);
     cartesListe();
@@ -3846,15 +4135,31 @@
     log(`Origine du plan déplacée au nord-ouest des sites : ${geoTxt({ lat: st.refLat, lon: st.refLon })}.${surPlan ? ` ${surPlan} site(s) placé(s) sur le plan changent donc de coordonnées géographiques.` : ''}`, surPlan ? 'warn' : 'info');
     return true;
   }
+  /** Sites d'un fichier CSV, Excel (.xlsx) ou Google Earth (.kml, .kmz) → { sites, erreurs }. */
+  async function lireFichierSites(file) {
+    const x = extDe(file.name);
+    if (x === 'kml') return PROJET.lireSitesKml(await file.text());
+    if (x === 'kmz' || x === 'xlsx') {
+      let entrees;
+      try {
+        entrees = await MBV.Terrain.lireZip(file.name, await file.arrayBuffer(), (n) => (x === 'kmz' ? /\.kml$/i.test(n) : /^\/?xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[^/]+\.xml)$/i.test(n)));
+      } catch (e) {
+        return { sites: [], erreurs: [`${file.name} : archive illisible (${e.message}).`] };
+      }
+      if (x === 'xlsx') return PROJET.lireSitesXlsx(entrees);
+      const kml = entrees.find((z) => /(^|\/)doc\.kml$/i.test(z.nom)) || entrees[0];
+      return kml ? PROJET.lireSitesKml(new TextDecoder().decode(kml.donnees)) : { sites: [], erreurs: [`${file.name} : aucun fichier .kml dans l’archive.`] };
+    }
+    if (x === 'xls' || x === 'ods') return { sites: [], erreurs: [`${file.name} : format non lu : enregistrez le classeur au format « Classeur Excel (.xlsx) » ou en CSV.`] };
+    return PROJET.lireSitesCsv(await file.text());
+  }
   function importerSites(file) {
     if (lockedMsg()) return;
-    const r = new FileReader();
-    r.onload = () => {
-      const lu = PROJET.lireSitesCsv(r.result);
+    lireFichierSites(file).then((lu) => {
       const liste = (t) => `<ul>${t.slice(0, 15).map((x) => `<li>${esc(x)}</li>`).join('')}${t.length > 15 ? `<li>… et ${t.length - 15} autre(s), voir le journal.</li>` : ''}</ul>`;
       for (const m of lu.erreurs) log('Import de sites : ' + m, 'warn');
       if (!lu.sites.length) {
-        openDialog('Import de sites refusé', `<p>Aucun site n’a pu être lu dans « ${esc(file.name)} ». Attendu : une ligne d’en-tête (nom ; latitude ; longitude ; et, facultatifs, altitude ; hauteur ; type), puis un site par ligne.</p>` + liste(lu.erreurs), [{ label: 'Fermer', cls: 'btn-accent' }]);
+        openDialog('Import de sites refusé', `<p>Aucun site n’a pu être lu dans « ${esc(file.name)} ». Attendu : CSV ou Excel avec une ligne d’en-tête (nom ; latitude ; longitude ; et, facultatifs, altitude ; hauteur ; type), puis un site par ligne ; ou fichier Google Earth (.kml, .kmz) avec des repères ponctuels.</p>` + liste(lu.erreurs), [{ label: 'Fermer', cls: 'btn-accent' }]);
         return;
       }
       pushHistory();
@@ -3880,8 +4185,7 @@
       log(`Import de sites (${file.name}) : ${crees} site(s) créé(s), ${places} site(s) existant(s) placé(s) d’après leurs coordonnées.`, 'ok');
       toast(`${crees + places} site(s) importé(s)${lu.erreurs.length ? ` ; ${lu.erreurs.length} ligne(s) signalée(s)` : ''}.`, lu.erreurs.length ? 'info' : 'ok');
       if (lu.erreurs.length) openDialog('Sites importés avec réserves', `<p>${crees + places} site(s) importé(s). Lignes signalées :</p>` + liste(lu.erreurs), [{ label: 'Fermer', cls: 'btn-accent' }]);
-    };
-    r.readAsText(file, 'utf-8');
+    });
   }
   function exporterSites() {
     const a = document.createElement('a');
@@ -3894,6 +4198,509 @@
       a.remove();
     }, 500);
     log('Sites exportés : ' + a.download, 'ok');
+  }
+
+  /* --- Mesures de terrain (phase 5) : relevés RSL ponctuels des bonds FH, comparés au calcul --- */
+  const MES = MBV.Mesures;
+  const mesRsl = () => (S.topo.mesures && S.topo.mesures.rsl) || [];
+  function telechargerTexte(nom, texte, type = 'text/csv') {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([texte], { type }));
+    a.download = nom;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 500);
+  }
+  const nomFichierProjet = () => (S.topo.settings.title || 'topologie').replace(/[^\p{L}\p{N}_-]+/gu, '_');
+  const ecartTxt = (v) => (v === null || v === undefined ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v), 1) + ' dB');
+  const verdictCls = (c) => ({ conforme: 'ok', ecart: 'err', disperse: 'warn' }[c] || '');
+  const dateTxt = (d) => (d ? d.replace(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?$/, (m, a, mo, j, h) => `${j}/${mo}/${a}${h ? ' ' + h : ''}`) : '—');
+  /** Résumé des relevés (réglages du projet). */
+  function mesResume() {
+    const box = $('#mes-resume');
+    if (!box) return;
+    const n = mesRsl().length;
+    if (!n) return void (box.textContent = 'Aucun relevé de terrain dans le projet.');
+    const { stats } = MOT.comparaisonMesures();
+    const g = stats.global;
+    const nb = new Set(stats.groupes.map((x) => x.lien)).size;
+    box.innerHTML = `${n} relevé${n > 1 ? 's' : ''} RSL sur ${nb} bond${nb > 1 ? 's' : ''} FH${g.n ? ` · écart moyen mesure − calcul ${ecartTxt(g.moyenne)} : ${esc(g.verdict.code === 'conforme' ? 'calcul confirmé' : g.verdict.code === 'disperse' ? 'relevés dispersés' : 'écart à expliquer')}` : ''}.`;
+  }
+  /** Fichier de relevés (CSV, TXT, Excel .xlsx) → { releves, erreurs } lus (pas encore rattachés). */
+  async function lireFichierMesures(file) {
+    const x = extDe(file.name);
+    if (x === 'xlsx') {
+      let entrees;
+      try {
+        entrees = await MBV.Terrain.lireZip(file.name, await file.arrayBuffer(), (n) => /^\/?xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[^/]+\.xml)$/i.test(n));
+      } catch (e) {
+        return { releves: [], erreurs: [`${file.name} : archive illisible (${e.message}).`] };
+      }
+      return MES.lireXlsx(entrees);
+    }
+    if (x === 'xls' || x === 'ods') return { releves: [], erreurs: [`${file.name} : format non lu : enregistrez le classeur au format « Classeur Excel (.xlsx) » ou en CSV.`] };
+    return MES.lireCsv(await file.text());
+  }
+  function importerMesures(file) {
+    lireFichierMesures(file).then((lu) => {
+      const r = MES.rattacher(lu.releves, MOT.bondsMesurables());
+      const erreurs = lu.erreurs.concat(r.erreurs);
+      for (const m of erreurs) log('Relevés RSL : ' + m, 'warn');
+      const etat = $('#mes-etat');
+      const liste = (t) => `<ul class="mes-erreurs">${t.slice(0, 12).map((x) => `<li>${esc(x)}</li>`).join('')}${t.length > 12 ? `<li>… et ${t.length - 12} autre(s), voir le journal.</li>` : ''}</ul>`;
+      if (!r.releves.length) {
+        if (etat) etat.innerHTML = `<span class="t-err">« ${esc(file.name)} » : aucun relevé rattaché à un bond FH du projet.</span>` + liste(erreurs);
+        return;
+      }
+      pushHistory();
+      const f = MES.fusionner(mesRsl(), r.releves);
+      majMesures({ rsl: f.liste });
+      stat('mesures_import');
+      log(`Relevés RSL (${file.name}) : ${f.ajoutes} relevé(s) ajouté(s)${f.doublons ? `, ${f.doublons} déjà présent(s)` : ''}${erreurs.length ? `, ${erreurs.length} ligne(s) signalée(s)` : ''}.`, erreurs.length ? 'warn' : 'ok');
+      mesListe();
+      if (etat) etat.innerHTML = `<span class="t-ok">${f.ajoutes} relevé(s) ajouté(s)${f.doublons ? `, ${f.doublons} déjà présent(s)` : ''}.</span>` + (erreurs.length ? liste(erreurs) : '');
+      mesResume();
+      renderInspector();
+    });
+  }
+  /** Remplace des rubriques de S.topo.mesures (rsl, parcours, recalages) sans toucher aux autres ; liste vide = rubrique retirée. */
+  function majMesures(parties) {
+    const m = Object.assign({}, S.topo.mesures || {});
+    for (const [k, v] of Object.entries(parties)) {
+      if (v && v.length) m[k] = v;
+      else delete m[k];
+    }
+    if (Object.keys(m).length) S.topo.mesures = m;
+    else delete S.topo.mesures;
+  }
+  function openMesures(lien) {
+    const bonds = MOT.bondsMesurables();
+    const opts = bonds.map((b) => `<option value="${esc(b.id)}:ab" ${b.id === lien ? 'selected' : ''}>${esc(b.a)} → ${esc(b.b)}</option><option value="${esc(b.id)}:ba">${esc(b.b)} → ${esc(b.a)}</option>`).join('');
+    openDialog(
+      'Mesures de terrain : relevés RSL des bonds FH',
+      `<div class="mnt mesures">
+      <p>Relevés du <b>niveau reçu (RSL)</b> faits sur le terrain (logiciel de gestion de l’IDU, recette, visite de maintenance), comparés au <b>RSL calculé en ciel clair</b> par le simulateur. Fichier CSV ou Excel (.xlsx) avec une ligne d’en-tête : <code>date ; site_emission ; site_reception ; rsl_dbm</code> et, facultatives, <code>ptx_dbm ; pluie_mm_h ; source ; remarque</code> (ou une colonne <code>liaison</code>). Les sites sont reconnus par leur <b>nom dans le projet</b>. Puissance d’émission relevée : le calcul est corrigé de l’écart à celle du projet. Relevé sous la pluie : affiché, mais exclu des moyennes. Les relevés sont enregistrés <b>dans le projet</b> ; rien n’est envoyé.</p>
+      <div class="inline"><button class="btn btn-xs btn-accent" id="mes-import">Importer des relevés…</button><input type="file" id="mes-file" accept=".csv,.txt,.xlsx" hidden><button class="btn btn-xs" id="mes-modele" title="Fichier CSV à remplir dans un tableur">Modèle de fichier</button><button class="btn btn-xs" id="mes-export" title="Relevés avec le calcul et l’écart (CSV)">Exporter la comparaison</button></div>
+      <div class="small-muted" id="mes-etat" style="margin-top:6px"></div>
+      ${
+        bonds.length
+          ? `<div class="mes-saisie inline" style="margin-top:8px;flex-wrap:wrap;gap:6px"><select id="mes-bond" aria-label="Bond et sens">${opts}</select><input type="text" id="mes-date" placeholder="AAAA-MM-JJ HH:MM" style="width:9.5em" aria-label="Date"><input type="text" id="mes-rsl" inputmode="decimal" placeholder="RSL dBm" style="width:6em" aria-label="RSL mesuré (dBm)"><input type="text" id="mes-ptx" inputmode="decimal" placeholder="Ptx dBm" style="width:5.5em" aria-label="Puissance d’émission relevée (dBm)"><input type="text" id="mes-pluie" inputmode="decimal" placeholder="pluie mm/h" style="width:7.5em" aria-label="Pluie (mm/h)"><button class="btn btn-xs" id="mes-ajout">Ajouter le relevé</button></div>`
+          : '<p class="small-muted">Le projet n’a aucun bond FH calculé : ajoutez un bond avant d’importer des relevés.</p>'
+      }
+      <div id="mes-liste" style="margin:10px 0"></div></div>`,
+      [{ label: 'Fermer', cls: 'btn-accent', action: mesResume }]
+    );
+    $('#mes-import').addEventListener('click', () => $('#mes-file').click());
+    $('#mes-file').addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (f) importerMesures(f);
+    });
+    $('#mes-modele').addEventListener('click', () => telechargerTexte('modele-releves-rsl.csv', MES.MODELE_CSV));
+    $('#mes-export').addEventListener('click', () => {
+      const { lignes } = MOT.comparaisonMesures();
+      if (!lignes.length) return toast('Aucun relevé à exporter.', 'info');
+      telechargerTexte(nomFichierProjet() + '-releves-rsl.csv', MES.ecrireCsv(lignes, MOT.bondsMesurables()));
+      log('Relevés RSL exportés avec le calcul et l’écart.', 'ok');
+    });
+    if ($('#mes-ajout'))
+      $('#mes-ajout').addEventListener('click', () => {
+        const [id, sens] = $('#mes-bond').value.split(':');
+        const nb = (s) => (String(s).trim() === '' ? null : Number(String(s).trim().replace(',', '.')));
+        const date = MES.lireDate($('#mes-date').value);
+        const rsl = nb($('#mes-rsl').value);
+        const ptx = nb($('#mes-ptx').value);
+        const pluie = nb($('#mes-pluie').value);
+        const P = MES.PLAGES;
+        const err = date === null ? 'date illisible (AAAA-MM-JJ HH:MM ou JJ/MM/AAAA HH:MM)' : !(rsl >= P.rslDbm[0] && rsl <= P.rslDbm[1]) ? `RSL entre ${P.rslDbm[0]} et ${P.rslDbm[1]} dBm` : ptx !== null && !(ptx >= P.ptxDbm[0] && ptx <= P.ptxDbm[1]) ? 'puissance d’émission illisible' : pluie !== null && !(pluie >= 0 && pluie <= P.pluieMmH[1]) ? 'pluie illisible' : '';
+        if (err) return void ($('#mes-etat').innerHTML = `<span class="t-err">Relevé refusé : ${esc(err)}.</span>`);
+        const r = MES.releveDeFiche({ lien: id, sens, date, rslDbm: rsl, ptxDbm: ptx === null ? undefined : ptx, pluieMmH: pluie === null ? undefined : pluie, source: 'saisie' });
+        pushHistory();
+        const f = MES.fusionner(mesRsl(), [r]);
+        majMesures({ rsl: f.liste });
+        stat('mesures_saisie');
+        $('#mes-etat').innerHTML = f.ajoutes ? '<span class="t-ok">Relevé ajouté.</span>' : 'Relevé déjà présent.';
+        $('#mes-rsl').value = '';
+        mesListe();
+        renderInspector();
+      });
+    mesListe();
+  }
+  /** Tableaux de la fenêtre : conclusion par bond et par sens, puis relevés. */
+  function mesListe() {
+    const box = $('#mes-liste');
+    if (!box) return;
+    const { lignes, stats } = MOT.comparaisonMesures();
+    if (!lignes.length) return void (box.innerHTML = '<p class="small-muted">Aucun relevé dans le projet.</p>');
+    const g = stats.global;
+    const tol = fmt(MES.TOLERANCE_DB, 0);
+    let h = `<div class="verdict ${verdictCls(g.verdict.code)}">Ensemble du projet : ${g.n} relevé${g.n > 1 ? 's' : ''} exploitable${g.n > 1 ? 's' : ''}${g.exclus ? ` (${g.exclus} exclu${g.exclus > 1 ? 's' : ''})` : ''}${g.n ? ` · écart moyen ${ecartTxt(g.moyenne)}${g.ecartType !== null ? ` · écart-type ${fmt(g.ecartType, 1)} dB` : ''}` : ''} : ${esc(g.verdict.texte)}.</div>`;
+    h += `<div class="calc-group-title">Par bond et par sens (critère : écart moyen dans ± ${tol} dB)</div><table class="data-table mes-groupes"><thead><tr><th>Bond · réception</th><th>Calcul</th><th>n</th><th>Écart moyen</th><th>Écart-type</th><th>Conclusion</th></tr></thead><tbody>`;
+    for (const x of stats.groupes) h += `<tr><td>${esc(x.nom || '?')}<br><small>reçu à ${esc(x.recepteur || '?')}</small></td><td class="num">${x.calc === null ? '—' : fmt(x.calc, 1) + ' dBm'}</td><td class="num">${x.n}${x.exclus ? `<br><small>+${x.exclus} exclu${x.exclus > 1 ? 's' : ''}</small>` : ''}</td><td class="num">${ecartTxt(x.moyenne)}</td><td class="num">${x.ecartType === null ? '—' : fmt(x.ecartType, 1) + ' dB'}</td><td class="st-${verdictCls(x.verdict.code)}"><small>${esc(x.verdict.texte)}</small></td></tr>`;
+    h += `</tbody></table><div class="calc-group-title">Relevés (${lignes.length})</div><table class="data-table mes-releves"><thead><tr><th>Date</th><th>Bond · réception</th><th>Mesure</th><th>Calcul</th><th>Écart</th><th></th></tr></thead><tbody>`;
+    const tri = lignes.slice().sort((a, b) => (a.nom + a.sens + a.date).localeCompare(b.nom + b.sens + b.date));
+    for (const l of tri.slice(0, 500)) {
+      const ex = l.exclu === 'pluie' ? `<br><small>pluie ${fmt(l.pluieMmH, 0)} mm/h : exclu</small>` : l.exclu ? '<br><small>calcul indisponible</small>' : '';
+      const corr = l.corrPtx ? `<br><small>Ptx ${fmt(l.ptxMes, 1)} dBm : ${l.corrPtx > 0 ? '+' : '−'}${fmt(Math.abs(l.corrPtx), 1)} dB</small>` : '';
+      h += `<tr data-id="${esc(l.id)}"><td>${esc(dateTxt(l.date))}${l.source ? `<br><small>${esc(l.source)}</small>` : ''}</td><td>${esc(l.nom || '?')}<br><small>reçu à ${esc(l.recepteur || '?')}</small></td><td class="num">${fmt(l.mesure, 1)} dBm</td><td class="num">${l.attendu === null ? '—' : fmt(l.attendu, 1) + ' dBm'}${corr}</td><td class="num ${l.exclu ? '' : Math.abs(l.ecart) <= MES.TOLERANCE_DB ? 'st-ok' : 'st-err'}">${ecartTxt(l.ecart)}${ex}</td><td><button class="btn btn-xs btn-ghost mes-suppr" title="Supprimer ce relevé" aria-label="Supprimer ce relevé">✕</button></td></tr>`;
+    }
+    h += `</tbody></table>${lignes.length > 500 ? `<p class="small-muted">500 premiers relevés affichés ; tous sont dans l’export.</p>` : ''}<div class="inline"><button class="btn btn-xs btn-ghost" id="mes-tout-suppr">Supprimer tous les relevés</button></div>`;
+    box.innerHTML = h;
+    $$('.mes-suppr', box).forEach((b) =>
+      b.addEventListener('click', () => {
+        const id = b.closest('tr').dataset.id;
+        pushHistory();
+        majMesures({ rsl: mesRsl().filter((r) => r.id !== id) });
+        mesListe();
+        renderInspector();
+      })
+    );
+    $('#mes-tout-suppr').addEventListener('click', () => {
+      if (!confirm(`Supprimer les ${lignes.length} relevés RSL du projet ?`)) return;
+      pushHistory();
+      majMesures({ rsl: [] });
+      log('Relevés RSL : tous supprimés du projet.', 'info');
+      mesListe();
+      renderInspector();
+    });
+  }
+  /* --- Mesures en roulant (phase 5, étape 3) : parcours BLR / 4G, carte, nuage de points, histogramme --- */
+  const mesParcours = () => (S.topo.mesures && S.topo.mesures.parcours) || [];
+  /** Parcours affiché sur le plan (état de l'interface, jamais enregistré) : { id, mode: 'mesure' | 'ecart' }. */
+  let dtVue = null;
+  const DT_SEUILS = { rsrp: [-80, -90, -100, -110], rsl: [-60, -70, -80, -90] };
+  const DT_ECARTS = [6, 3, -3, -6];
+  /** Classe de couleur d'un point : 0 (meilleur) à 4 (plus faible) ; écart : 0 = mesure bien plus forte, 2 = ± 3 dB, 4 = bien plus faible. */
+  function dtClasse(v, seuils) {
+    let k = 0;
+    while (k < seuils.length && v < seuils[k]) k++;
+    return k;
+  }
+  function dtLegende(p, mode) {
+    const box = $('#dt-legende');
+    if (!box) return;
+    if (!p) {
+      box.hidden = true;
+      return;
+    }
+    const g = MBV.Mesures.GRANDEURS[p.grandeur];
+    const s = mode === 'ecart' ? DT_ECARTS : DT_SEUILS[p.grandeur];
+    const lib =
+      mode === 'ecart'
+        ? ['mesure > calcul + 6 dB', '+3 à +6 dB', 'écart dans ± 3 dB', '−3 à −6 dB', 'mesure < calcul − 6 dB']
+        : [`${g} ≥ ${fmt(s[0], 0)} dBm`, `${fmt(s[1], 0)} à ${fmt(s[0], 0)}`, `${fmt(s[2], 0)} à ${fmt(s[1], 0)}`, `${fmt(s[3], 0)} à ${fmt(s[2], 0)}`, `< ${fmt(s[3], 0)} dBm`];
+    box.innerHTML = `<b>${esc(p.nom)}</b> · ${mode === 'ecart' ? 'écart mesure − calcul' : g + ' mesuré'}<br>` + lib.map((t, k) => `<span class="dt-cle dt-${mode === 'ecart' ? 'e' : 'c'}${k}"></span>${esc(t)}`).join('<br>');
+    box.hidden = false;
+  }
+  /** Points du parcours affiché, dessinés sur le plan (appelé par renderBackground). */
+  function dessinerParcours() {
+    const p = dtVue && mesParcours().find((x) => x.id === dtVue.id);
+    if (!p) {
+      if (dtVue) dtVue = null;
+      dtLegende(null);
+      return;
+    }
+    const cmp = dtVue.mode === 'ecart' ? MOT.comparaisonParcours(p) : null;
+    const g = el('g', { class: 'dt-points' }, L.grid);
+    const r = 3.2 / S.view.k;
+    const v = visibleWorld();
+    const pas = Math.max(1, Math.ceil(p.points.length / 6000));
+    for (let i = 0; i < p.points.length; i += pas) {
+      const [, lat, lon, val] = p.points[i];
+      const q = M.planDe(lat, lon);
+      if (q.x < v.x0 - r || q.x > v.x1 + r || q.y < v.y0 - r || q.y > v.y1 + r) continue;
+      let cls;
+      if (cmp) {
+        const l = cmp.lignes[i];
+        cls = l.exclu ? 'dt-ex' : 'dt-e' + dtClasse(l.ecart, DT_ECARTS);
+      } else cls = 'dt-c' + dtClasse(val, DT_SEUILS[p.grandeur]);
+      el('circle', { class: cls, cx: q.x.toFixed(2), cy: q.y.toFixed(2), r: r.toFixed(3) }, g);
+    }
+    dtLegende(p, dtVue.mode);
+  }
+  /** Résumé des parcours (réglages du projet). */
+  function dtResume() {
+    const box = $('#dt-resume');
+    if (!box) return;
+    const ps = mesParcours();
+    const rcs = (S.topo.mesures && S.topo.mesures.recalages) || [];
+    box.textContent = (ps.length ? `${ps.length} parcours, ${ps.reduce((s, p) => s + p.points.length, 0).toLocaleString('fr-FR')} points.` : 'Aucune mesure en roulant dans le projet.') + (rcs.length ? ` ${rcs.length} modèle${rcs.length > 1 ? 's' : ''} recalé${rcs.length > 1 ? 's' : ''}${S.topo.settings.modeleRecale ? ', utilisé' + (rcs.length > 1 ? 's' : '') + ' dans les calculs' : ' (non utilisé' + (rcs.length > 1 ? 's' : '') + ')'}.` : '');
+    const cb = $('#set-recale');
+    if (cb) cb.checked = S.topo.settings.modeleRecale === true;
+  }
+  /** Active ou non le modèle recalé dans les calculs (réglage du projet settings.modeleRecale). */
+  function activerRecalage(oui) {
+    if (oui === (S.topo.settings.modeleRecale === true)) return;
+    pushHistory();
+    if (oui) S.topo.settings.modeleRecale = true;
+    else delete S.topo.settings.modeleRecale;
+    stat(oui ? 'recalage_actif' : 'recalage_inactif');
+    log(oui ? 'Modèle recalé sur les mesures en roulant : utilisé dans les calculs des cellules 4G et des stations BLR recalées.' : 'Modèle recalé retiré des calculs : modèles de propagation sans recalage.', 'info');
+    update();
+    dtResume();
+  }
+  /**
+   * Recalage du modèle de l'émetteur d'un parcours : décalage seul, décalage et pente (validation croisée),
+   * recalage retenu pour le projet, activation dans les calculs.
+   */
+  function dtRecalageHtml(em) {
+    const MS = MBV.Mesures;
+    const R = MOT.recalagesEmetteur(em.id);
+    const retenu = ((S.topo.mesures && S.topo.mesures.recalages) || []).find((r) => r.emetteur === em.id);
+    let h = `<div class="calc-group-title" style="margin-top:12px">Recalage du modèle : ${esc(em.nom)}</div><p class="small-muted">Correction C(d) de l’écart mesure − calcul, ajustée sur les ${R.pts.length.toLocaleString('fr-FR')} points comparés de ${R.parcours > 1 ? `ses ${R.parcours} parcours` : 'son parcours'}. <b>Erreur de contrôle</b> : chaque cinquième du trajet est prévu par le recalage des quatre autres (validation croisée en blocs contigus, plus sévère qu’un tirage au hasard : des points voisins se ressemblent).</p>`;
+    h += `<table class="data-table dt-recal"><thead><tr><th>Modèle</th><th>Correction</th><th>Erreur avant</th><th>Erreur après ajustement</th><th>Erreur de contrôle</th><th>Conclusion</th><th></th></tr></thead><tbody>`;
+    for (const k of ['decalage', 'pente']) {
+      const r = R[k];
+      const cons = R.conseil === k;
+      if (r.erreur) h += `<tr><td>${esc(MS.MODELES_RECALAGE[k])}</td><td colspan="5" class="small-muted">impossible : ${esc(r.erreur)}</td><td></td></tr>`;
+      else h += `<tr data-modele="${k}" class="${cons ? 'active-row' : ''}"><td>${esc(MS.MODELES_RECALAGE[k])}${cons ? '<br><small class="t-ok">conseillé</small>' : ''}</td><td><small>${esc(MS.texteRecalage(r))}</small></td><td class="num">${fmt(r.rmsAvant, 1)} dB</td><td class="num">${fmt(r.rmsApres, 1)} dB</td><td class="num">${fmt(r.rmsValidation, 1)} dB</td><td class="st-${r.utile ? 'ok' : 'warn'}"><small>${esc(r.texte)}</small></td><td><button class="btn btn-xs dt-retenir">Retenir</button></td></tr>`;
+    }
+    h += '</tbody></table>';
+    if (retenu) h += `<div class="verdict ok" style="margin-top:6px">Recalage retenu (${esc(MS.MODELES_RECALAGE[retenu.modele])}${retenu.date ? `, ${esc(retenu.date.replace('T', ' '))}` : ''}) : ${esc(MS.texteRecalage(retenu))} · ${retenu.n.toLocaleString('fr-FR')} points · erreur de contrôle ${fmt(retenu.rmsAvant, 1)} → ${fmt(retenu.rmsValidation, 1)} dB. <button class="btn btn-xs btn-ghost" id="dt-retirer">Retirer</button></div>`;
+    h += `<div style="margin-top:10px"><div class="inline" style="gap:8px;justify-content:flex-start"><input type="checkbox" id="dt-recale-actif" ${S.topo.settings.modeleRecale ? 'checked' : ''}><label for="dt-recale-actif"><b>Utiliser les modèles recalés dans les calculs du projet</b></label></div><p class="small-muted" style="margin-top:4px">Couverture des cellules 4G (RSRP) et bilans BLR (montant et descendant) des émetteurs recalés : la correction apparaît comme une étape du bilan. Elle est bornée à la plage de distances mesurée : au-delà, le recalage n’est pas extrapolé. Les comparaisons ci-dessus restent faites avec le modèle <b>sans</b> recalage.</p></div>`;
+    return h;
+  }
+  function dtRecalageBrancher(em, p) {
+    const MS = MBV.Mesures;
+    $$('#dt-analyse .dt-retenir').forEach((b) =>
+      b.addEventListener('click', () => {
+        const k = b.closest('tr').dataset.modele;
+        const r = MOT.recalagesEmetteur(em.id)[k];
+        if (!r || r.erreur) return;
+        pushHistory();
+        const autres = ((S.topo.mesures && S.topo.mesures.recalages) || []).filter((x) => x.emetteur !== em.id);
+        majMesures({ recalages: autres.concat([MS.recalageRetenu(em.id, r, new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16))]) });
+        stat('recalage_retenu');
+        log(`Modèle de ${em.nom} recalé (${MS.MODELES_RECALAGE[k]}) : ${MS.texteRecalage(r)}${S.topo.settings.modeleRecale ? '.' : ' ; cochez « Utiliser les modèles recalés » pour l’appliquer aux calculs.'}`, 'ok');
+        if (S.topo.settings.modeleRecale) update();
+        dtResume();
+        dtAnalyse(p.id);
+      })
+    );
+    const ret = $('#dt-retirer');
+    if (ret)
+      ret.addEventListener('click', () => {
+        pushHistory();
+        majMesures({ recalages: ((S.topo.mesures && S.topo.mesures.recalages) || []).filter((x) => x.emetteur !== em.id) });
+        log(`Recalage du modèle de ${em.nom} retiré.`, 'info');
+        if (S.topo.settings.modeleRecale) update();
+        dtResume();
+        dtAnalyse(p.id);
+      });
+    $('#dt-recale-actif').addEventListener('change', (e) => activerRecalage(e.target.checked));
+  }
+  async function lireFichierParcours(file) {
+    const MS = MBV.Mesures;
+    const x = extDe(file.name);
+    if (x === 'xlsx') {
+      let entrees;
+      try {
+        entrees = await MBV.Terrain.lireZip(file.name, await file.arrayBuffer(), (n) => /^\/?xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[^/]+\.xml)$/i.test(n));
+      } catch (e) {
+        return { points: [], grandeur: 'rsl', erreurs: [`${file.name} : archive illisible (${e.message}).`] };
+      }
+      return MS.lireParcoursXlsx(entrees);
+    }
+    if (x === 'xls' || x === 'ods') return { points: [], grandeur: 'rsl', erreurs: [`${file.name} : format non lu : enregistrez le classeur au format « Classeur Excel (.xlsx) » ou en CSV.`] };
+    return MS.lireParcoursCsv(await file.text());
+  }
+  function importerParcours(file) {
+    const MS = MBV.Mesures;
+    const nb = (id, def) => {
+      const v = Number(String($(id).value).trim().replace(',', '.'));
+      return String($(id).value).trim() === '' || !Number.isFinite(v) ? def : v;
+    };
+    const recepteur = { hauteurM: U.clamp(nb('#dt-hauteur', 1.5), 0.5, 50), gainDbi: U.clamp(nb('#dt-gain', 0), -10, 30), pertesDb: U.clamp(nb('#dt-pertes', 0), 0, 40) };
+    const emetteur = $('#dt-emetteur').value;
+    const nom = $('#dt-nom').value.trim() || file.name.replace(/\.[^.]+$/, '');
+    lireFichierParcours(file).then((lu) => {
+      const g = MS.grouperParcours(lu, MOT.emetteursMesurables(), { emetteur, nom, recepteur, source: file.name });
+      const erreurs = lu.erreurs.concat(g.erreurs);
+      for (const m of erreurs) log('Mesures en roulant : ' + m, 'warn');
+      const etat = $('#dt-etat');
+      const liste = (t) => `<ul class="mes-erreurs">${t.slice(0, 10).map((x) => `<li>${esc(x)}</li>`).join('')}${t.length > 10 ? `<li>… et ${t.length - 10} autre(s), voir le journal.</li>` : ''}</ul>`;
+      const total = mesParcours().reduce((s, p) => s + p.points.length, 0) + g.parcours.reduce((s, p) => s + p.points.length, 0);
+      if (!g.parcours.length || total > MS.MAX_POINTS_PROJET) {
+        if (etat) etat.innerHTML = `<span class="t-err">« ${esc(file.name)} » : ${total > MS.MAX_POINTS_PROJET ? `le projet dépasserait ${MS.MAX_POINTS_PROJET.toLocaleString('fr-FR')} points (supprimez un parcours ou allégez le fichier)` : 'aucun point rattaché à un émetteur du projet'}.</span>` + liste(erreurs);
+        return;
+      }
+      pushHistory();
+      majMesures({ parcours: mesParcours().concat(g.parcours) });
+      stat('parcours_import');
+      const n = g.parcours.reduce((s, p) => s + p.points.length, 0);
+      log(`Mesures en roulant (${file.name}) : ${g.parcours.length} parcours, ${n} points${erreurs.length ? ` ; ${erreurs.length} message(s)` : ''}.`, erreurs.length ? 'warn' : 'ok');
+      dtVue = { id: g.parcours[0].id, mode: 'mesure' };
+      dtVoir(g.parcours[0].id);
+      dtListe(g.parcours[0].id);
+      if (etat) etat.innerHTML = `<span class="t-ok">${g.parcours.length} parcours importé${g.parcours.length > 1 ? 's' : ''}, ${n.toLocaleString('fr-FR')} points.</span>` + (erreurs.length ? liste(erreurs) : '');
+      renderBackground();
+      dtResume();
+    });
+  }
+  function openParcours() {
+    const MS = MBV.Mesures;
+    const ems = MOT.emetteursMesurables();
+    openDialog(
+      'Mesures en roulant : couverture BLR et 4G',
+      `<div class="mnt mesures">
+      <p>Points relevés <b>en roulant</b> (drive test) avec un téléphone de mesure ou un scanner : position GPS et niveau reçu d’une <b>cellule 4G</b> (RSRP) ou d’une <b>station BLR</b> (RSL, RSSI). Chaque point est comparé au <b>niveau médian calculé</b> par le simulateur au même endroit (cellule 4G : Okumura-Hata / COST-231 sans marge d’ombrage ; BLR : espace libre, gaz, secteur et profil du terrain). Fichier CSV, TXT (tabulations) ou Excel (.xlsx) : <code>date ; latitude ; longitude ; rsrp</code> (ou <code>rssi</code>, <code>rsl</code>, <code>level</code>…) et, facultative, <code>cellule</code> (nom de l’émetteur dans le projet). Les points sont enregistrés <b>dans le projet</b> ; rien n’est envoyé.</p>
+      ${
+        ems.length
+          ? `<div class="mes-saisie inline" style="flex-wrap:wrap;gap:6px"><select id="dt-emetteur" aria-label="Émetteur"><option value="">Émetteur : d’après la colonne « cellule »</option>${ems.map((e) => `<option value="${esc(e.id)}">${esc(e.nom)}</option>`).join('')}</select><input type="text" id="dt-nom" placeholder="Nom du parcours" style="width:11em" aria-label="Nom du parcours"><label class="small-muted inline" style="gap:4px">antenne <input type="text" id="dt-hauteur" inputmode="decimal" value="1,5" style="width:3.5em" aria-label="Hauteur de l’antenne de mesure (m)"> m</label><label class="small-muted inline" style="gap:4px">gain <input type="text" id="dt-gain" inputmode="decimal" value="0" style="width:3em" aria-label="Gain de l’antenne de mesure (dBi)"> dBi</label><label class="small-muted inline" style="gap:4px">pertes <input type="text" id="dt-pertes" inputmode="decimal" value="0" style="width:3em" aria-label="Pertes du véhicule et du câble (dB)"> dB</label></div>
+      <div class="inline" style="margin-top:6px"><button class="btn btn-xs btn-accent" id="dt-import">Importer un parcours…</button><input type="file" id="dt-file" accept=".csv,.txt,.xlsx" hidden><button class="btn btn-xs" id="dt-modele" title="Fichier CSV à remplir">Modèle de fichier</button></div>`
+          : '<p class="small-muted">Le projet n’a ni cellule 4G (BTS/gNodeB) ni station BLR : ajoutez l’émetteur mesuré avant d’importer un parcours.</p>'
+      }
+      <div class="small-muted" id="dt-etat" style="margin-top:6px"></div>
+      <div id="dt-liste" style="margin:10px 0"></div>
+      <div id="dt-analyse"></div></div>`,
+      [{ label: 'Fermer', cls: 'btn-accent', action: dtResume }]
+    );
+    if ($('#dt-import')) {
+      $('#dt-import').addEventListener('click', () => $('#dt-file').click());
+      $('#dt-file').addEventListener('change', (e) => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (f) importerParcours(f);
+      });
+      $('#dt-modele').addEventListener('click', () => telechargerTexte('modele-mesures-en-roulant.csv', MS.MODELE_PARCOURS_CSV));
+    }
+    dtListe(dtVue ? dtVue.id : mesParcours().length ? mesParcours()[0].id : null);
+  }
+  /** Liste des parcours, puis analyse de celui choisi. */
+  function dtListe(choisi) {
+    const box = $('#dt-liste');
+    if (!box) return;
+    const ps = mesParcours();
+    if (!ps.length) {
+      box.innerHTML = '<p class="small-muted">Aucun parcours dans le projet.</p>';
+      $('#dt-analyse').innerHTML = '';
+      return;
+    }
+    let h = `<table class="data-table dt-table"><thead><tr><th>Parcours · émetteur</th><th>Points</th><th>Écart moyen</th><th>Écart-type</th><th>Conclusion</th><th></th></tr></thead><tbody>`;
+    for (const p of ps) {
+      const c = MOT.comparaisonParcours(p);
+      const s = c ? c.stats : null;
+      const vu = dtVue && dtVue.id === p.id;
+      h += `<tr data-id="${esc(p.id)}" class="${p.id === choisi ? 'active-row' : ''}"><td>${esc(p.nom)}<br><small>${esc(c && c.emetteur ? c.emetteur.nom : '?')} · ${esc(MBV.Mesures.GRANDEURS[p.grandeur])}</small></td><td class="num">${p.points.length.toLocaleString('fr-FR')}${s && s.exclus ? `<br><small>${s.exclus} exclu${s.exclus > 1 ? 's' : ''}</small>` : ''}</td><td class="num">${s ? ecartTxt(s.moyenne) : '—'}</td><td class="num">${s && s.ecartType !== null ? fmt(s.ecartType, 1) + ' dB' : '—'}</td><td class="st-${s ? verdictCls(s.verdict.code) : ''}"><small>${s ? esc(s.verdict.texte) : ''}</small></td><td><button class="btn btn-xs dt-voir">Analyser</button> <button class="btn btn-xs dt-plan" title="Afficher les points sur le plan">${vu ? 'Masquer' : 'Sur le plan'}</button> <button class="btn btn-xs btn-ghost dt-suppr" title="Supprimer ce parcours" aria-label="Supprimer ce parcours">✕</button></td></tr>`;
+    }
+    box.innerHTML = h + '</tbody></table>';
+    $$('.dt-voir', box).forEach((b) => b.addEventListener('click', () => dtListe(b.closest('tr').dataset.id)));
+    $$('.dt-plan', box).forEach((b) =>
+      b.addEventListener('click', () => {
+        const id = b.closest('tr').dataset.id;
+        dtVue = dtVue && dtVue.id === id ? null : { id, mode: 'mesure' };
+        if (dtVue) dtVoir(id);
+        renderBackground();
+        dtListe(id);
+      })
+    );
+    $$('.dt-suppr', box).forEach((b) =>
+      b.addEventListener('click', () => {
+        const id = b.closest('tr').dataset.id;
+        const p = ps.find((x) => x.id === id);
+        if (!confirm(`Supprimer le parcours « ${p.nom} » (${p.points.length} points) du projet ?`)) return;
+        pushHistory();
+        majMesures({ parcours: ps.filter((x) => x.id !== id) });
+        if (dtVue && dtVue.id === id) dtVue = null;
+        renderBackground();
+        dtListe(null);
+        dtResume();
+      })
+    );
+    dtAnalyse(choisi && ps.some((p) => p.id === choisi) ? choisi : null);
+  }
+  /** Cadre la vue sur les points d'un parcours. */
+  function dtVoir(id) {
+    const p = mesParcours().find((x) => x.id === id);
+    if (!p) return;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [, lat, lon] of p.points) {
+      const q = M.planDe(lat, lon);
+      (x0 = Math.min(x0, q.x)), (x1 = Math.max(x1, q.x)), (y0 = Math.min(y0, q.y)), (y1 = Math.max(y1, q.y));
+    }
+    const r = wrap.getBoundingClientRect();
+    const k = U.clamp(Math.min((r.width * 0.8) / Math.max(x1 - x0, 20), (r.height * 0.8) / Math.max(y1 - y0, 20)), 0.05, 8);
+    S.view.k = k;
+    S.view.x = r.width / 2 - ((x0 + x1) / 2) * k;
+    S.view.y = r.height / 2 - ((y0 + y1) / 2) * k;
+    applyView();
+  }
+  /** Analyse d'un parcours : statistiques, nuage mesure / calcul, histogramme des écarts. */
+  function dtAnalyse(id) {
+    const box = $('#dt-analyse');
+    if (!box) return;
+    const p = id && mesParcours().find((x) => x.id === id);
+    const c = p && MOT.comparaisonParcours(p);
+    if (!c) return void (box.innerHTML = '');
+    const MS = MBV.Mesures;
+    const s = c.stats;
+    const ok = c.lignes.filter((l) => !l.exclu);
+    const g = MS.GRANDEURS[p.grandeur];
+    let h = `<div class="calc-group-title">Analyse : ${esc(p.nom)}</div><div class="verdict ${verdictCls(s.verdict.code)}">${s.n.toLocaleString('fr-FR')} points comparés${s.exclus ? ` (${s.exclus} exclu${s.exclus > 1 ? 's' : ''} : à moins de ${fmt(MS.DISTANCE_MIN_KM * 1000, 0)} m de l’émetteur ou sans calcul)` : ''}${s.n ? ` de ${fmt(s.dMinKm, 2)} à ${fmt(s.dMaxKm, 2)} km · écart moyen ${ecartTxt(s.moyenne)} · écart-type ${s.ecartType === null ? '—' : fmt(s.ecartType, 1) + ' dB'} · erreur quadratique ${fmt(s.rms, 1)} dB${s.correlation !== null ? ` · corrélation ${fmt(s.correlation, 2)}` : ''}${s.penteDbDecade !== null ? ` · pente de l’écart ${fmt(s.penteDbDecade, 1)} dB par décade de distance` : ''}` : ''} : ${esc(s.verdict.texte)}.</div>`;
+    if (ok.length) {
+      // Nuage de points : calcul en abscisse, mesure en ordonnée, droite y = x et bande ± 6 dB
+      const W = 300, H = 260, m = { g: 44, d: 10, h: 10, b: 34 };
+      const vals = ok.map((l) => l.pred).concat(ok.map((l) => l.mesure));
+      const lo = Math.floor(Math.min(...vals) / 10) * 10;
+      const hi = Math.ceil(Math.max(...vals) / 10) * 10;
+      const X = (v) => m.g + ((v - lo) / (hi - lo || 1)) * (W - m.g - m.d);
+      const Y = (v) => H - m.b - ((v - lo) / (hi - lo || 1)) * (H - m.h - m.b);
+      const pas = Math.max(1, Math.ceil(ok.length / 3000));
+      let n1 = '';
+      for (let i = 0; i < ok.length; i += pas) n1 += `<circle cx="${X(ok[i].pred).toFixed(1)}" cy="${Y(ok[i].mesure).toFixed(1)}" r="1.6"/>`;
+      let ax = '';
+      for (let v = lo; v <= hi; v += 10) ax += `<line x1="${X(v)}" y1="${H - m.b}" x2="${X(v)}" y2="${m.h}" class="dt-grille"/><text x="${X(v)}" y="${H - m.b + 13}" text-anchor="middle">${v}</text><line x1="${m.g}" y1="${Y(v)}" x2="${W - m.d}" y2="${Y(v)}" class="dt-grille"/><text x="${m.g - 4}" y="${Y(v) + 3}" text-anchor="end">${v}</text>`;
+      const bande = `<polygon class="dt-bande" points="${X(lo)},${Y(lo + 6)} ${X(hi - 6)},${Y(hi)} ${X(hi)},${Y(hi)} ${X(hi)},${Y(hi - 6)} ${X(lo + 6)},${Y(lo)} ${X(lo)},${Y(lo)}"/>`;
+      const nuage = `<svg class="dt-graphe" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Nuage de points mesure en fonction du calcul">${ax}${bande}<line x1="${X(lo)}" y1="${Y(lo)}" x2="${X(hi)}" y2="${Y(hi)}" class="dt-diag"/><g class="dt-nuage">${n1}</g><text x="${(m.g + W - m.d) / 2}" y="${H - 4}" text-anchor="middle">${g} calculé (dBm)</text><text x="11" y="${(m.h + H - m.b) / 2}" text-anchor="middle" transform="rotate(-90 11 ${(m.h + H - m.b) / 2})">${g} mesuré (dBm)</text></svg>`;
+      // Histogramme des écarts (classes de 2 dB)
+      const hist = MS.histogramme(ok.map((l) => l.ecart), 2);
+      const nmax = Math.max(...hist.map((b) => b.n));
+      const e0 = hist[0].de;
+      const e1 = hist[hist.length - 1].a;
+      const HX = (v) => m.g + ((v - e0) / (e1 - e0)) * (W - m.g - m.d);
+      const HY = (n) => H - m.b - (n / nmax) * (H - m.h - m.b);
+      let barres = hist.map((b) => `<rect class="${Math.abs((b.de + b.a) / 2) <= MS.TOLERANCE_DB ? 'dt-barre ok' : 'dt-barre'}" x="${HX(b.de) + 0.5}" y="${HY(b.n)}" width="${Math.max(0.5, HX(b.a) - HX(b.de) - 1)}" height="${H - m.b - HY(b.n)}"><title>${fmt(b.de, 0)} à ${fmt(b.a, 0)} dB : ${b.n} point(s)</title></rect>`).join('');
+      const pasE = e1 - e0 > 40 ? 10 : 4;
+      for (let v = Math.ceil(e0 / pasE) * pasE; v <= e1; v += pasE) barres += `<text x="${HX(v)}" y="${H - m.b + 13}" text-anchor="middle">${v > 0 ? '+' : ''}${v}</text>`;
+      barres += `<text x="${m.g - 4}" y="${HY(nmax) + 3}" text-anchor="end">${nmax}</text><text x="${m.g - 4}" y="${H - m.b}" text-anchor="end">0</text>`;
+      const moy = s.moyenne;
+      const histo = `<svg class="dt-graphe" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Histogramme des écarts">${barres}${0 >= e0 && 0 <= e1 ? `<line x1="${HX(0)}" y1="${m.h}" x2="${HX(0)}" y2="${H - m.b}" class="dt-diag"/>` : ''}<line x1="${HX(moy)}" y1="${m.h}" x2="${HX(moy)}" y2="${H - m.b}" class="dt-moy"/><text x="${(m.g + W - m.d) / 2}" y="${H - 4}" text-anchor="middle">écart mesure − calcul (dB)</text><text x="11" y="${(m.h + H - m.b) / 2}" text-anchor="middle" transform="rotate(-90 11 ${(m.h + H - m.b) / 2})">points</text></svg>`;
+      h += `<div class="inline dt-graphes" style="gap:14px;flex-wrap:wrap;align-items:flex-start">${nuage}${histo}</div><p class="small-muted">À gauche : chaque point du parcours (calcul en abscisse, mesure en ordonnée) ; diagonale = accord parfait, bande grisée = ± 6 dB. À droite : répartition des écarts par classes de 2 dB (vert : dans ± ${fmt(MS.TOLERANCE_DB, 0)} dB) ; trait plein = écart moyen. Une mesure en roulant varie de plusieurs dB d’un point à l’autre (évanouissements, ombrage) : c’est l’écart moyen qui juge le modèle, l’écart-type mesure l’ombrage du lieu.</p>`;
+    }
+    const vu = dtVue && dtVue.id === p.id;
+    const em = c.emetteur;
+    h += `<div class="btn-row"><button class="btn btn-xs" id="dt-carte-mesure">${vu && dtVue.mode === 'mesure' ? '✓ ' : ''}Plan : ${esc(g)} mesuré</button><button class="btn btn-xs" id="dt-carte-ecart">${vu && dtVue.mode === 'ecart' ? '✓ ' : ''}Plan : écart au calcul</button><button class="btn btn-xs" id="dt-export">Exporter la comparaison</button></div>`;
+    if (em) h += dtRecalageHtml(em);
+    box.innerHTML = h;
+    if (em) dtRecalageBrancher(em, p);
+    const montrer = (mode) => {
+      const nouveau = !dtVue || dtVue.id !== p.id;
+      dtVue = { id: p.id, mode };
+      if (nouveau) dtVoir(p.id);
+      renderBackground();
+      dtListe(p.id);
+    };
+    $('#dt-carte-mesure').addEventListener('click', () => montrer('mesure'));
+    $('#dt-carte-ecart').addEventListener('click', () => montrer('ecart'));
+    $('#dt-export').addEventListener('click', () => {
+      telechargerTexte(nomFichierProjet() + '-' + p.nom.replace(/[^\p{L}\p{N}_-]+/gu, '_') + '.csv', MS.ecrireParcoursCsv(p, c.lignes, c.emetteur ? c.emetteur.noms[0] : ''));
+      log(`Parcours « ${p.nom} » exporté avec le calcul et l’écart.`, 'ok');
+    });
+  }
+
+  /** Section « Relevés de terrain » du bilan d'un bond FH (sens affiché). */
+  function mesuresBilanHtml(l, dir) {
+    if (!mesRsl().some((r) => r.lien === l.id)) return '';
+    const { lignes, stats } = MOT.comparaisonMesures();
+    const g = stats.groupes.find((x) => x.lien === l.id && x.sens === dir);
+    const autre = lignes.filter((x) => x.lien === l.id && x.sens !== dir).length;
+    let h = `<div class="calc-group-title">Relevés de terrain (RSL mesuré − calculé en ciel clair)</div>`;
+    if (!g) h += `<p class="small-muted">Aucun relevé dans ce sens${autre ? ` (${autre} dans l’autre sens)` : ''}.</p>`;
+    else h += `<div class="verdict ${verdictCls(g.verdict.code)}">${g.n} relevé${g.n > 1 ? 's' : ''}${g.exclus ? ` (+${g.exclus} exclu${g.exclus > 1 ? 's' : ''})` : ''} reçu${g.n > 1 ? 's' : ''} à ${esc(g.recepteur)} · calcul ${g.calc === null ? '—' : fmt(g.calc, 1) + ' dBm'}${g.n ? ` · écart moyen ${ecartTxt(g.moyenne)}${g.ecartType !== null ? ` (écart-type ${fmt(g.ecartType, 1)} dB, de ${ecartTxt(g.min)} à ${ecartTxt(g.max)})` : ''}` : ''} : ${esc(g.verdict.texte)}.</div>`;
+    return h + `<div class="btn-row"><button class="btn btn-xs mes-ouvrir" data-lien="${esc(l.id)}">Relevés RSL…</button></div>`;
   }
 
   /* --- Bilan de liaison --- */
@@ -4003,6 +4810,14 @@
       const h = document.createElement('div');
       h.innerHTML = freqPlanHtml(st, S.budgetDir === 'ba' ? 'ba' : 'ab', nA, nB, bud);
       ipaneBudget.appendChild(h);
+    }
+    const mh = mesuresBilanHtml(l, S.budgetDir === 'ba' ? 'ba' : 'ab');
+    if (mh) {
+      const h = document.createElement('div');
+      h.className = 'mes-bilan';
+      h.innerHTML = mh;
+      ipaneBudget.appendChild(h);
+      $('.mes-ouvrir', h).addEventListener('click', () => openMesures(l.id));
     }
   }
   /** Disponibilité annuelle par modulation (UIT-R P.530). */
@@ -5751,6 +6566,7 @@
     setExamActive(on, opts = {}) {
       S.examActive = !!on;
       if (on) S.teacher = false;
+      planifierTuiles(); // fond en ligne : arrêté pendant un examen
       document.body.classList.toggle('exam-mode', S.examActive);
       const docs = $('#btn-docs');
       docs.disabled = S.examActive && opts.docAllowed === false;

@@ -1559,6 +1559,7 @@
      *   channelMHz, nfDb, maxModulation (id), acm (bool),
      *   dualPol (bool, transmission V+H co-canal), xpic (bool),
      *   diffractionLossDb, pointingLossDb, extraLossDb, extraLossLabel ;
+     *   recalageDb (facultatif : correction mesure − calcul du modèle recalé sur des mesures de terrain, ajoutée au RSL) ;
      *   fiche radio du constructeur (FH) : radioRx (modulations du récepteur : id, bits, seuilDbm,
      *   debitMbps, kn), deltaTxDb ({ id : écart de puissance d'émission / modulation de référence }),
      *   xpifDb (XPIF de la fiche)
@@ -1630,11 +1631,14 @@
       if (extra > 0.01) {
         steps.push(Util.step(p.extraLossLabel || 'Pertes additionnelles', '', '', extra, 'dB'));
       }
+      // Modèle recalé sur des mesures de terrain : C = a + b·log(d) (écart mesure − calcul), ajoutée au niveau reçu
+      const recal = p.recalage && Number.isFinite(p.recalage.correctionDb) ? p.recalage.correctionDb : 0;
+      if (p.recalage) steps.push(Util.step('Correction du modèle recalé sur les mesures', p.recalage.formule, p.recalage.substitution, recal, 'dB', p.recalage.note || ''));
 
       // 6. RSL (une panne cachée ajoute une perte non affichée : seul l'écart mesure / calcul est visible)
       // hidden > 0 : perte d'une panne cachée ; < 0 possible en recette réaliste (réseau réel meilleur que le calcul)
       const hidden = Number.isFinite(p.hiddenLossDb) ? p.hiddenLossDb : 0;
-      const pathLossClear = fsl + gas + diff + pointing + extra;
+      const pathLossClear = fsl + gas + diff + pointing + extra - recal;
       const rslCalcClear = eirp - pathLossClear + p.gRxDbi - lossRx;
       const rslClear = rslCalcClear - hidden;
       const rsl = rslClear - rain.total;

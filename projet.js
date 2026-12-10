@@ -14,7 +14,7 @@
  *     Les fonctions relisent `etat` à chaque appel : plusieurs modèles peuvent
  *     coexister (un par projet).
  *
- * Dépend de : radio_physics.js, d2d_physics.js, pannes.js (types connus), terrain.js (relief réel, facultatif), catalogue.js (équipements du projet, format 5) ; moteur.js (version, à l'enregistrement). Fonctionne sous Node.
+ * Dépend de : radio_physics.js, d2d_physics.js, pannes.js (types connus), terrain.js (relief réel, facultatif), catalogue.js (équipements du projet, format 5), mesures.js (mesures de terrain, format 6) ; moteur.js (version, à l'enregistrement). Fonctionne sous Node.
  * ===================================================================== */
 (function (root) {
   'use strict';
@@ -208,52 +208,73 @@
    * colonnes reconnues par leur en-tête (nom, latitude, longitude ; altitude, hauteur, type facultatifs).
    */
   function lireSitesCsv(texte) {
+    const t = lireTableauCsv(texte);
+    return t.lignes ? lireSitesTableau(t.lignes, { pointDecimal: t.pointDecimal }) : { sites: [], erreurs: [t.erreur] };
+  }
+  /**
+   * Texte CSV → { lignes, pointDecimal } ou { erreur } : séparateur ; , ou tabulation (le plus fréquent dans
+   * la première ligne non vide), lignes[i] = cases de la ligne i + 1 (null : ligne vide). Sites, relevés de mesure.
+   */
+  function lireTableauCsv(texte) {
     const lignes = String(texte).replace(/^\uFEFF/, '').split(/\r?\n/);
     const tete = lignes.findIndex((l) => l.trim() !== '');
-    if (tete < 0) return { sites: [], erreurs: ['Fichier vide.'] };
+    if (tete < 0) return { erreur: 'Fichier vide.' };
     const sep = ['\t', ';', ','].map((c) => [c, lignes[tete].split(c).length]).sort((x, y) => y[1] - x[1])[0][0];
-    const cases = (l) => {
-      const out = [];
-      let c = '';
-      let q = false;
-      for (let i = 0; i < l.length; i++) {
-        const ch = l[i];
-        if (q) {
-          if (ch === '"' && l[i + 1] === '"') (c += '"'), i++;
-          else if (ch === '"') q = false;
-          else c += ch;
-        } else if (ch === '"' && c.trim() === '') q = true; // guillemet ouvrant seulement en début de case (sinon : secondes d'arc)
-        else if (ch === sep) out.push(c), (c = '');
+    return { lignes: lignes.map((l) => (l.trim() ? casesCsv(l, sep) : null)), pointDecimal: sep === ',' };
+  }
+  /** Cases d'une ligne CSV (guillemets doublés ; guillemet ouvrant seulement en début de case). */
+  function casesCsv(l, sep) {
+    const out = [];
+    let c = '';
+    let q = false;
+    for (let i = 0; i < l.length; i++) {
+      const ch = l[i];
+      if (q) {
+        if (ch === '"' && l[i + 1] === '"') (c += '"'), i++;
+        else if (ch === '"') q = false;
         else c += ch;
-      }
-      out.push(c);
-      return out.map((x) => x.trim());
-    };
-    const en = cases(lignes[tete]).map(sansAccent);
+      } else if (ch === '"' && c.trim() === '') q = true; // guillemet ouvrant seulement en début de case (sinon : secondes d'arc)
+      else if (ch === sep) out.push(c), (c = '');
+      else c += ch;
+    }
+    out.push(c);
+    return out.map((x) => x.trim());
+  }
+  /**
+   * Tableau de sites (CSV, feuille Excel, repères KML) → { sites, erreurs }.
+   * lignes[i] = cases de la ligne i + 1 (null : ligne vide), la première non vide est l'en-tête.
+   * o.pointDecimal : nombres avec un point seulement (CSV séparé par des virgules) ;
+   * o.quoi : « Ligne » (défaut) ou « Repère » ; o.decalage : retiré des numéros (repères comptés sans l'en-tête).
+   */
+  function lireSitesTableau(lignes, o = {}) {
+    const quoi = o.quoi || 'Ligne';
+    const tete = lignes.findIndex((l) => l && l.some((x) => String(x).trim() !== ''));
+    if (tete < 0) return { sites: [], erreurs: ['Fichier vide.'] };
+    const en = lignes[tete].map(sansAccent);
     const col = {};
     for (const [k, noms] of Object.entries(CSV_COLONNES)) col[k] = en.findIndex((x) => noms.includes(x));
     const manque = ['nom', 'lat', 'lon'].filter((k) => col[k] < 0);
-    if (manque.length) return { sites: [], erreurs: [`En-tête : colonne${manque.length > 1 ? 's' : ''} ${manque.map((k) => ({ nom: 'nom', lat: 'latitude', lon: 'longitude' }[k])).join(', ')} introuvable${manque.length > 1 ? 's' : ''} (première ligne : ${lignes[tete].slice(0, 80)}).`] };
+    if (manque.length) return { sites: [], erreurs: [`En-tête : colonne${manque.length > 1 ? 's' : ''} ${manque.map((k) => ({ nom: 'nom', lat: 'latitude', lon: 'longitude' }[k])).join(', ')} introuvable${manque.length > 1 ? 's' : ''} (première ligne : ${lignes[tete].join(' | ').slice(0, 80)}).`] };
     const sites = [];
     const erreurs = [];
     const vus = new Set();
-    const nombre = (x) => (x === undefined || x === '' ? null : Number(sep === ',' ? x : x.replace(',', '.')));
+    const nombre = (x) => (x === undefined || x === '' ? null : Number(o.pointDecimal ? x : String(x).replace(',', '.')));
     for (let i = tete + 1; i < lignes.length; i++) {
-      if (!lignes[i].trim()) continue;
-      const c = cases(lignes[i]);
-      const n = i + 1;
-      const nom = (c[col.nom] || '').slice(0, 60);
-      const lat = lireAngle(sep === ',' ? c[col.lat] : c[col.lat], 'lat');
+      const c = lignes[i];
+      if (!c || !c.some((x) => String(x).trim() !== '')) continue;
+      const n = i + 1 - (o.decalage || 0);
+      const nom = String(c[col.nom] || '').slice(0, 60);
+      const lat = lireAngle(c[col.lat], 'lat');
       const lon = lireAngle(c[col.lon], 'lon');
-      if (!nom) erreurs.push(`Ligne ${n} : nom vide.`);
-      else if (vus.has(nom)) erreurs.push(`Ligne ${n} : « ${nom} » en double.`);
-      else if (lat === null) erreurs.push(`Ligne ${n} (« ${nom} ») : latitude illisible (${c[col.lat] || 'vide'}).`);
-      else if (lon === null) erreurs.push(`Ligne ${n} (« ${nom} ») : longitude illisible (${c[col.lon] || 'vide'}).`);
+      if (!nom) erreurs.push(`${quoi} ${n} : nom vide.`);
+      else if (vus.has(nom)) erreurs.push(`${quoi} ${n} : « ${nom} » en double.`);
+      else if (lat === null) erreurs.push(`${quoi} ${n} (« ${nom} ») : latitude illisible (${c[col.lat] || 'vide'}).`);
+      else if (lon === null) erreurs.push(`${quoi} ${n} (« ${nom} ») : longitude illisible (${c[col.lon] || 'vide'}).`);
       else {
         const sol = col.sol >= 0 ? nombre(c[col.sol]) : null;
         const ht = col.hauteur >= 0 ? nombre(c[col.hauteur]) : null;
-        if (sol !== null && !(sol >= -500 && sol <= 9000)) erreurs.push(`Ligne ${n} (« ${nom} ») : altitude illisible (${c[col.sol]}), ignorée.`);
-        if (ht !== null && !(ht >= 0 && ht <= 500)) erreurs.push(`Ligne ${n} (« ${nom} ») : hauteur illisible (${c[col.hauteur]}), ignorée.`);
+        if (sol !== null && !(sol >= -500 && sol <= 9000)) erreurs.push(`${quoi} ${n} (« ${nom} ») : altitude illisible (${c[col.sol]}), ignorée.`);
+        if (ht !== null && !(ht >= 0 && ht <= 500)) erreurs.push(`${quoi} ${n} (« ${nom} ») : hauteur illisible (${c[col.hauteur]}), ignorée.`);
         const ty = col.type >= 0 ? sansAccent(c[col.type] || '') : '';
         vus.add(nom);
         sites.push({ ligne: n, nom, lat, lon, groundM: sol !== null && sol >= -500 && sol <= 9000 ? sol : null, heightM: ht !== null && ht >= 0 && ht <= 500 ? ht : null, type: /immeuble|batiment|toit|building/.test(ty) ? 'building' : 'tower' });
@@ -261,6 +282,132 @@
     }
     if (!sites.length && !erreurs.length) erreurs.push('Aucun site dans le fichier.');
     return { sites, erreurs };
+  }
+
+  /* --- Sites en KML / KMZ (Google Earth) et en classeur Excel (.xlsx) --- */
+  const XML_ENTITES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+  /** Texte d'un nœud XML : entités et sections CDATA décodées. */
+  function texteXml(s) {
+    return String(s || '')
+      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (m, c) => c.replace(/&/g, '&amp;').replace(/</g, '&lt;'))
+      .replace(/<[^>]*>/g, '')
+      .replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) => {
+        if (e[0] !== '#') return XML_ENTITES[e] !== undefined ? XML_ENTITES[e] : m;
+        const c = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : Number(e.slice(1));
+        return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : '';
+      });
+  }
+  /**
+   * Repères (Placemark) d'un fichier KML → { sites, erreurs } (mêmes règles que le CSV).
+   * Point : longitude, latitude[, altitude] ; altitude prise comme altitude du sol si
+   * altitudeMode = absolute. Données étendues (Data / SimpleData) : altitude, hauteur, type.
+   * Lignes et polygones ignorés (signalés).
+   */
+  function lireSitesKml(texte) {
+    const t = String(texte).replace(/^﻿/, '');
+    if (!/<kml[\s>]/i.test(t)) return { sites: [], erreurs: ['Ce n’est pas un fichier KML (balise <kml> absente).'] };
+    const lignes = [['nom', 'latitude', 'longitude', 'altitude', 'hauteur', 'type']];
+    const ignores = [];
+    let n = 0;
+    for (const m of t.matchAll(/<Placemark\b[^>]*>([\s\S]*?)<\/Placemark>/gi)) {
+      n++;
+      const p = m[1];
+      const nomM = /<name>([\s\S]*?)<\/name>/i.exec(p);
+      const nom = nomM ? texteXml(nomM[1]).trim() : '';
+      const pt = /<Point\b[^>]*>([\s\S]*?)<\/Point>/i.exec(p);
+      if (!pt) {
+        ignores.push(`Repère ${n} (« ${nom || 'sans nom'} ») : ligne ou polygone, ignoré (un site est un point).`);
+        lignes.push(null);
+        continue;
+      }
+      const co = /<coordinates>([\s\S]*?)<\/coordinates>/i.exec(pt[1]);
+      const v = co ? texteXml(co[1]).trim().split(/\s+/)[0].split(',') : [];
+      const donnee = (cle) => {
+        const re = new RegExp(`<(?:Data|SimpleData)\\b[^>]*name\\s*=\\s*["']([^"']*)["'][^>]*>([\\s\\S]*?)</(?:Data|SimpleData)>`, 'gi');
+        for (const d of p.matchAll(re)) {
+          if (!CSV_COLONNES[cle].includes(sansAccent(d[1]))) continue;
+          const val = /<value>([\s\S]*?)<\/value>/i.exec(d[2]);
+          return texteXml(val ? val[1] : d[2]).trim();
+        }
+        return '';
+      };
+      let sol = donnee('sol');
+      if (!sol && /<altitudeMode>\s*absolute\s*<\/altitudeMode>/i.test(p) && v[2] !== undefined && Number(v[2]) !== 0) sol = v[2];
+      lignes.push([nom, v[1] !== undefined ? v[1].trim() : '', v[0] !== undefined ? v[0].trim() : '', sol, donnee('hauteur'), donnee('type')]);
+    }
+    if (!n) return { sites: [], erreurs: ['Aucun repère (Placemark) dans le fichier KML.'] };
+    const r = lireSitesTableau(lignes, { quoi: 'Repère', decalage: 1 });
+    r.erreurs = ignores.concat(r.erreurs);
+    return r;
+  }
+
+  /** Lettres de colonne Excel (A, B… AA) → indice (0, 1… 26). */
+  function colonneExcel(ref) {
+    const m = /^([A-Z]+)/i.exec(String(ref || ''));
+    if (!m) return -1;
+    let c = 0;
+    for (const ch of m[1].toUpperCase()) c = c * 26 + (ch.charCodeAt(0) - 64);
+    return c - 1;
+  }
+  /**
+   * Classeur Excel (.xlsx, fichiers de l'archive déjà extraits : [{ nom, donnees }]) →
+   * { sites, erreurs } : première feuille, mêmes colonnes que le CSV.
+   */
+  function lireSitesXlsx(fichiers) {
+    const t = lireTableauXlsx(fichiers);
+    return t.lignes ? lireSitesTableau(t.lignes, { pointDecimal: false }) : { sites: [], erreurs: [t.erreur] };
+  }
+  /** Première feuille d'un classeur .xlsx → { lignes } (numéros de ligne d'Excel) ou { erreur }. */
+  function lireTableauXlsx(fichiers) {
+    const dec = (n) => {
+      const f = fichiers.find((x) => x.nom.replace(/^\/+/, '').toLowerCase() === n.toLowerCase());
+      return f ? new TextDecoder().decode(f.donnees) : null;
+    };
+    const wb = dec('xl/workbook.xml');
+    if (!wb) return { erreur: 'Ce n’est pas un classeur Excel .xlsx (xl/workbook.xml absent) : enregistrez-le au format « Classeur Excel (.xlsx) » ou en CSV.' };
+    // Première feuille dans l'ordre du classeur, retrouvée par sa relation
+    const feuille = /<sheet\b[^>]*?\br:id\s*=\s*"([^"]+)"/i.exec(wb) || /<sheet\b[^>]*?\bid\s*=\s*"([^"]+)"/i.exec(wb);
+    let chemin = 'xl/worksheets/sheet1.xml';
+    const rels = dec('xl/_rels/workbook.xml.rels');
+    if (feuille && rels) {
+      for (const m of rels.matchAll(/<Relationship\b([^>]*)\/?>/gi)) {
+        const id = /\bId\s*=\s*"([^"]+)"/.exec(m[1]);
+        const cible = /\bTarget\s*=\s*"([^"]+)"/.exec(m[1]);
+        if (id && cible && id[1] === feuille[1]) chemin = cible[1].startsWith('/') ? cible[1].slice(1) : 'xl/' + cible[1].replace(/^\.\//, '');
+      }
+    }
+    const xml = dec(chemin);
+    if (!xml) return { erreur: `Classeur Excel : feuille introuvable (${chemin}).` };
+    const partages = [];
+    const ss = dec('xl/sharedStrings.xml');
+    if (ss) for (const m of ss.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>/gi)) partages.push([...m[1].replace(/<rPh\b[\s\S]*?<\/rPh>/gi, '').matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/gi)].map((x) => texteXml(x[1])).join(''));
+    const lignes = [];
+    let numLigne = 0;
+    for (const r of xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/gi)) {
+      const rn = /\br\s*=\s*"(\d+)"/.exec(r[1]);
+      numLigne = rn ? Number(rn[1]) : numLigne + 1;
+      if (numLigne > 100000) break;
+      const cases = [];
+      let col = 0;
+      for (const c of (r[2] || '').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/gi)) {
+        const ref = /\br\s*=\s*"([A-Z]+\d+)"/i.exec(c[1]);
+        if (ref) col = colonneExcel(ref[1]);
+        const type = (/\bt\s*=\s*"(\w+)"/.exec(c[1]) || [])[1] || 'n';
+        const corps = c[2] || '';
+        const v = /<v>([\s\S]*?)<\/v>/i.exec(corps);
+        let val = '';
+        if (type === 's') val = v ? partages[Number(v[1])] || '' : '';
+        else if (type === 'inlineStr') val = [...corps.matchAll(/<t\b[^>]*>([\s\S]*?)<\/t>/gi)].map((x) => texteXml(x[1])).join('');
+        else if (type === 'b') val = v ? (v[1] === '1' ? 'VRAI' : 'FAUX') : '';
+        else val = v ? texteXml(v[1]) : '';
+        if (col >= 0 && col < 200) cases[col] = val.trim();
+        col++;
+      }
+      for (let k = 0; k < cases.length; k++) if (cases[k] === undefined) cases[k] = '';
+      lignes[numLigne - 1] = cases;
+    }
+    for (let k = 0; k < lignes.length; k++) if (!lignes[k]) lignes[k] = null;
+    return { lignes };
   }
 
   /* ------------------------------------------------------------------
@@ -276,7 +423,7 @@
   }
 
   const FORMAT = 'mbv-lab';
-  const VERSION = 5; // version du format de fichier (augmentée quand une migration devient nécessaire)
+  const VERSION = 6; // version du format de fichier (augmentée quand une migration devient nécessaire)
 
   /** Projet → objet enregistrable en JSON (historique, session, examen). */
   function ecrire(topo) {
@@ -292,6 +439,10 @@
     const K = MBV.Catalogue;
     const eq = K && K.equipementsDe ? K.equipementsDe(topo) : null;
     if (eq) j.equipements = eq;
+    // Format 6 : mesures de terrain (relevés RSL des bonds FH, parcours en roulant BLR / 4G ; absente s'il n'y en a aucune)
+    const MS = MBV.Mesures;
+    const mes = MS && topo.mesures ? MS.ecrireProjet(topo.mesures, topo.links.map((l) => l.id), topo.nodes.filter((n) => n.type === 'gnodeb' || n.type === 'blrBts').map((n) => n.id)) : null;
+    if (mes) j.mesures = mes;
     return j;
   }
 
@@ -350,6 +501,8 @@
     3: (j) => j,
     // Version 5 : copie des antennes et fiches radio du projet (« equipements ») ; absente = catalogue du poste, résultats inchangés
     4: (j) => j,
+    // Version 6 : mesures de terrain (« mesures » : relevés RSL des bonds FH, parcours en roulant) ; absentes = aucune, résultats inchangés
+    5: (j) => j,
   };
   const RELIEFS = ['dessine', 'reel'];
   const MODELES = ['pedagogique', 'uit'];
@@ -404,7 +557,7 @@
       avertissements.push('Échelle du plan illisible : 2 km par carreau rétablis.');
     }
     const fd = topo.settings.fond;
-    if (fd !== undefined && (!estObjet(fd) || (fd.carte !== undefined && typeof fd.carte !== 'string') || (fd.opacite !== undefined && !(Number(fd.opacite) >= 0.1 && Number(fd.opacite) <= 1)))) {
+    if (fd !== undefined && (!estObjet(fd) || (fd.carte !== undefined && typeof fd.carte !== 'string') || (fd.vecteurs !== undefined && typeof fd.vecteurs !== 'string') || (fd.opacite !== undefined && !(Number(fd.opacite) >= 0.1 && Number(fd.opacite) <= 1)))) {
       delete topo.settings.fond;
       avertissements.push('Fond de carte illisible : retiré.');
     }
@@ -415,6 +568,10 @@
     if (topo.settings.modeles !== undefined && !MODELES.includes(topo.settings.modeles)) {
       delete topo.settings.modeles;
       avertissements.push('Modèles de propagation illisibles : modèles pédagogiques rétablis.');
+    }
+    if (topo.settings.modeleRecale !== undefined && typeof topo.settings.modeleRecale !== 'boolean') {
+      delete topo.settings.modeleRecale;
+      avertissements.push('Réglage « modèle recalé » illisible : modèle de propagation sans recalage.');
     }
     if (topo.settings.sansEquipements !== undefined && typeof topo.settings.sansEquipements !== 'boolean') {
       delete topo.settings.sansEquipements;
@@ -498,6 +655,15 @@
       if (f) inconnus++;
     }
     if (inconnus) avertissements.push('Des données non reconnues par cette version ont été ignorées.');
+    // Format 6 : mesures de terrain, rattachées aux bonds FH du fichier
+    if (json.mesures !== undefined) {
+      const MS = MBV.Mesures;
+      if (!MS) avertissements.push('Mesures de terrain ignorées (module indisponible).');
+      else {
+        const mes = MS.lireProjet(json.mesures, topo.links.filter((l) => l.medium === 'fh').map((l) => l.id), avertissements, topo.nodes.filter((n) => n.type === 'gnodeb' || n.type === 'blrBts').map((n) => n.id));
+        if (mes) topo.mesures = mes;
+      }
+    }
     return { topo, ignores, avertissements, version, recent: version > VERSION, moteur };
   }
 
@@ -776,5 +942,5 @@
     return { kmPerPx, nodeById, linkById, catOf, sizeOf, isEndpoint, isSite, ensureDefaults, nextName, nextIp, clampPos, nodeName, siteOf, anchorOf, onRoute, routeKmAt, routePos, routeEnd, siteHeightM, reliefReel, altitudeMnt, groundOf, heightOf, distKm, bearingDeg, geoOf, geoDuPlan, ecrireSitesCsv, enCoordonnees, geodesiqueEntre, planDe, projeterSites, neighbors, neighborOfType, radioLinksOf, decideMedium, obstaclesOnPath };
   }
 
-  MBV.Projet = { GRID, HORIZON_Y, GROUND_MIN_Y, ORBIT_Y, REF, TOWER_MIN_M, TOWER_MAX_M, SITE_TYPES, MOUNTABLE, D2D_TERMINALS, ENDPOINT_TYPES, RADIO_MEDIA, CATALOG, MEDIUM_LABEL, CLS_LABEL, RELIEFS, MODELES, WGS84, geodesique, lireAngle, angleDms, lireSitesCsv, num, FORMAT, VERSION, emptyTopology, lire, ecrire, enregistrer, ouvrir, migrer, modele };
+  MBV.Projet = { GRID, HORIZON_Y, GROUND_MIN_Y, ORBIT_Y, REF, TOWER_MIN_M, TOWER_MAX_M, SITE_TYPES, MOUNTABLE, D2D_TERMINALS, ENDPOINT_TYPES, RADIO_MEDIA, CATALOG, MEDIUM_LABEL, CLS_LABEL, RELIEFS, MODELES, WGS84, geodesique, lireAngle, angleDms, lireSitesCsv, lireSitesTableau, lireSitesKml, lireSitesXlsx, lireTableauCsv, lireTableauXlsx, num, FORMAT, VERSION, emptyTopology, lire, ecrire, enregistrer, ouvrir, migrer, modele };
 })(typeof window !== 'undefined' ? window : globalThis);

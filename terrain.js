@@ -12,8 +12,9 @@
  *   - Magasin : tuiles en mémoire, altitude(lat, lon) par interpolation
  *     bilinéaire (la tuile la plus fine d'abord, puis Copernicus, SRTM,
  *     autre GeoTIFF ; une maille vide est ignorée) ;
- *   - Stock : conservation des tuiles sur le poste (IndexedDB du navigateur),
- *     sans aucun envoi sur le réseau.
+ *   - Stock : conservation des tuiles sur le poste (IndexedDB du navigateur,
+ *     base mbv-terrain version 3 : tuiles, cartes importées, paquets de carte
+ *     OpenStreetMap), sans aucun envoi sur le réseau.
  *
  * Une tuile : { id, nom, source, lat0, lon0 (centre du premier point, au
  * nord-ouest), pasLat, pasLon (degrés), nx, ny, donnees (Int16Array ou
@@ -625,7 +626,7 @@
       Stock._db = new Promise((ok, ko) => {
         let r;
         try {
-          r = root.indexedDB.open(BASE, 2);
+          r = root.indexedDB.open(BASE, 3);
         } catch (e) {
           return ko(new Error('stockage des altitudes refusé par le navigateur (navigation privée ?)'));
         }
@@ -634,6 +635,7 @@
           if (!db.objectStoreNames.contains('fiches')) db.createObjectStore('fiches', { keyPath: 'id' });
           if (!db.objectStoreNames.contains('donnees')) db.createObjectStore('donnees');
           if (!db.objectStoreNames.contains('cartes')) db.createObjectStore('cartes', { keyPath: 'id' }); // version 2 : fonds de carte
+          if (!db.objectStoreNames.contains('vecteurs')) db.createObjectStore('vecteurs', { keyPath: 'id' }); // version 3 : paquets de carte OSM
         };
         r.onsuccess = () => ok(r.result);
         r.onerror = () => ko(new Error('stockage des altitudes indisponible (' + (r.error && r.error.name) + ')'));
@@ -692,6 +694,25 @@
     },
     supprimerCarte(id) {
       return Stock._tx(['cartes'], 'readwrite', (tx) => tx.objectStore('cartes').delete(id));
+    },
+    /** Paquets de carte vectorielle (.mbvcarte) : { id, nom, emprise, attribution, dateDonnees, octets (fichier), importe }. */
+    listeVecteurs() {
+      return Stock._tx(['vecteurs'], 'readonly', (tx, rendre) => {
+        const r = tx.objectStore('vecteurs').getAll();
+        r.onsuccess = () => rendre(r.result.map((c) => Object.assign({}, c, { octets: undefined, taille: c.octets ? c.octets.byteLength : 0 })).sort((a, b) => a.nom.localeCompare(b.nom)));
+      });
+    },
+    enregistrerVecteurs(c) {
+      return Stock._tx(['vecteurs'], 'readwrite', (tx) => tx.objectStore('vecteurs').put(c));
+    },
+    supprimerVecteurs(id) {
+      return Stock._tx(['vecteurs'], 'readwrite', (tx) => tx.objectStore('vecteurs').delete(id));
+    },
+    chargerVecteurs(id) {
+      return Stock._tx(['vecteurs'], 'readonly', (tx, rendre) => {
+        const r = tx.objectStore('vecteurs').get(id);
+        r.onsuccess = () => rendre(r.result || null);
+      });
     },
     chargerCarte(id) {
       return Stock._tx(['cartes'], 'readonly', (tx, rendre) => {
