@@ -2253,14 +2253,6 @@ body.anim-off .beam {
   #rain-slider {
     width: 90px;
   }
-  #btn-docs span {
-    display: none;
-  }
-  #btn-docs {
-    width: 32px;
-    padding: 0;
-    justify-content: center;
-  }
   #link-medium {
     width: 118px;
   }
@@ -2275,14 +2267,6 @@ body.anim-off .beam {
   }
   .topbar {
     gap: 8px;
-  }
-  #btn-docs span {
-    display: none;
-  }
-  #btn-docs {
-    width: 32px;
-    padding: 0;
-    justify-content: center;
   }
   .pal-item small {
     display: none;
@@ -3427,9 +3411,31 @@ body.exam-mode #exam-banner {
     width: 80px;
   }
 }
-@media (max-width: 1320px) {
+@media (max-width: 1440px) {
   .brand-text {
     display: none;
+  }
+}
+/* Le bouton Documentation garde toujours un texte et reste dans l'écran (zoom du navigateur compris) */
+@media (max-width: 1180px) {
+  #btn-docs .lbl-long {
+    display: none;
+  }
+  #btn-docs .lbl-short {
+    display: inline;
+  }
+}
+@media (max-width: 1060px) {
+  :root {
+    --topbar-h: 98px;
+  }
+  .topbar {
+    flex-wrap: wrap;
+    align-content: center;
+    row-gap: 6px;
+  }
+  body.exam-mode {
+    --topbar-h: 138px;
   }
 }
 

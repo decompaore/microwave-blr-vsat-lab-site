@@ -6809,7 +6809,8 @@
       document.body.classList.toggle('exam-mode', S.examActive);
       const docs = $('#btn-docs');
       docs.disabled = S.examActive && opts.docAllowed === false;
-      docs.title = docs.disabled ? 'Documentation non autorisée pendant cet examen' : '';
+      if (!docs.dataset.titre) docs.dataset.titre = docs.title;
+      docs.title = docs.disabled ? 'Documentation non autorisée pendant cet examen' : docs.dataset.titre;
       evaluateLab();
     },
     /** Identifiant du TP chargé (ou null). */

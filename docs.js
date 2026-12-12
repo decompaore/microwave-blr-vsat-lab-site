@@ -72,7 +72,7 @@
           id: 'ecran',
           title: 'Les quatre zones de l’écran',
           html: `${FIG_ECRAN}
-            <ol><li><b>Barre supérieure</b> : fichiers (Nouveau, Ouvrir, Sauvegarder, export image), thème clair / sombre (◐), choix du <b>mode de travail</b>, curseur de <b>pluie</b> (0 à 100 mm/h), fenêtres <b>Travaux Pratiques (TP)</b>, <b>Examen</b> et <b>Documentation</b>. Pendant une épreuve, la barre affiche aussi l’élève, le temps restant, <b>Consignes</b>, <b>Ma copie</b> et <b>Rendre ma copie</b>.</li>
+            <ol><li><b>Barre supérieure</b> : fichiers (Nouveau, Ouvrir, Sauvegarder, export image), thème clair / sombre (◐), choix du <b>mode de travail</b>, curseur de <b>pluie</b> (0 à 100 mm/h), fenêtres <b>Travaux Pratiques (TP)</b>, <b>Examen</b> et <b>Documentation</b> (à droite ; « Doc » sur un écran étroit ou avec un zoom du navigateur, la barre passant au besoin sur deux lignes). Pendant une épreuve, la barre affiche aussi l’élève, le temps restant, <b>Consignes</b>, <b>Ma copie</b> et <b>Rendre ma copie</b>.</li>
             <li><b>Boîte à outils</b> (à gauche) : les équipements, classés par famille. Le champ « Rechercher… » filtre la liste.</li>
             <li><b>Canevas</b> (au centre) : le plan du réseau. La barre d’outils du canevas donne les outils (sélection, liaison, flux, ping, panne, suppression), l’échelle du plan et le zoom. En dessous : le <b>journal d’événements</b>, la <b>console</b> (ping / traceroute) et le tableau des <b>flux de trafic</b>.</li>
             <li><b>Inspecteur</b> (à droite) : les réglages de l’élément sélectionné et ses analyses, en quatre onglets : <b>Paramètres</b>, <b>Bilan de liaison</b>, <b>Profil &amp; Fresnel</b>, <b>Réseau</b>.</li></ol>
