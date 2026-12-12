@@ -3809,3 +3809,16 @@ figure.f-fig figcaption {
 .dt-graphe .dt-nuage circle { fill: #0e7490; opacity: 0.55; }
 .dt-graphe .dt-barre { fill: #94a3b8; }
 .dt-graphe .dt-barre.ok { fill: #16a34a; }
+.jrn-serie .jrn-env rect { fill: #0e7490; opacity: 0.55; }
+.dt-graphe .jrn-calc { stroke: #334155; stroke-width: 1.2; }
+.dt-graphe .jrn-ref { stroke: #0e7490; stroke-width: 1.2; stroke-dasharray: 5 3; }
+.dt-graphe .jrn-seuil { stroke: #dc2626; stroke-width: 1.2; stroke-dasharray: 3 3; }
+.dt-graphe .jrn-calc-t { fill: #334155; }
+.dt-graphe .jrn-ref-t { fill: #0e7490; }
+.dt-graphe .jrn-seuil-t { fill: #dc2626; }
+.jrn-courbes path { fill: none; }
+.jrn-courbes .jrn-p530 { stroke: #ea580c; stroke-width: 1.8; }
+.jrn-courbes .jrn-p530-an { stroke: #ea580c; stroke-width: 1.2; stroke-dasharray: 5 3; }
+.jrn-courbes .jrn-mes { stroke: #0e7490; stroke-width: 1.8; }
+.jrn-courbes .jrn-mes-periode { stroke: #94a3b8; stroke-width: 1.2; }
+.jrn-courbes .jrn-mes-pt { fill: #0e7490; }

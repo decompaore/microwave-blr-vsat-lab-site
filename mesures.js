@@ -12,6 +12,7 @@
  *   - ecrireCsv, MODELE_CSV.
  * Étape 3 : mesures en roulant (drive test) d'une cellule 4G ou d'une station BLR (voir plus bas).
  * Étape 4 : recalage du modèle d'un émetteur sur ses mesures en roulant, validation croisée (voir plus bas).
+ * Étape 5 : journaux de supervision (historiques du NMS) des bonds FH comparés à la P.530 (voir plus bas).
  * Le calcul lui-même vient du moteur (moteur.js : bondsMesurables, calculReleve, predirePoint) : aucune formule de propagation ici.
  * Les relevés sont ceux saisis ou importés par l'utilisateur : rien n'est tiré au hasard, rien n'est envoyé.
  * Lit les tableaux avec MBV.Projet (lireTableauCsv, lireTableauXlsx) au moment de l'appel. Fonctionne sous Node.
@@ -255,7 +256,7 @@
    */
   function lireProjet(m, liens, avertissements, emetteurs = []) {
     if (m === undefined) return null;
-    if (!estObjet(m) || (m.rsl !== undefined && !Array.isArray(m.rsl)) || (m.parcours !== undefined && !Array.isArray(m.parcours)) || (m.recalages !== undefined && !Array.isArray(m.recalages))) {
+    if (!estObjet(m) || (m.rsl !== undefined && !Array.isArray(m.rsl)) || (m.parcours !== undefined && !Array.isArray(m.parcours)) || (m.recalages !== undefined && !Array.isArray(m.recalages)) || (m.journaux !== undefined && !Array.isArray(m.journaux))) {
       avertissements.push('Mesures de terrain illisibles : ignorées.');
       return null;
     }
@@ -305,10 +306,30 @@
       else recalages.push(o);
     }
     if (rIllisibles) avertissements.push(`Mesures de terrain : ${rIllisibles} recalage${rIllisibles > 1 ? 's' : ''} illisible${rIllisibles > 1 ? 's' : ''} ou d’un émetteur absent, écarté${rIllisibles > 1 ? 's' : ''}.`);
+    // Journaux de supervision des bonds FH du fichier (format 7)
+    const journaux = [];
+    let jIllisibles = 0;
+    let jOrphelins = 0;
+    let jTotal = 0;
+    for (const x of m.journaux || []) {
+      const o = journalDeFiche(x);
+      if (!o) jIllisibles++;
+      else if (!ok.has(o.lien)) jOrphelins++;
+      else if (jTotal + o.points.length > MAX_POINTS_JOURNAUX) jIllisibles++;
+      else {
+        if (ids.has(o.id)) o.id = nouvelId();
+        ids.add(o.id);
+        jTotal += o.points.length;
+        journaux.push(o);
+      }
+    }
+    if (jIllisibles) avertissements.push(`Mesures de terrain : ${jIllisibles} ${jIllisibles > 1 ? 'journaux' : 'journal'} de supervision illisible${jIllisibles > 1 ? 's' : ''} ou trop grand${jIllisibles > 1 ? 's' : ''}, écarté${jIllisibles > 1 ? 's' : ''}.`);
+    if (jOrphelins) avertissements.push(`Mesures de terrain : ${jOrphelins} ${jOrphelins > 1 ? 'journaux' : 'journal'} de supervision d’un bond FH absent du fichier, écarté${jOrphelins > 1 ? 's' : ''}.`);
     const out = {};
     if (rsl.length) out.rsl = rsl;
     if (parcours.length) out.parcours = parcours;
     if (recalages.length) out.recalages = recalages;
+    if (journaux.length) out.journaux = journaux;
     return Object.keys(out).length ? out : null;
   }
   /** Mesures du projet → rubrique du fichier (null si aucune ; mesures des bonds ou émetteurs supprimés retirées). */
@@ -319,10 +340,12 @@
     const rsl = (m.rsl || []).filter((r) => ok.has(r.lien)).map((r) => JSON.parse(JSON.stringify(r)));
     const parcours = (m.parcours || []).filter((p) => emOk.has(p.emetteur)).map((p) => JSON.parse(JSON.stringify(p)));
     const recalages = (m.recalages || []).filter((r) => emOk.has(r.emetteur)).map((r) => JSON.parse(JSON.stringify(r)));
+    const journaux = (m.journaux || []).filter((j) => ok.has(j.lien)).map((j) => JSON.parse(JSON.stringify(j)));
     const out = {};
     if (rsl.length) out.rsl = rsl;
     if (parcours.length) out.parcours = parcours;
     if (recalages.length) out.recalages = recalages;
+    if (journaux.length) out.journaux = journaux;
     return Object.keys(out).length ? out : null;
   }
 
@@ -754,6 +777,583 @@
     return `C = ${f(r.a)}${r.modele === 'pente' ? ` ${r.b < 0 ? '−' : '+'} ${f(Math.abs(r.b))}·log(d)` : ''} dB (mesures de ${f(r.dMinKm, 2)} à ${f(r.dMaxKm, 2)} km)`;
   }
 
-  MBV.Mesures = { TOLERANCE_DB, DISPERSION_DB, MAX_RELEVES, PLAGES, COLONNES, normEntete, normNom, lireDate, lireTableau, lireCsv, lireXlsx, rattacher, fusionner, releveDeFiche, lireProjet, ecrireProjet, comparer, stats, verdict, statistiques, ecrireCsv, MODELE_CSV, MAX_POINTS, MAX_POINTS_PROJET, DISTANCE_MIN_KM, RECEPTEUR_DEFAUT, GRANDEURS, COLONNES_DT, lireParcoursTableau, lireParcoursCsv, lireParcoursXlsx, grouperParcours, parcoursDeFiche, comparerParcours, regression, correlation, statsParcours, verdictParcours, histogramme, ecrireParcoursCsv, MODELE_PARCOURS_CSV, MODELES_RECALAGE, BLOCS_VALIDATION, POINTS_MIN_RECALAGE, GAIN_MIN_DB, ajuster, correction, recaler, recalagesPossibles, recalageRetenu, recalageDeFiche, texteRecalage };
+  /* ==================================================================
+   * Étape 5 : journaux de supervision (historiques du NMS) des bonds FH
+   * Deux genres, de valeur statistique différente :
+   *   - « echantillons » : RSL instantané relevé à pas fixe (enregistreur, interrogation SNMP) ;
+   *     la part des échantillons sous un niveau estime la part du TEMPS sous ce niveau :
+   *     courbe comparable dans les deux sens à la distribution de la P.530 ;
+   *   - « intervalles » : compteurs de performance du NMS par intervalle (15 min, 24 h) : RSL min,
+   *     max, moyen facultatif, ES / SES / UAS (UIT-T G.826) ; un évanouissement d'une seconde marque
+   *     tout l'intervalle : la part des intervalles touchés n'est qu'un MAJORANT de la part du temps
+   *     (comparaison dans un seul sens : le calcul est-il pessimiste ?) ; les UAS donnent, elles,
+   *     une indisponibilité mesurée en secondes.
+   * Profondeur d'évanouissement = niveau de référence (médiane des RSL moyens, à défaut des
+   * maximums, ou des échantillons) − RSL (minimum de l'intervalle, ou échantillon).
+   * Mois le plus défavorable : pour chaque profondeur, le mois civil où elle est la plus souvent
+   * dépassée (définition de l'UIT-R P.581), mois couverts à moitié au moins.
+   * Projet : mesures.journaux = [{ id, nom, lien, sens, genre, debut ('AAAA-MM-JJTHH:MM:SS'),
+   *   periodeS, source?, points }] ; points = [[dt (s depuis debut), rsl]] (échantillons) ou
+   *   [[dt, min, max, moy, es, ses, uas]] (intervalles, null = non fourni).
+   * Les courbes de la P.530 viennent du moteur (journalCalc) : aucune formule de propagation ici.
+   * ================================================================== */
+  const GENRES_JOURNAL = { echantillons: 'échantillons du RSL', intervalles: 'intervalles du NMS (RSL min / max)' };
+  const MAX_POINTS_JOURNAL = 100000;
+  const MAX_POINTS_JOURNAUX = 300000;
+  const PERIODE_MAX_S = 86400;
+  /** Profondeurs comparées à la P.530 : au-delà des variations lentes du niveau et de la résolution des appareils. */
+  const A_MIN_COMPARAISON = 10;
+  /** Nombre d'échantillons (ou d'intervalles) du mois au-delà d'une profondeur pour retenir ce point de la courbe. */
+  const N_MIN_COMPARAISON = 5;
+  const MOIS_COUVERTURE_MIN = 0.5;
+  /** Écart-type de l'erreur de prévision des trajets multiples, variabilité d'une année à l'autre comprise (UIT-R P.530-17 § 2.3.1). */
+  const DISPERSION_P530_DB = 5.7;
+  const COLONNES_NMS = {
+    date: COLONNES.date.concat(['debut', 'debut periode', 'debut de periode', 'debut intervalle', 'start', 'start time', 'period start', 'begin time']),
+    emission: COLONNES.emission,
+    reception: COLONNES.reception,
+    liaison: COLONNES.liaison,
+    rslMin: ['rsl min', 'rsl mini', 'rsl minimum', 'min rsl', 'rx level min', 'min rx level', 'rxlevmin', 'rx min', 'prx min', 'niveau recu min', 'rsl min dbm', 'minimum rsl'],
+    rslMax: ['rsl max', 'rsl maxi', 'rsl maximum', 'max rsl', 'rx level max', 'max rx level', 'rxlevmax', 'rx max', 'prx max', 'niveau recu max', 'rsl max dbm', 'maximum rsl'],
+    rslMoy: ['rsl moy', 'rsl moyen', 'rsl moyenne', 'rsl avg', 'rsl mean', 'avg rsl', 'mean rsl', 'rx level avg', 'rx level mean', 'rxlevavg', 'prx moy', 'niveau recu moyen', 'rsl moy dbm'],
+    rsl: COLONNES.rsl,
+    es: ['es', 'es s', 'errored seconds', 'secondes erronees'],
+    ses: ['ses', 'ses s', 'severely errored seconds', 'secondes gravement erronees'],
+    uas: ['uas', 'uas s', 'unavailable seconds', 'secondes indisponibles', 'secondes d indisponibilite'],
+    duree: ['duree', 'duree min', 'periode', 'periode min', 'granularite', 'granularity', 'interval', 'intervalle', 'duree intervalle'],
+  };
+
+  /**
+   * Instant d'un journal → secondes depuis le 1er janvier 1970 (heure du fichier lue comme temps universel :
+   * aucun fuseau, aucun changement d'heure). Formes de lireDate, avec les secondes ; date seule = minuit.
+   * Vide → '' ; illisible → null.
+   */
+  function lireInstant(x) {
+    const s = String(x == null ? '' : x).trim();
+    if (!s) return '';
+    let a, mo, j, h = '0', mi = '0', se = '0';
+    let m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ](\d{1,2})[:h](\d{2})(?::(\d{2})(?:[.,]\d+)?)?)?(?:Z|[+-]\d{2}:?\d{2})?$/.exec(s);
+    if (m) [, a, mo, j] = m, (h = m[4] || '0'), (mi = m[5] || '0'), (se = m[6] || '0');
+    else if ((m = /^(\d{1,2})[/.](\d{1,2})[/.](\d{4})(?:[ T]+(\d{1,2})[:h](\d{2})(?::(\d{2}))?)?$/.exec(s))) [, j, mo, a] = m, (h = m[4] || '0'), (mi = m[5] || '0'), (se = m[6] || '0');
+    else if (/^\d{5}(?:[.,]\d+)?$/.test(s)) {
+      const v = Number(s.replace(',', '.'));
+      return v >= 20000 && v <= 80000 ? Math.round((v - 25569) * 86400) : null;
+    } else return null;
+    const A = Number(a), M = Number(mo), J = Number(j), H = Number(h), Mi = Number(mi), Se = Number(se);
+    const d = new Date(Date.UTC(A, M - 1, J));
+    if (!(A >= 1990 && A <= 2100) || d.getUTCMonth() !== M - 1 || d.getUTCDate() !== J || H > 23 || Mi > 59 || Se > 59) return null;
+    return Date.UTC(A, M - 1, J, H, Mi, Se) / 1000;
+  }
+  /** Secondes depuis 1970 → « AAAA-MM-JJTHH:MM:SS ». */
+  function texteInstant(t) {
+    const d = new Date(t * 1000);
+    return `${d.getUTCFullYear()}-${deux(d.getUTCMonth() + 1)}-${deux(d.getUTCDate())}T${deux(d.getUTCHours())}:${deux(d.getUTCMinutes())}:${deux(d.getUTCSeconds())}`;
+  }
+  const mediane = (v) => {
+    if (!v.length) return null;
+    const s = v.slice().sort((x, y) => x - y);
+    const k = s.length >> 1;
+    return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2;
+  };
+
+  /**
+   * Tableau d'un journal (première ligne non vide = en-tête) → { genre, lignes, erreurs }.
+   * Intervalles : colonne rsl_min (rsl_max, rsl_moy, es, ses, uas, duree_min facultatives) ;
+   * échantillons : colonne rsl (ou rsl_moy) sans rsl_min. Bond : site_emission / site_reception ou liaison.
+   */
+  function lireJournalTableau(lignes, o = {}) {
+    const tete = lignes.findIndex((l) => l && l.some((x) => String(x).trim() !== ''));
+    if (tete < 0) return { genre: null, lignes: [], erreurs: ['Fichier vide.'] };
+    const en = lignes[tete].map(normEntete);
+    const col = {};
+    for (const [k, noms] of Object.entries(COLONNES_NMS)) col[k] = en.findIndex((x) => noms.includes(x) || noms.includes(x.replace(/\s+dbm$/, '')));
+    if (col.date < 0) return { genre: null, lignes: [], erreurs: ['En-tête : colonne « date » introuvable (début de chaque intervalle ou instant de l’échantillon).'] };
+    if (col.reception < 0 && col.liaison < 0) return { genre: null, lignes: [], erreurs: ['En-tête : il faut la colonne « site_reception » (avec « site_emission ») ou la colonne « liaison ».'] };
+    if (col.rslMin < 0 && col.rslMax >= 0) return { genre: null, lignes: [], erreurs: ['En-tête : colonne « rsl_max » sans « rsl_min » : le minimum de chaque intervalle est indispensable (profondeur des évanouissements).'] };
+    const genre = col.rslMin >= 0 ? 'intervalles' : col.rsl >= 0 || col.rslMoy >= 0 ? 'echantillons' : null;
+    if (!genre) return { genre: null, lignes: [], erreurs: [`En-tête : ni « rsl_min » (compteurs du NMS par intervalle) ni « rsl » (échantillons) (première ligne : ${lignes[tete].join(' | ').slice(0, 80)}).`] };
+    const erreurs = [];
+    const out = [];
+    const txt = (c, k, max = 80) => (col[k] >= 0 ? String(c[col[k]] == null ? '' : c[col[k]]).trim().slice(0, max) : '');
+    const kEch = col.rsl >= 0 ? 'rsl' : 'rslMoy';
+    for (let i = tete + 1; i < lignes.length; i++) {
+      const c = lignes[i];
+      if (!c || !c.some((x) => String(x).trim() !== '')) continue;
+      if (out.length >= MAX_POINTS_JOURNAUX) {
+        erreurs.push(`Plus de ${MAX_POINTS_JOURNAUX.toLocaleString('fr-FR')} lignes : la suite du fichier est ignorée.`);
+        break;
+      }
+      const n = i + 1;
+      const r = { ligne: n, emission: txt(c, 'emission'), reception: txt(c, 'reception'), liaison: txt(c, 'liaison', 120), t: null, min: null, max: null, moy: null, es: null, ses: null, uas: null, dureeS: null };
+      const t = lireInstant(c[col.date]);
+      if (t === '' || t === null) {
+        erreurs.push(`Ligne ${n} : date ${t === '' ? 'vide' : `illisible (${c[col.date]})`}.`);
+        continue;
+      }
+      r.t = t;
+      if (!r.reception && !r.liaison) {
+        erreurs.push(`Ligne ${n} : ni site de réception ni bond.`);
+        continue;
+      }
+      let ok = true;
+      const lire = (k, plage, nomTxt) => {
+        if (!ok || col[k] < 0) return null;
+        const v = nombre(c[col[k]], o.pointDecimal);
+        if (v === null) return null;
+        if (!(v >= plage[0] && v <= plage[1])) {
+          erreurs.push(`Ligne ${n} : ${nomTxt} illisible ou hors plage (${c[col[k]]}).`);
+          ok = false;
+          return null;
+        }
+        return v;
+      };
+      if (genre === 'echantillons') {
+        r.min = lire(kEch, PLAGES.rslDbm, 'RSL');
+        if (ok && r.min === null) {
+          erreurs.push(`Ligne ${n} : RSL vide.`);
+          continue;
+        }
+      } else {
+        r.min = lire('rslMin', PLAGES.rslDbm, 'RSL minimum');
+        r.max = lire('rslMax', PLAGES.rslDbm, 'RSL maximum');
+        r.moy = lire('rslMoy', PLAGES.rslDbm, 'RSL moyen');
+        for (const k of ['es', 'ses', 'uas']) r[k] = lire(k, [0, PERIODE_MAX_S], k.toUpperCase());
+        const d = lire('duree', [1 / 60, PERIODE_MAX_S / 60], 'durée de l’intervalle');
+        if (d !== null) r.dureeS = Math.round(d * 60);
+        if (ok && r.min === null) {
+          erreurs.push(`Ligne ${n} : RSL minimum vide.`);
+          continue;
+        }
+        if (ok && ((r.max !== null && r.max < r.min) || (r.moy !== null && (r.moy < r.min || (r.max !== null && r.moy > r.max))))) {
+          erreurs.push(`Ligne ${n} : RSL minimum, moyen et maximum incohérents (min ≤ moyen ≤ max attendu).`);
+          continue;
+        }
+        if (ok && r.dureeS && [r.es, r.ses, r.uas].some((v) => v !== null && v > r.dureeS)) {
+          erreurs.push(`Ligne ${n} : compteur ES, SES ou UAS plus grand que la durée de l’intervalle.`);
+          continue;
+        }
+      }
+      if (ok) out.push(r);
+    }
+    if (!out.length && !erreurs.length) erreurs.push('Aucune ligne de journal dans le fichier.');
+    return { genre, lignes: out, erreurs };
+  }
+  function lireJournalCsv(texte) {
+    const t = MBV.Projet.lireTableauCsv(texte);
+    return t.lignes ? lireJournalTableau(t.lignes, { pointDecimal: t.pointDecimal }) : { genre: null, lignes: [], erreurs: [t.erreur] };
+  }
+  function lireJournalXlsx(fichiers) {
+    const t = MBV.Projet.lireTableauXlsx(fichiers);
+    return t.lignes ? lireJournalTableau(t.lignes, { pointDecimal: false }) : { genre: null, lignes: [], erreurs: [t.erreur] };
+  }
+
+  /**
+   * Lignes lues → journaux du projet, un par bond et par sens (bonds : voir rattacher).
+   * Période : durée des intervalles si elle est donnée, sinon pas le plus fréquent entre deux lignes.
+   * o.nom : nom donné aux journaux (sinon « Journal du AAAA-MM-JJ ») ; o.source.
+   * @returns {object} { journaux, erreurs }
+   */
+  function grouperJournaux(lu, bonds, o = {}) {
+    const erreurs = [];
+    const groupes = new Map();
+    const resolus = new Map();
+    const refus = new Map();
+    for (const r of lu.lignes) {
+      const cle = [normNom(r.emission), normNom(r.reception), normNom(r.liaison)].join('|');
+      if (!resolus.has(cle)) {
+        const ra = rattacher([{ ligne: r.ligne, date: '', emission: r.emission, reception: r.reception, liaison: r.liaison, rslDbm: 0, ptxDbm: null, pluieMmH: null, source: '', note: '' }], bonds);
+        resolus.set(cle, ra.releves.length ? { lien: ra.releves[0].lien, sens: ra.releves[0].sens } : null);
+        if (!ra.releves.length) refus.set(cle, { texte: ra.erreurs[0], n: 0 });
+      }
+      const x = resolus.get(cle);
+      if (!x) {
+        refus.get(cle).n++;
+        continue;
+      }
+      const k = x.lien + ':' + x.sens;
+      if (!groupes.has(k)) groupes.set(k, Object.assign({ lignes: [] }, x));
+      groupes.get(k).lignes.push(r);
+    }
+    for (const { texte, n } of refus.values()) erreurs.push(n > 1 ? texte.replace(/\.$/, '') + ` (${n} lignes).` : texte);
+    const journaux = [];
+    const nomDe = new Map(bonds.map((b) => [b.id, b]));
+    for (const g of groupes.values()) {
+      const ls = g.lignes.slice().sort((a, b) => a.t - b.t);
+      const uniq = [];
+      let doublons = 0;
+      for (const r of ls) {
+        if (uniq.length && uniq[uniq.length - 1].t === r.t) doublons++;
+        else uniq.push(r);
+      }
+      const b = nomDe.get(g.lien);
+      const qui = b ? (g.sens === 'ab' ? `${b.a} → ${b.b}` : `${b.b} → ${b.a}`) : g.lien;
+      if (doublons) erreurs.push(`${qui} : ${doublons} ligne${doublons > 1 ? 's' : ''} à une date déjà lue, ignorée${doublons > 1 ? 's' : ''}.`);
+      const durees = uniq.map((r) => r.dureeS).filter((v) => v);
+      const pas = [];
+      for (let i = 1; i < uniq.length; i++) pas.push(uniq[i].t - uniq[i - 1].t);
+      // Pas le plus fréquent (les trous du journal ne comptent pas)
+      let periodeS = durees.length ? mediane(durees) : null;
+      if (!periodeS && pas.length) {
+        const freq = new Map();
+        for (const v of pas) freq.set(v, (freq.get(v) || 0) + 1);
+        periodeS = [...freq.entries()].sort((x, y) => y[1] - x[1] || x[0] - y[0])[0][0];
+      }
+      if (!periodeS) periodeS = lu.genre === 'intervalles' ? 900 : 60;
+      periodeS = Math.round(periodeS);
+      if (!(periodeS >= 1 && periodeS <= PERIODE_MAX_S)) {
+        erreurs.push(`${qui} : période du journal hors plage (${periodeS} s ; 1 s à 24 h).`);
+        continue;
+      }
+      const chevauche = pas.filter((v) => v < periodeS).length;
+      if (chevauche && lu.genre === 'intervalles') erreurs.push(`${qui} : ${chevauche} intervalle${chevauche > 1 ? 's' : ''} commençant avant la fin du précédent (période ${periodeS / 60} min) : vérifiez la colonne « duree_min ».`);
+      let garde = uniq;
+      if (garde.length > MAX_POINTS_JOURNAL) {
+        erreurs.push(`${qui} : plus de ${MAX_POINTS_JOURNAL.toLocaleString('fr-FR')} lignes ; seules les premières sont gardées (exportez un pas plus long, par exemple 1 min ou 15 min).`);
+        garde = garde.slice(0, MAX_POINTS_JOURNAL);
+      }
+      const t0 = garde[0].t;
+      const points = garde.map((r) => (lu.genre === 'echantillons' ? [r.t - t0, r.min] : [r.t - t0, r.min, r.max, r.moy, r.es, r.ses, r.uas]));
+      const j = { id: nouvelId(), nom: (o.nom || `Journal du ${texteInstant(t0).slice(0, 10)}`).slice(0, 80), lien: g.lien, sens: g.sens, genre: lu.genre, debut: texteInstant(t0), periodeS, points };
+      if (o.source) j.source = String(o.source).slice(0, 60);
+      journaux.push(j);
+    }
+    return { journaux, erreurs };
+  }
+  const cleJournal = (j) => [j.lien, j.sens, j.genre, j.debut, j.periodeS, j.points.length, j.points.length ? j.points[j.points.length - 1].join() : ''].join('|');
+  /** Ajoute les journaux (même bond, sens, genre, début, période et contenu final : doublon ignoré). */
+  function fusionnerJournaux(liste, nouveaux) {
+    const vus = new Set(liste.map(cleJournal));
+    const out = liste.slice();
+    let doublons = 0;
+    let total = liste.reduce((s, j) => s + j.points.length, 0);
+    let tropGrand = 0;
+    for (const j of nouveaux) {
+      const k = cleJournal(j);
+      if (vus.has(k)) doublons++;
+      else if (total + j.points.length > MAX_POINTS_JOURNAUX) tropGrand++;
+      else vus.add(k), out.push(j), (total += j.points.length);
+    }
+    return { liste: out, ajoutes: out.length - liste.length, doublons, tropGrand };
+  }
+  /** Un journal du fichier projet, contrôlé (null s'il est illisible). */
+  function journalDeFiche(j) {
+    if (!estObjet(j) || typeof j.lien !== 'string' || !['ab', 'ba'].includes(j.sens) || !GENRES_JOURNAL[j.genre] || !Array.isArray(j.points) || !j.points.length || j.points.length > MAX_POINTS_JOURNAL) return null;
+    const t0 = lireInstant(j.debut);
+    if (typeof t0 !== 'number' || !Number.isInteger(j.periodeS) || !(j.periodeS >= 1 && j.periodeS <= PERIODE_MAX_S)) return null;
+    const ech = j.genre === 'echantillons';
+    const rsl = (v) => typeof v === 'number' && v >= PLAGES.rslDbm[0] && v <= PLAGES.rslDbm[1];
+    const rslN = (v) => v === null || rsl(v);
+    const cpt = (v) => v === null || (typeof v === 'number' && v >= 0 && v <= j.periodeS);
+    let avant = -1;
+    const points = [];
+    for (const q of j.points) {
+      if (!Array.isArray(q) || q.length !== (ech ? 2 : 7) || !Number.isInteger(q[0]) || q[0] <= avant || !rsl(q[1])) return null;
+      if (!ech && (!rslN(q[2]) || !rslN(q[3]) || !cpt(q[4]) || !cpt(q[5]) || !cpt(q[6]) || (q[2] !== null && q[2] < q[1]) || (q[3] !== null && (q[3] < q[1] || (q[2] !== null && q[3] > q[2]))))) return null;
+      avant = q[0];
+      points.push(q.slice());
+    }
+    if (points[0][0] !== 0) return null;
+    const o = { id: typeof j.id === 'string' && j.id ? j.id.slice(0, 40) : nouvelId(), nom: typeof j.nom === 'string' && j.nom.trim() ? j.nom.trim().slice(0, 80) : 'Journal', lien: j.lien, sens: j.sens, genre: j.genre, debut: texteInstant(t0), periodeS: j.periodeS, points };
+    if (typeof j.source === 'string' && j.source.trim()) o.source = j.source.trim().slice(0, 60);
+    return o;
+  }
+
+  /**
+   * Analyse d'un journal, comparée au calcul.
+   * calc (moteur, journalCalc) : { nom, recepteur, calcDbm, seuilLienDbm, margeLien, margeNom, indispoLienPct, indispoMoisPct, p0, methode,
+   *   courbe(As) → [{ A, mpMois, mpAn, pluieMois, pluieAn, totalMois, totalAn }] } ou null (bond sans bilan).
+   */
+  function analyserJournal(j, calc) {
+    const ech = j.genre === 'echantillons';
+    const T = j.periodeS;
+    const t0 = lireInstant(j.debut);
+    const pts = j.points;
+    const n = pts.length;
+    const fin = t0 + pts[n - 1][0] + T;
+    const couverture = Math.min(1, (n * T) / (fin - t0));
+    // Niveau de référence (ciel clair, sans évanouissement)
+    let refSource = 'echantillons';
+    let vals = pts.map((q) => q[1]);
+    if (!ech) {
+      const moy = pts.map((q) => q[3]).filter((v) => v !== null);
+      const max = pts.map((q) => q[2]).filter((v) => v !== null);
+      if (moy.length >= n / 2) (vals = moy), (refSource = 'moyens');
+      else if (max.length >= n / 2) (vals = max), (refSource = 'maximums');
+      else refSource = 'minimums';
+    }
+    const ref = mediane(vals);
+    const fades = pts.map((q) => Math.max(0, ref - q[1]));
+    const Amax = Math.max(...fades);
+    const haut = Math.min(70, Math.ceil(Math.max(Amax, calc ? calc.margeNom : 0, A_MIN_COMPARAISON) + 5));
+    const As = [];
+    for (let a = 0; a <= haut; a++) As.push(a);
+    // Comptes par profondeur entière : fade ≥ A ⇔ floor(fade) ≥ A
+    const compter = (idx) => {
+      const h = new Array(haut + 2).fill(0);
+      for (const i of idx) h[Math.min(haut + 1, Math.floor(fades[i]))]++;
+      const c = new Array(haut + 1).fill(0);
+      let s = h[haut + 1];
+      for (let a = haut; a >= 0; a--) (s += h[a]), (c[a] = s);
+      return c;
+    };
+    const tous = pts.map((q, i) => i);
+    const cP = compter(tous);
+    const pPeriode = cP.map((c) => (100 * c) / n);
+    // Mois civils
+    const mois = new Map();
+    pts.forEach((q, i) => {
+      const k = texteInstant(t0 + q[0]).slice(0, 7);
+      if (!mois.has(k)) mois.set(k, []);
+      mois.get(k).push(i);
+    });
+    const listeMois = [...mois.entries()].map(([k, idx]) => {
+      const [a, m] = k.split('-').map(Number);
+      const jours = new Date(Date.UTC(a, m, 0)).getUTCDate();
+      return { mois: k, n: idx.length, couverture: Math.min(1, (idx.length * T) / (jours * 86400)), c: compter(idx) };
+    });
+    let retenus = listeMois.filter((m) => m.couverture >= MOIS_COUVERTURE_MIN);
+    const moisPartiels = !retenus.length;
+    if (moisPartiels) retenus = listeMois;
+    const pMois = [];
+    const nMois = [];
+    const moisDe = [];
+    for (let a = 0; a <= haut; a++) {
+      let best = null;
+      for (const m of retenus) if (!best || m.c[a] / m.n > best.c[a] / best.n) best = m;
+      pMois.push((100 * best.c[a]) / best.n);
+      nMois.push(best.c[a]);
+      moisDe.push(best);
+    }
+    const r = {
+      journal: j,
+      nom: calc ? calc.nom : '',
+      recepteur: calc ? calc.recepteur : '',
+      genre: j.genre,
+      n,
+      periodeS: T,
+      debut: texteInstant(t0),
+      fin: texteInstant(fin),
+      dureeJours: (fin - t0) / 86400,
+      couverture,
+      ref,
+      refSource,
+      Amax,
+      As,
+      pPeriode,
+      pMois,
+      nMois,
+      mois: listeMois.map((m) => ({ mois: m.mois, n: m.n, couverture: m.couverture, retenu: retenus.includes(m) })),
+      moisPartiels,
+      calcDbm: null,
+      ecartRef: null,
+      niveau: { code: 'aucun', texte: 'bond sans bilan calculé' },
+      courbe: null,
+      comparaison: { code: 'aucun', texte: 'bond sans bilan calculé', deltaDb: null, points: [] },
+      sousSeuil: null,
+      uas: null,
+    };
+    // Compteurs G.826 (intervalles)
+    if (!ech) {
+      const avec = pts.filter((q) => q[6] !== null);
+      if (avec.length) {
+        const obs = avec.length * T;
+        const uas = avec.reduce((s, q) => s + q[6], 0);
+        const es = pts.filter((q) => q[4] !== null);
+        const ses = pts.filter((q) => q[5] !== null);
+        const dispo = obs - uas;
+        r.uas = {
+          intervalles: avec.length,
+          observeS: obs,
+          uasS: uas,
+          indispoPct: (100 * uas) / obs,
+          esS: es.length ? es.reduce((s, q) => s + q[4], 0) : null,
+          sesS: ses.length ? ses.reduce((s, q) => s + q[5], 0) : null,
+        };
+        r.uas.esr = r.uas.esS !== null && dispo > 0 ? r.uas.esS / dispo : null;
+        r.uas.sesr = r.uas.sesS !== null && dispo > 0 ? r.uas.sesS / dispo : null;
+      }
+    }
+    if (!calc || !Number.isFinite(calc.calcDbm)) return r;
+    r.calcDbm = calc.calcDbm;
+    r.ecartRef = ref - calc.calcDbm;
+    const e = r.ecartRef;
+    r.niveau =
+      Math.abs(e) <= TOLERANCE_DB
+        ? { code: 'conforme', texte: `niveau de référence dans ± ${TOLERANCE_DB} dB du RSL calculé en ciel clair` }
+        : e < 0
+        ? { code: 'ecart', texte: 'niveau de référence plus faible que le calcul : pertes non prévues (connecteurs, guide d’onde, pointage, obstacle, puissance réglée)' }
+        : { code: 'ecart', texte: 'niveau de référence plus fort que le calcul : pertes comptées en trop dans le projet, ou puissance d’émission différente' };
+    r.seuilLienDbm = calc.seuilLienDbm;
+    r.margeLien = calc.margeLien;
+    r.margeNom = calc.margeNom;
+    r.p0Calc = calc.p0;
+    r.methode = calc.methode;
+    r.sousSeuil = Number.isFinite(calc.seuilLienDbm) ? pts.filter((q) => q[1] < calc.seuilLienDbm).length : null;
+    r.indispoCalcPct = calc.indispoLienPct;
+    r.indispoMoisCalcPct = calc.indispoMoisPct;
+    const courbe = calc.courbe(As);
+    r.courbe = courbe;
+    // Profondeur prévue A' où la P.530 (mois le plus défavorable) donne le pourcentage p (interpolation en log p)
+    const lp = courbe.map((x) => (x.totalMois > 0 ? Math.log10(x.totalMois) : -Infinity));
+    const profondeurPour = (p) => {
+      const l = Math.log10(p);
+      for (let a = 1; a < lp.length; a++) {
+        if (lp[a - 1] >= l && lp[a] <= l) {
+          if (!Number.isFinite(lp[a])) return a;
+          if (lp[a - 1] === lp[a]) return a - 1;
+          return a - 1 + (lp[a - 1] - l) / (lp[a - 1] - lp[a]);
+        }
+      }
+      return null;
+    };
+    const points = [];
+    if (ech) {
+      for (let a = A_MIN_COMPARAISON; a <= haut; a++) {
+        if (nMois[a] < N_MIN_COMPARAISON || !(courbe[a].totalMois > 0)) continue;
+        const aEq = profondeurPour(pMois[a]);
+        if (aEq === null) continue;
+        points.push({ A: a, mes: pMois[a], pred: courbe[a].totalMois, aEq, delta: a - aEq });
+      }
+      if (!points.length)
+        r.comparaison = { code: 'aucun', texte: `pas assez d’évanouissements de plus de ${A_MIN_COMPARAISON} dB (${N_MIN_COMPARAISON} échantillons au moins dans un mois) pour juger la distribution : journal trop court, ou bond peu exposé aux trajets multiples`, deltaDb: null, points };
+      else {
+        const d = mediane(points.map((x) => x.delta));
+        const p0Eq = calc.p0 * Math.pow(10, d / 10);
+        const court = r.dureeJours < 28 ? ' (moins d’un mois observé : conclusion fragile)' : '';
+        const base = { deltaDb: d, p0Eq, points };
+        if (Math.abs(d) <= DISPERSION_P530_DB) r.comparaison = Object.assign({ code: 'conforme', texte: `distribution mesurée à ${r1(Math.abs(d)).toLocaleString('fr-FR')} dB de la P.530, dans la dispersion de la méthode (± ${DISPERSION_P530_DB.toLocaleString('fr-FR')} dB)${court}` }, base);
+        else if (d > 0) r.comparaison = Object.assign({ code: 'ecart', texte: `évanouissements plus fréquents que prévu (${r1(d).toLocaleString('fr-FR')} dB de marge manquent) : climat plus sévère que la carte (dN1, dN75, K), dégagement insuffisant, réflexion sur le sol ou l’eau${court}` }, base);
+        else r.comparaison = Object.assign({ code: 'moins', texte: `évanouissements moins fréquents que prévu (${r1(-d).toLocaleString('fr-FR')} dB) : mois observés peu défavorables (observez la saison chaude et humide), ou calcul pessimiste${court}` }, base);
+      }
+    } else {
+      // Majorant : la P.530 ne doit pas prévoir plus de temps d'évanouissement que les intervalles touchés n'en contiennent
+      // (au moins un intervalle du mois), au-delà de la dispersion de la méthode
+      const facteur = Math.pow(10, DISPERSION_P530_DB / 10);
+      let pire = null;
+      for (let a = A_MIN_COMPARAISON; a <= haut; a++) {
+        const m = moisDe[a];
+        const borne = Math.max(pMois[a], 100 / m.n);
+        const pred = courbe[a].totalMois;
+        points.push({ A: a, mes: pMois[a], borne, pred });
+        if (pred > borne * facteur && (!pire || pred / borne > pire.pred / pire.borne)) pire = { A: a, pred, borne };
+      }
+      if (pire) {
+        const f = pire.pred / pire.borne;
+        r.comparaison = { code: 'pessimiste', texte: `calcul pessimiste, ou mois observés moins défavorables que le pire mois de l’année : la P.530 prévoit ${f >= 10 ? 'plus de ' + Math.floor(f) + ' fois' : r1(f).toLocaleString('fr-FR') + ' fois'} plus de temps d’évanouissement de ${pire.A} dB que les intervalles du journal n’en contiennent au plus (au-delà de la dispersion de la méthode, ± ${DISPERSION_P530_DB.toLocaleString('fr-FR')} dB)`, deltaDb: null, points, pire };
+      } else r.comparaison = { code: 'compatible', texte: `journal compatible avec la P.530 : les intervalles touchés ne donnent qu’un majorant du temps d’évanouissement (comparaison dans un seul sens ; un journal d’échantillons permet de conclure dans les deux sens)`, deltaDb: null, points };
+    }
+    return r;
+  }
+
+  /** Série du journal pour un graphe : au plus « colonnes » paquets { t (s depuis le début), min, max }. */
+  function serieJournal(j, colonnes = 600) {
+    const pts = j.points;
+    const duree = pts[pts.length - 1][0] + j.periodeS;
+    const pas = Math.max(j.periodeS, duree / colonnes);
+    const out = [];
+    let cur = null;
+    for (const q of pts) {
+      const k = Math.floor(q[0] / pas);
+      const hi = j.genre === 'echantillons' ? q[1] : q[2] === null ? (q[3] === null ? q[1] : q[3]) : q[2];
+      if (!cur || cur.k !== k) out.push((cur = { k, t: k * pas, min: q[1], max: hi }));
+      else (cur.min = Math.min(cur.min, q[1])), (cur.max = Math.max(cur.max, hi));
+    }
+    return out.map(({ t, min, max }) => ({ t, min, max }));
+  }
+
+  /** Courbes d'un journal analysé → CSV (profondeur, mesure, P.530). */
+  function ecrireJournalCsv(a) {
+    const ech = a.genre === 'echantillons';
+    const t = [`profondeur_db;${ech ? 'temps_periode_pct;temps_mois_defavorable_pct' : 'intervalles_periode_pct;intervalles_mois_defavorable_pct'};nombre_mois_defavorable;p530_trajets_multiples_mois_pct;p530_pluie_mois_pct;p530_total_mois_pct;p530_total_annee_pct`];
+    a.As.forEach((A, i) => {
+      const c = a.courbe ? a.courbe[i] : null;
+      const nb = (v) => (Number.isFinite(v) ? String(Number(v.toPrecision(6))).replace('.', ',') : '');
+      t.push([A, nb(a.pPeriode[i]), nb(a.pMois[i]), a.nMois[i], c ? nb(c.mpMois) : '', c ? nb(c.pluieMois) : '', c ? nb(c.totalMois) : '', c ? nb(c.totalAn) : ''].join(';'));
+    });
+    return '﻿' + t.join('\r\n') + '\r\n';
+  }
+  /** Modèle de journal du NMS (compteurs de 15 min). */
+  const MODELE_JOURNAL_CSV =
+    '﻿date;site_emission;site_reception;rsl_min_dbm;rsl_max_dbm;rsl_moy_dbm;es;ses;uas;duree_min\r\n' +
+    '2026-12-10 00:00;Site A;Site B;-44,8;-43,9;-44,3;0;0;0;15\r\n' +
+    '2026-12-10 00:15;Site A;Site B;-61,2;-43,8;-44,6;3;0;0;15\r\n';
+
+  /* =====================================================================
+   * Étape 6 : résumé des mesures de terrain pour le dossier technique et le banc de validation
+   * ===================================================================== */
+  /**
+   * Écart moyen d'un parcours au modèle utilisé par le projet : modèle recalé (correction C(d) retirée
+   * point par point) si un recalage est donné, sinon modèle brut. null sans point comparé.
+   */
+  function ecartModele(comparaison, recalage) {
+    const ok = comparaison ? comparaison.lignes.filter((l) => !l.exclu) : [];
+    if (!ok.length) return null;
+    return recalage ? ok.reduce((s, l) => s + l.ecart - correction(recalage, l.dKm), 0) / ok.length : comparaison.stats.moyenne;
+  }
+  /**
+   * Résumé des mesures d'un projet (données sans page, pour le dossier technique) :
+   * o = { rsl: { stats } (moteur : comparaisonMesures), parcours: [{ parcours, comparaison }],
+   *       journaux: [{ journal, analyse }], recalages (topo.mesures.recalages), recaleActif }.
+   * null si le projet n'a aucune mesure comparée.
+   */
+  function resumeDossier(o) {
+    const st = o.rsl && o.rsl.stats;
+    const rsl = ((st && st.groupes) || []).filter((g) => g.n).map((g) => ({ nom: g.nom, recepteur: g.recepteur, n: g.n, exclus: g.exclus, calc: g.calc, moyenne: g.moyenne, ecartType: g.ecartType, verdict: g.verdict }));
+    const parcours = (o.parcours || [])
+      .filter((x) => x.comparaison && x.comparaison.stats.n)
+      .map(({ parcours: p, comparaison: c }) => {
+        const s = c.stats;
+        const rc = (o.recalages || []).find((r) => r.emetteur === p.emetteur) || null;
+        return {
+          nom: p.nom,
+          emetteur: c.emetteur ? c.emetteur.nom : p.emetteur,
+          grandeur: GRANDEURS[p.grandeur] || p.grandeur,
+          source: p.source || '',
+          n: s.n,
+          exclus: s.exclus,
+          debut: p.points.length ? p.points[0][0] : '',
+          fin: p.points.length ? p.points[p.points.length - 1][0] : '',
+          dMinKm: s.dMinKm,
+          dMaxKm: s.dMaxKm,
+          moyenne: s.moyenne,
+          ecartType: s.ecartType,
+          rms: s.rms,
+          correlation: s.correlation,
+          penteDbDecade: s.penteDbDecade,
+          verdict: s.verdict,
+          recalage: rc ? { texte: texteRecalage(rc), modele: MODELES_RECALAGE[rc.modele], rmsAvant: rc.rmsAvant, rmsValidation: rc.rmsValidation, actif: !!o.recaleActif, date: rc.date || '' } : null,
+          ecartUtilise: ecartModele(c, rc && o.recaleActif ? rc : null),
+        };
+      });
+    const journaux = (o.journaux || [])
+      .filter((x) => x.analyse)
+      .map(({ journal: j, analyse: a }) => ({
+        nom: j.nom,
+        bond: a.nom,
+        recepteur: a.recepteur,
+        genre: GENRES_JOURNAL[a.genre] || a.genre,
+        echantillons: a.genre === 'echantillons',
+        source: j.source || '',
+        debut: a.debut,
+        fin: a.fin,
+        periodeS: a.periodeS,
+        n: a.n,
+        ref: a.ref,
+        refSource: a.refSource,
+        calcDbm: a.calcDbm,
+        ecartRef: a.ecartRef,
+        niveau: a.niveau,
+        comparaison: { code: a.comparaison.code, texte: a.comparaison.texte, deltaDb: a.comparaison.deltaDb === undefined ? null : a.comparaison.deltaDb, p0Eq: a.comparaison.p0Eq === undefined ? null : a.comparaison.p0Eq },
+        p0Calc: a.p0Calc,
+        methode: a.methode,
+        indispoPct: a.uas ? a.uas.indispoPct : null,
+        indispoMoisCalcPct: a.indispoMoisCalcPct,
+        indispoCalcPct: a.indispoCalcPct,
+      }));
+    if (!rsl.length && !parcours.length && !journaux.length) return null;
+    return { tolerance: TOLERANCE_DB, dispersion: DISPERSION_P530_DB, rsl, parcours, journaux };
+  }
+
+  MBV.Mesures = { TOLERANCE_DB, DISPERSION_DB, MAX_RELEVES, PLAGES, COLONNES, normEntete, normNom, lireDate, lireTableau, lireCsv, lireXlsx, rattacher, fusionner, releveDeFiche, lireProjet, ecrireProjet, comparer, stats, verdict, statistiques, ecrireCsv, MODELE_CSV, MAX_POINTS, MAX_POINTS_PROJET, DISTANCE_MIN_KM, RECEPTEUR_DEFAUT, GRANDEURS, COLONNES_DT, lireParcoursTableau, lireParcoursCsv, lireParcoursXlsx, grouperParcours, parcoursDeFiche, comparerParcours, regression, correlation, statsParcours, verdictParcours, histogramme, ecrireParcoursCsv, MODELE_PARCOURS_CSV, MODELES_RECALAGE, BLOCS_VALIDATION, POINTS_MIN_RECALAGE, GAIN_MIN_DB, ajuster, correction, recaler, recalagesPossibles, recalageRetenu, recalageDeFiche, texteRecalage, GENRES_JOURNAL, MAX_POINTS_JOURNAL, MAX_POINTS_JOURNAUX, A_MIN_COMPARAISON, N_MIN_COMPARAISON, MOIS_COUVERTURE_MIN, DISPERSION_P530_DB, COLONNES_NMS, lireInstant, texteInstant, mediane, lireJournalTableau, lireJournalCsv, lireJournalXlsx, grouperJournaux, fusionnerJournaux, journalDeFiche, analyserJournal, serieJournal, ecrireJournalCsv, MODELE_JOURNAL_CSV, ecartModele, resumeDossier };
   if (typeof module !== 'undefined' && module.exports) module.exports = MBV.Mesures;
 })(typeof window !== 'undefined' ? window : globalThis);

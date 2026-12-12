@@ -14,7 +14,7 @@
  *     Les fonctions relisent `etat` à chaque appel : plusieurs modèles peuvent
  *     coexister (un par projet).
  *
- * Dépend de : radio_physics.js, d2d_physics.js, pannes.js (types connus), terrain.js (relief réel, facultatif), catalogue.js (équipements du projet, format 5), mesures.js (mesures de terrain, format 6) ; moteur.js (version, à l'enregistrement). Fonctionne sous Node.
+ * Dépend de : radio_physics.js, d2d_physics.js, pannes.js (types connus), terrain.js (relief réel, facultatif), catalogue.js (équipements du projet, format 5), mesures.js (mesures de terrain, formats 6 et 7) ; moteur.js (version, à l'enregistrement). Fonctionne sous Node.
  * ===================================================================== */
 (function (root) {
   'use strict';
@@ -423,7 +423,7 @@
   }
 
   const FORMAT = 'mbv-lab';
-  const VERSION = 6; // version du format de fichier (augmentée quand une migration devient nécessaire)
+  const VERSION = 7; // version du format de fichier (augmentée quand une migration devient nécessaire)
 
   /** Projet → objet enregistrable en JSON (historique, session, examen). */
   function ecrire(topo) {
@@ -439,7 +439,7 @@
     const K = MBV.Catalogue;
     const eq = K && K.equipementsDe ? K.equipementsDe(topo) : null;
     if (eq) j.equipements = eq;
-    // Format 6 : mesures de terrain (relevés RSL des bonds FH, parcours en roulant BLR / 4G ; absente s'il n'y en a aucune)
+    // Format 6 : mesures de terrain (relevés RSL des bonds FH, parcours en roulant BLR / 4G ; format 7 : journaux de supervision ; absente s'il n'y en a aucune)
     const MS = MBV.Mesures;
     const mes = MS && topo.mesures ? MS.ecrireProjet(topo.mesures, topo.links.map((l) => l.id), topo.nodes.filter((n) => n.type === 'gnodeb' || n.type === 'blrBts').map((n) => n.id)) : null;
     if (mes) j.mesures = mes;
@@ -503,6 +503,8 @@
     4: (j) => j,
     // Version 6 : mesures de terrain (« mesures » : relevés RSL des bonds FH, parcours en roulant) ; absentes = aucune, résultats inchangés
     5: (j) => j,
+    // Version 7 : journaux de supervision des bonds FH (« mesures.journaux ») ; absents = aucun, résultats inchangés
+    6: (j) => j,
   };
   const RELIEFS = ['dessine', 'reel'];
   const MODELES = ['pedagogique', 'uit'];

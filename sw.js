@@ -11,14 +11,14 @@
  *   intercepté ni mis en cache.
  * ===================================================================== */
 'use strict';
-const VERSION = 'ebf5f4d01509';
+const VERSION = 'fb502ffe0f7a';
 const FICHIERS = {
- "app.js": "12798a05c1229420c4155af5f9dee9a01ebb2d8338cd8791b43c9460883676e8",
+ "app.js": "9f89fb97adfbb94c42469b901868dd00a7158fd27a7e1eb98e9a7273d62ec86a",
  "carte.js": "651ceb020d8e0043203669960e22f9e6a85027cc477dc904cd6b4c8541497d23",
  "cartes-uit.js": "3c36fbdb163818cf305e5bd0e684d33a83f5dcdb5089bf19022e4ff54af29839",
  "catalogue.js": "529f7531ccaa95bf1315b6386b075d5336d98ce02cd4a1d817057b45364552bc",
  "d2d_physics.js": "02d36df7d883fa35e7fec015e07442254ae763f32f324985c09ad7ef149bcc1a",
- "docs.js": "2ec666c9db1d6a7742a77f18c04c1d231c8ec6c0aea84b2fbe0f455e98674760",
+ "docs.js": "ee8bf95ca84eb12a25bca7ac77e285babb0c9cb6ace7d0324b6ae7b14f2a12a6",
  "docs/captures/activites-tp.png": "376948e2098e8790ddf7945f034322dc249ff484b3a319572224500f36dbd50c",
  "docs/captures/anneau-flux.png": "6001340885786b520d48ba5c778c8bce6e1fb8e4b523c5390cdc4f73459b318a",
  "docs/captures/barre-superieure.png": "2b8b5e43fcd14bad8abea370dc40e837f6b2e9e2a3ce872dbfd9d1087752d4ef",
@@ -45,16 +45,16 @@ const FICHIERS = {
  "icone-masque-512.png": "f0f32c5de511d66e85914844e3a2c8819baa29fef4c60c0d2f0b955d173ed8a3",
  "index.html": "b01540767c572d60dbe49b4f6c8298b84ff4716e783bbd2f9bee2457cb8ad060",
  "ip_network.js": "4e1bc9e253d11f46152fae9518d410727e9c7fbb20699d7237870c45fa88d668",
- "labs.js": "fc76ebddac455e409df36153a55603006d58b5869557d695116bed712985f253",
+ "labs.js": "ae4f8cf3dc3679916b12480499ddd10665231c2665ce30653ee7a2feae57ca06",
  "manifest.webmanifest": "0161c5001c3577b18abfd245ba6ed9bc1ae40e04bfb4d99c1ddb0d618fd77bd6",
- "mesures.js": "b53e1f4333330722124ae0f022134edcaec410f6605be1afc8532479e8cf483c",
- "moteur.js": "31329a18b82f26654517531d5920f93ac90b53a5f757f3b7052c48e8ab5ed035",
+ "mesures.js": "514c69963140b9b4fede29c4edd3417b2d9392f7a1d04902f188c0f4b2266b14",
+ "moteur.js": "2dea4ebe3ec18261cc79754fd38d6b565b7f54bccd3c5b1ebc425f77169fa874",
  "pannes.js": "4b08dec033f9a9972f40594d13876db760b1d91b2c9882b3de5a53fd8d7edb73",
- "projet.js": "bd4407201b5659fec04af334681ba28f8a8134954413d37da1cd13c349382582",
+ "projet.js": "8ca15652d3b81b5285e827c011927ebf1bdcc6f3b2947829a28547c58df4533c",
  "pwa.js": "d3385b263b8d9dab45e5736232089e531454bb99d020daac64045f253f4138ef",
  "radio_physics.js": "0dd794230907df6a705d6089a4c15abab0b3d78915d8837a6bb4919e29da53f3",
  "sat_physics.js": "e5bb6da1c77584d579bc43f7ce953520eb8ff176b9315a92a2798f984575ad6d",
- "style.css": "6df3b04ff940a5b3f14ee1711fbad6104fc92d8697a4fff56505b76b2240458f",
+ "style.css": "9249b2536a1bb06f79d7941085b23a76dd810ef2e6e7c934b3676ff84d974ee5",
  "terrain.js": "cda70a7108d1a002b9a8720823ea93eb2848a9d0cb86585784101e7642703fbd",
  "tp-complementaires-imprimables.html": "b7fa37317599501320abe06163588f60fddcd666f906ce8b1ef598a3160a9a02",
  "tutorials.js": "10d5e9e31995baff2eb1a38a212b21d6f860e182d1833279831e7fca37c73116",

@@ -2931,8 +2931,9 @@
       <div class="section"><div class="section-title">Mesures de terrain</div>
       <div class="small-muted" id="mes-resume">…</div>
       <div class="small-muted" id="dt-resume">…</div>
+      <div class="small-muted" id="jrn-resume">…</div>
       <div class="inline" style="margin-top:4px"><input type="checkbox" id="set-recale" ${st.modeleRecale ? 'checked' : ''}><label for="set-recale" class="small-muted">utiliser les modèles recalés sur les mesures en roulant</label></div>
-      <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-mesures" title="Importer ou saisir des relevés RSL des bonds FH (CSV, Excel), les comparer au calcul">Relevés RSL…</button><button class="btn btn-xs" id="set-parcours" title="Importer des mesures en roulant (drive test) d’une cellule 4G ou d’une station BLR, les voir sur le plan, les comparer au calcul">Mesures en roulant…</button></div></div>
+      <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-mesures" title="Importer ou saisir des relevés RSL des bonds FH (CSV, Excel), les comparer au calcul">Relevés RSL…</button><button class="btn btn-xs" id="set-parcours" title="Importer des mesures en roulant (drive test) d’une cellule 4G ou d’une station BLR, les voir sur le plan, les comparer au calcul">Mesures en roulant…</button><button class="btn btn-xs" id="set-journaux" title="Importer l’historique du niveau reçu d’un bond FH (compteurs du NMS, échantillons), le comparer à la distribution des évanouissements de la P.530">Journaux de supervision…</button></div></div>
       <div class="section"><div class="section-title">Altitudes du terrain (MNT)</div>
       <div class="field"><label>Relief du terrain</label><select id="set-relief"><option value="dessine" ${st.relief === 'reel' ? '' : 'selected'}>Dessiné sur le plan (sol plat, obstacles)</option><option value="reel" ${st.relief === 'reel' ? 'selected' : ''}>Réel (altitudes importées, MNT)</option></select></div>
       <div class="small-muted" id="mnt-resume">…</div>
@@ -3061,8 +3062,10 @@
     $('#set-catalogue').addEventListener('click', openCatalogues);
     $('#set-mesures').addEventListener('click', () => openMesures());
     $('#set-parcours').addEventListener('click', openParcours);
+    $('#set-journaux').addEventListener('click', () => openJournaux());
     mesResume();
     dtResume();
+    jrnResume();
     $('#set-recale').addEventListener('change', (e) => activerRecalage(e.target.checked));
     $('#set-sans-equip').addEventListener('change', (e) => {
       if (e.target.checked) S.topo.settings.sansEquipements = true;
@@ -4215,7 +4218,11 @@
     }, 500);
   }
   const nomFichierProjet = () => (S.topo.settings.title || 'topologie').replace(/[^\p{L}\p{N}_-]+/gu, '_');
-  const ecartTxt = (v) => (v === null || v === undefined ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + fmt(Math.abs(v), 1) + ' dB');
+  const ecartTxt = (v) => {
+    if (v === null || v === undefined) return '—';
+    const r = Math.round(v * 10) / 10; // pas de « −0,0 dB »
+    return (r > 0 ? '+' : r < 0 ? '−' : '') + fmt(Math.abs(r), 1) + ' dB';
+  };
   const verdictCls = (c) => ({ conforme: 'ok', ecart: 'err', disperse: 'warn' }[c] || '');
   const dateTxt = (d) => (d ? d.replace(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}:\d{2}))?$/, (m, a, mo, j, h) => `${j}/${mo}/${a}${h ? ' ' + h : ''}`) : '—');
   /** Résumé des relevés (réglages du projet). */
@@ -4635,6 +4642,7 @@
     const p = id && mesParcours().find((x) => x.id === id);
     const c = p && MOT.comparaisonParcours(p);
     if (!c) return void (box.innerHTML = '');
+    stat('dt_analyse');
     const MS = MBV.Mesures;
     const s = c.stats;
     const ok = c.lignes.filter((l) => !l.exclu);
@@ -4693,14 +4701,235 @@
 
   /** Section « Relevés de terrain » du bilan d'un bond FH (sens affiché). */
   function mesuresBilanHtml(l, dir) {
-    if (!mesRsl().some((r) => r.lien === l.id)) return '';
+    if (!mesRsl().some((r) => r.lien === l.id)) return journauxBilanHtml(l, dir);
     const { lignes, stats } = MOT.comparaisonMesures();
     const g = stats.groupes.find((x) => x.lien === l.id && x.sens === dir);
     const autre = lignes.filter((x) => x.lien === l.id && x.sens !== dir).length;
     let h = `<div class="calc-group-title">Relevés de terrain (RSL mesuré − calculé en ciel clair)</div>`;
     if (!g) h += `<p class="small-muted">Aucun relevé dans ce sens${autre ? ` (${autre} dans l’autre sens)` : ''}.</p>`;
     else h += `<div class="verdict ${verdictCls(g.verdict.code)}">${g.n} relevé${g.n > 1 ? 's' : ''}${g.exclus ? ` (+${g.exclus} exclu${g.exclus > 1 ? 's' : ''})` : ''} reçu${g.n > 1 ? 's' : ''} à ${esc(g.recepteur)} · calcul ${g.calc === null ? '—' : fmt(g.calc, 1) + ' dBm'}${g.n ? ` · écart moyen ${ecartTxt(g.moyenne)}${g.ecartType !== null ? ` (écart-type ${fmt(g.ecartType, 1)} dB, de ${ecartTxt(g.min)} à ${ecartTxt(g.max)})` : ''}` : ''} : ${esc(g.verdict.texte)}.</div>`;
-    return h + `<div class="btn-row"><button class="btn btn-xs mes-ouvrir" data-lien="${esc(l.id)}">Relevés RSL…</button></div>`;
+    return h + `<div class="btn-row"><button class="btn btn-xs mes-ouvrir" data-lien="${esc(l.id)}">Relevés RSL…</button></div>` + journauxBilanHtml(l, dir);
+  }
+
+  /* --- Journaux de supervision des bonds FH (phase 5, étape 5) --- */
+  const mesJournaux = () => (S.topo.mesures && S.topo.mesures.journaux) || [];
+  const pctTxt = (v) => (v === null || v === undefined || !Number.isFinite(v) ? '—' : v === 0 ? '0' : v >= 0.1 ? fmt(v, v >= 10 ? 1 : 2) : v.toExponential(1).replace('.', ',').replace('e-', ' × 10⁻').replace(/⁻(\d+)/, (m, d) => '⁻' + [...d].map((c) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[c]).join('')));
+  const periodeTxt = (s) => (s % 3600 === 0 ? `${s / 3600} h` : s % 60 === 0 ? `${s / 60} min` : `${s} s`);
+  const jrnCls = (c) => ({ conforme: 'ok', compatible: 'ok', ecart: 'err', moins: 'warn', pessimiste: 'warn' }[c] || '');
+  let jrnChoisi = null;
+  /** Résumé des journaux (réglages du projet). */
+  function jrnResume() {
+    const box = $('#jrn-resume');
+    if (!box) return;
+    const js = mesJournaux();
+    box.textContent = js.length ? `${js.length} journa${js.length > 1 ? 'ux' : 'l'} de supervision, ${js.reduce((s, j) => s + j.points.length, 0).toLocaleString('fr-FR')} lignes.` : 'Aucun journal de supervision dans le projet.';
+  }
+  async function lireFichierJournal(file) {
+    const x = extDe(file.name);
+    if (x === 'xlsx') {
+      let entrees;
+      try {
+        entrees = await MBV.Terrain.lireZip(file.name, await file.arrayBuffer(), (n) => /^\/?xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[^/]+\.xml)$/i.test(n));
+      } catch (e) {
+        return { genre: null, lignes: [], erreurs: [`${file.name} : archive illisible (${e.message}).`] };
+      }
+      return MES.lireJournalXlsx(entrees);
+    }
+    if (x === 'xls' || x === 'ods') return { genre: null, lignes: [], erreurs: [`${file.name} : format non lu : enregistrez le classeur au format « Classeur Excel (.xlsx) » ou en CSV.`] };
+    return MES.lireJournalCsv(await file.text());
+  }
+  function importerJournal(file) {
+    lireFichierJournal(file).then((lu) => {
+      const nom = ($('#jrn-nom') && $('#jrn-nom').value.trim()) || file.name.replace(/\.[^.]+$/, '');
+      const source = $('#jrn-source') ? $('#jrn-source').value.trim() : '';
+      const g = lu.lignes.length ? MES.grouperJournaux(lu, MOT.bondsMesurables(), { nom, source }) : { journaux: [], erreurs: [] };
+      const erreurs = lu.erreurs.concat(g.erreurs);
+      for (const m of erreurs) log('Journaux de supervision : ' + m, 'warn');
+      const etat = $('#jrn-etat');
+      const liste = (t) => `<ul class="mes-erreurs">${t.slice(0, 12).map((x) => `<li>${esc(x)}</li>`).join('')}${t.length > 12 ? `<li>… et ${t.length - 12} autre(s), voir le journal.</li>` : ''}</ul>`;
+      if (!g.journaux.length) {
+        if (etat) etat.innerHTML = `<span class="t-err">« ${esc(file.name)} » : aucun journal rattaché à un bond FH du projet.</span>` + liste(erreurs);
+        return;
+      }
+      const f = MES.fusionnerJournaux(mesJournaux(), g.journaux);
+      if (f.tropGrand) erreurs.push(`${f.tropGrand} journal(aux) non ajouté(s) : le projet dépasserait ${MES.MAX_POINTS_JOURNAUX.toLocaleString('fr-FR')} lignes de journaux.`);
+      if (f.ajoutes) {
+        pushHistory();
+        majMesures({ journaux: f.liste });
+        stat('journaux_import');
+        jrnChoisi = f.liste[f.liste.length - 1].id;
+      }
+      const n = g.journaux.filter((j) => f.liste.includes(j)).reduce((s, j) => s + j.points.length, 0);
+      log(`Journaux de supervision (${file.name}) : ${f.ajoutes} journal(aux) ajouté(s), ${n.toLocaleString('fr-FR')} lignes${f.doublons ? `, ${f.doublons} déjà présent(s)` : ''}.`, erreurs.length ? 'warn' : 'ok');
+      if (etat) etat.innerHTML = `<span class="${f.ajoutes ? 't-ok' : 't-warn'}">${f.ajoutes} journal(aux) ajouté(s) (${esc(MES.GENRES_JOURNAL[lu.genre])}, ${n.toLocaleString('fr-FR')} lignes)${f.doublons ? `, ${f.doublons} déjà présent(s)` : ''}.</span>` + (erreurs.length ? liste(erreurs) : '');
+      jrnListe();
+      jrnResume();
+      renderInspector();
+    });
+  }
+  function openJournaux(lien) {
+    const bonds = MOT.bondsMesurables();
+    if (lien) {
+      const j = mesJournaux().find((x) => x.lien === lien && x.sens === (S.budgetDir === 'ba' ? 'ba' : 'ab')) || mesJournaux().find((x) => x.lien === lien);
+      if (j) jrnChoisi = j.id;
+    }
+    openDialog(
+      'Journaux de supervision des bonds FH',
+      `<div class="mnt mesures">
+      <p>Historique du <b>niveau reçu</b> exporté du système de supervision (NMS) ou d’un enregistreur, comparé à la <b>distribution des évanouissements</b> de la recommandation UIT-R P.530 (trajets multiples et pluie). Deux genres de fichiers (CSV, TXT ou Excel .xlsx, une ligne d’en-tête, bond reconnu par <code>site_emission ; site_reception</code> ou <code>liaison</code>) :</p>
+      <ul class="small-muted"><li><b>Compteurs du NMS par intervalle</b> (15 min, 24 h) : <code>date ; rsl_min_dbm</code> et, facultatives, <code>rsl_max_dbm ; rsl_moy_dbm ; es ; ses ; uas ; duree_min</code>. Un évanouissement d’une seconde marque tout l’intervalle : la part des intervalles touchés n’est qu’un <b>majorant</b> du temps d’évanouissement (on peut seulement dire si le calcul est pessimiste) ; les secondes indisponibles (UAS) donnent l’indisponibilité mesurée.</li><li><b>Échantillons</b> du RSL relevés à pas fixe (1 s à 15 min) : <code>date ; rsl_dbm</code>. La part des échantillons sous un niveau estime la part du temps : comparaison dans les deux sens.</li></ul>
+      <p class="small-muted">Profondeur d’évanouissement = niveau de référence (médiane des RSL moyens, des maximums ou des échantillons) − RSL. Mois le plus défavorable : pour chaque profondeur, le mois civil où elle est la plus souvent dépassée (mois couverts à moitié au moins). Les journaux sont enregistrés <b>dans le projet</b> ; rien n’est envoyé.</p>
+      ${
+        bonds.length
+          ? `<div class="mes-saisie inline" style="flex-wrap:wrap;gap:6px"><input type="text" id="jrn-nom" placeholder="Nom du journal (sinon : nom du fichier)" style="width:16em" aria-label="Nom du journal"><input type="text" id="jrn-source" placeholder="Source (NMS, enregistreur…)" style="width:12em" aria-label="Source du journal"></div>
+      <div class="inline" style="margin-top:6px"><button class="btn btn-xs btn-accent" id="jrn-import">Importer un journal…</button><input type="file" id="jrn-file" accept=".csv,.txt,.xlsx" hidden><button class="btn btn-xs" id="jrn-modele" title="Fichier CSV à remplir (compteurs de 15 min)">Modèle de fichier</button></div>`
+          : '<p class="small-muted">Le projet n’a aucun bond FH calculé : ajoutez un bond avant d’importer un journal.</p>'
+      }
+      <div class="small-muted" id="jrn-etat" style="margin-top:6px"></div>
+      <div id="jrn-liste" style="margin:10px 0"></div>
+      <div id="jrn-analyse"></div></div>`,
+      [{ label: 'Fermer', cls: 'btn-accent', action: jrnResume }]
+    );
+    if ($('#jrn-import')) {
+      $('#jrn-import').addEventListener('click', () => $('#jrn-file').click());
+      $('#jrn-file').addEventListener('change', (e) => {
+        const f = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (f) importerJournal(f);
+      });
+      $('#jrn-modele').addEventListener('click', () => telechargerTexte('modele-journal-nms.csv', MES.MODELE_JOURNAL_CSV));
+    }
+    jrnListe();
+  }
+  /** Liste des journaux, puis analyse de celui choisi. */
+  function jrnListe() {
+    const box = $('#jrn-liste');
+    if (!box) return;
+    const js = mesJournaux();
+    if (!js.length) {
+      box.innerHTML = '<p class="small-muted">Aucun journal dans le projet.</p>';
+      $('#jrn-analyse').innerHTML = '';
+      return;
+    }
+    if (!js.some((j) => j.id === jrnChoisi)) jrnChoisi = js[0].id;
+    let h = `<table class="data-table jrn-table"><thead><tr><th>Journal · bond</th><th>Période</th><th>Lignes</th><th>Référence − calcul</th><th>Conclusion</th><th></th></tr></thead><tbody>`;
+    for (const j of js) {
+      const a = MOT.comparaisonJournal(j);
+      h += `<tr data-id="${esc(j.id)}" class="${j.id === jrnChoisi ? 'active-row' : ''}"><td>${esc(j.nom)}<br><small>${a && a.nom ? esc(a.nom) + ' · reçu à ' + esc(a.recepteur) : '?'} · ${esc(MES.GENRES_JOURNAL[j.genre])}</small></td><td><small>${a ? `${dateTxt(a.debut.slice(0, 16))} → ${dateTxt(a.fin.slice(0, 16))}<br>pas ${periodeTxt(j.periodeS)}` : ''}</small></td><td class="num">${j.points.length.toLocaleString('fr-FR')}</td><td class="num st-${a ? verdictCls(a.niveau.code) : ''}">${a ? ecartTxt(a.ecartRef) : '—'}</td><td class="st-${a ? jrnCls(a.comparaison.code) : ''}"><small>${a ? esc(a.comparaison.texte) : 'bond absent'}</small></td><td><button class="btn btn-xs jrn-voir">Analyser</button> <button class="btn btn-xs btn-ghost jrn-suppr" title="Supprimer ce journal" aria-label="Supprimer ce journal">✕</button></td></tr>`;
+    }
+    box.innerHTML = h + '</tbody></table>';
+    $$('.jrn-voir', box).forEach((b) =>
+      b.addEventListener('click', () => {
+        jrnChoisi = b.closest('tr').dataset.id;
+        jrnListe();
+      })
+    );
+    $$('.jrn-suppr', box).forEach((b) =>
+      b.addEventListener('click', () => {
+        const id = b.closest('tr').dataset.id;
+        const j = js.find((x) => x.id === id);
+        if (!confirm(`Supprimer le journal « ${j.nom} » (${j.points.length.toLocaleString('fr-FR')} lignes) du projet ?`)) return;
+        pushHistory();
+        majMesures({ journaux: js.filter((x) => x.id !== id) });
+        jrnListe();
+        jrnResume();
+        renderInspector();
+      })
+    );
+    jrnAnalyse(jrnChoisi);
+  }
+  /** Graphe du RSL dans le temps : enveloppe min / max, niveau de référence, calcul, seuil de la liaison. */
+  function jrnSerieSvg(j, a) {
+    const W = 640, H = 210, m = { g: 44, d: 10, h: 10, b: 30 };
+    const serie = MES.serieJournal(j, 600);
+    const duree = j.points[j.points.length - 1][0] + j.periodeS;
+    const lignes = [a.ref, a.calcDbm, a.seuilLienDbm].filter(Number.isFinite);
+    const lo = Math.floor(Math.min(...serie.map((x) => x.min), ...lignes) / 10) * 10;
+    const hi = Math.ceil((Math.max(...serie.map((x) => x.max), ...lignes) + 2) / 10) * 10;
+    const X = (t) => m.g + (t / duree) * (W - m.g - m.d);
+    const Y = (v) => H - m.b - ((v - lo) / (hi - lo || 1)) * (H - m.h - m.b);
+    let ax = '';
+    for (let v = lo; v <= hi; v += 10) ax += `<line x1="${m.g}" y1="${Y(v)}" x2="${W - m.d}" y2="${Y(v)}" class="dt-grille"/><text x="${m.g - 4}" y="${Y(v) + 3}" text-anchor="end">${v}</text>`;
+    const jours = duree / 86400;
+    const pasJ = jours <= 2 ? 0.25 : jours <= 14 ? 1 : jours <= 62 ? 7 : 30;
+    const t0 = MES.lireInstant(a.debut);
+    for (let t = 0; t <= duree; t += pasJ * 86400) ax += `<line x1="${X(t)}" y1="${m.h}" x2="${X(t)}" y2="${H - m.b}" class="dt-grille"/><text x="${X(t)}" y="${H - m.b + 12}" text-anchor="middle">${dateTxt(MES.texteInstant(t0 + t).slice(0, pasJ < 1 ? 16 : 10)).replace(/\/\d{4}/, '')}</text>`;
+    const larg = Math.max(0.6, (W - m.g - m.d) / Math.max(serie.length, 1));
+    const env = serie.map((x) => `<rect x="${X(x.t).toFixed(1)}" y="${Y(x.max).toFixed(1)}" width="${larg.toFixed(2)}" height="${Math.max(0.6, Y(x.min) - Y(x.max)).toFixed(1)}"/>`).join('');
+    // Étiquette du calcul à gauche, des autres à droite : lisibles même quand la référence mesurée et le calcul coïncident
+    const ligne = (v, cls, txt, gauche) => (Number.isFinite(v) ? `<line x1="${m.g}" y1="${Y(v)}" x2="${W - m.d}" y2="${Y(v)}" class="${cls}"/><text x="${gauche ? m.g + 3 : W - m.d - 2}" y="${Y(v) - 3}" text-anchor="${gauche ? 'start' : 'end'}" class="${cls}-t">${txt}</text>` : '');
+    return `<svg class="dt-graphe jrn-serie" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="RSL du journal dans le temps">${ax}<g class="jrn-env">${env}</g>${ligne(a.calcDbm, 'jrn-calc', 'calcul ciel clair', true)}${ligne(a.ref, 'jrn-ref', 'référence mesurée')}${ligne(a.seuilLienDbm, 'jrn-seuil', 'seuil de la liaison')}<text x="11" y="${(m.h + H - m.b) / 2}" text-anchor="middle" transform="rotate(-90 11 ${(m.h + H - m.b) / 2})">RSL (dBm)</text></svg>`;
+  }
+  /** Graphe des pourcentages de temps (ou d'intervalles) où la profondeur A est dépassée, mesure et P.530. */
+  function jrnCourbesSvg(a) {
+    const W = 380, H = 270, m = { g: 50, d: 10, h: 10, b: 32 };
+    const L0 = -4, L1 = 2;
+    const A1 = a.As[a.As.length - 1];
+    const X = (A) => m.g + (A / A1) * (W - m.g - m.d);
+    const Y = (p) => H - m.b - ((Math.max(L0, Math.min(L1, Math.log10(p))) - L0) / (L1 - L0)) * (H - m.h - m.b);
+    let ax = '';
+    for (let l = L0; l <= L1; l++) ax += `<line x1="${m.g}" y1="${Y(10 ** l)}" x2="${W - m.d}" y2="${Y(10 ** l)}" class="dt-grille"/><text x="${m.g - 4}" y="${Y(10 ** l) + 3}" text-anchor="end">${{ '-4': '0,0001', '-3': '0,001', '-2': '0,01', '-1': '0,1', 0: '1', 1: '10', 2: '100' }[l]}</text>`;
+    const pasA = A1 > 40 ? 10 : 5;
+    for (let A = 0; A <= A1; A += pasA) ax += `<line x1="${X(A)}" y1="${m.h}" x2="${X(A)}" y2="${H - m.b}" class="dt-grille"/><text x="${X(A)}" y="${H - m.b + 12}" text-anchor="middle">${A}</text>`;
+    const trace = (vals, cls) => {
+      let d = '';
+      let lev = true;
+      vals.forEach((p, i) => {
+        if (!(p > 0)) return void (lev = true);
+        d += `${lev ? 'M' : 'L'}${X(a.As[i]).toFixed(1)},${Y(p).toFixed(1)}`;
+        lev = false;
+      });
+      return d ? `<path d="${d}" class="${cls}"/>` : '';
+    };
+    let h = ax;
+    if (a.courbe) h += trace(a.courbe.map((x) => x.totalAn), 'jrn-p530-an') + trace(a.courbe.map((x) => x.totalMois), 'jrn-p530');
+    h += trace(a.pPeriode, 'jrn-mes-periode') + trace(a.pMois, 'jrn-mes');
+    h += a.pMois.map((p, i) => (p > 0 && a.As[i] >= MES.A_MIN_COMPARAISON ? `<circle cx="${X(a.As[i]).toFixed(1)}" cy="${Y(p).toFixed(1)}" r="1.8" class="jrn-mes-pt"><title>${a.As[i]} dB : ${pctTxt(p)} % (${a.nMois[i]} ${a.genre === 'echantillons' ? 'échantillon(s)' : 'intervalle(s)'})</title></circle>` : '')).join('');
+    if (Number.isFinite(a.margeLien) && a.margeLien > 0 && a.margeLien <= A1) h += `<line x1="${X(a.margeLien)}" y1="${m.h}" x2="${X(a.margeLien)}" y2="${H - m.b}" class="jrn-seuil"/><text x="${X(a.margeLien) - 3}" y="${m.h + 9}" text-anchor="end" class="jrn-seuil-t">marge</text>`;
+    const y = a.genre === 'echantillons' ? '% du temps' : '% des intervalles (majorant)';
+    return `<svg class="dt-graphe jrn-courbes" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Distribution des évanouissements">${h}<text x="${(m.g + W - m.d) / 2}" y="${H - 4}" text-anchor="middle">profondeur d’évanouissement A (dB)</text><text x="11" y="${(m.h + H - m.b) / 2}" text-anchor="middle" transform="rotate(-90 11 ${(m.h + H - m.b) / 2})">${y} où A est dépassée</text></svg>`;
+  }
+  /** Analyse d'un journal : niveau, distribution comparée à la P.530, compteurs G.826. */
+  function jrnAnalyse(id) {
+    const box = $('#jrn-analyse');
+    if (!box) return;
+    const j = id && mesJournaux().find((x) => x.id === id);
+    const a = j && MOT.comparaisonJournal(j);
+    if (!a) return void (box.innerHTML = '');
+    stat(a.genre === 'echantillons' ? 'jrn_analyse_ech' : 'jrn_analyse');
+    const ech = a.genre === 'echantillons';
+    const unite = ech ? 'échantillons' : 'intervalles';
+    let h = `<div class="calc-group-title">Analyse : ${esc(j.nom)}${a.nom ? ' · ' + esc(a.nom) + ', reçu à ' + esc(a.recepteur) : ''}</div>`;
+    h += `<p class="small-muted">${a.n.toLocaleString('fr-FR')} ${unite} au pas de ${periodeTxt(a.periodeS)}, du ${dateTxt(a.debut.slice(0, 16))} au ${dateTxt(a.fin.slice(0, 16))} (${fmt(a.dureeJours, a.dureeJours < 10 ? 1 : 0)} jours, couverture ${fmt(a.couverture * 100, 0)} %). Mois ${a.moisPartiels ? 'tous partiels (moins de la moitié couverte) : courbe du mois le plus défavorable indicative' : 'retenus : ' + a.mois.filter((x) => x.retenu).map((x) => x.mois.replace(/^(\d{4})-(\d{2})$/, '$2/$1')).join(', ')}.</p>`;
+    if (a.calcDbm === null) h += `<div class="verdict">Le bond n’a pas de bilan calculé : comparaison impossible.</div>`;
+    else {
+      h += `<div class="verdict ${verdictCls(a.niveau.code)}">Niveau de référence ${fmt(a.ref, 1)} dBm (médiane des ${{ echantillons: 'échantillons', moyens: 'RSL moyens', maximums: 'RSL maximums', minimums: 'RSL minimums : sous-estimée' }[a.refSource]}) · calcul en ciel clair ${fmt(a.calcDbm, 1)} dBm · écart ${ecartTxt(a.ecartRef)} : ${esc(a.niveau.texte)}.</div>`;
+      h += `<div class="verdict ${jrnCls(a.comparaison.code)}">Évanouissement le plus profond ${fmt(a.Amax, 1)} dB (marge de la liaison ${fmt(a.margeLien, 1)} dB${a.sousSeuil ? ` ; ${a.sousSeuil.toLocaleString('fr-FR')} ${unite} sous le seuil` : ''}) · ${esc(a.methode)}, p0 = ${fmt(a.p0Calc, 3)} %${a.comparaison.deltaDb !== null && a.comparaison.deltaDb !== undefined ? ` · écart des courbes ${ecartTxt(a.comparaison.deltaDb)}, p0 équivalent ${fmt(a.comparaison.p0Eq, 3)} %` : ''} : ${esc(a.comparaison.texte)}.</div>`;
+    }
+    if (a.uas) h += `<div class="verdict">Compteurs UIT-T G.826 sur ${a.uas.intervalles.toLocaleString('fr-FR')} intervalles : ${a.uas.uasS.toLocaleString('fr-FR')} s indisponibles (UAS), soit ${pctTxt(a.uas.indispoPct)} % du temps observé${a.calcDbm !== null ? ` ; calcul : ${pctTxt(a.indispoMoisCalcPct)} % au mois le plus défavorable, ${pctTxt(a.indispoCalcPct)} % sur l’année` : ''}${a.uas.esr !== null ? ` · ESR ${pctTxt(a.uas.esr * 100)} %` : ''}${a.uas.sesr !== null ? ` · SESR ${pctTxt(a.uas.sesr * 100)} %` : ''}.${a.dureeJours < 365 ? ' Moins d’un an observé : l’indisponibilité mesurée se compare au mois le plus défavorable plutôt qu’à l’année.' : ''}</div>`;
+    if (a.diversite) h += `<p class="small-muted">Bond protégé par diversité : la courbe calculée est celle d’un récepteur seul (le journal doit être celui du récepteur principal).</p>`;
+    h += `<div class="inline dt-graphes" style="gap:14px;flex-wrap:wrap;align-items:flex-start">${jrnSerieSvg(j, a)}${jrnCourbesSvg(a)}</div>`;
+    h += `<p class="small-muted">À gauche : ${ech ? 'RSL échantillonné' : 'enveloppe des RSL minimum et maximum de chaque intervalle'} dans le temps ; traits : calcul en ciel clair, niveau de référence mesuré, seuil de la modulation la plus robuste. À droite (échelle logarithmique) : part ${ech ? 'du temps' : 'des intervalles'} où la profondeur A est dépassée, sur toute la période (gris) et au <b>mois le plus défavorable</b> observé (bleu, points comparés au-delà de ${MES.A_MIN_COMPARAISON} dB) ; P.530 au mois le plus défavorable (orange, trajets multiples et pluie) et sur l’année (orange pointillé). La pente de 10 dB par décade des évanouissements profonds est celle des trajets multiples (loi de Rayleigh).${ech ? '' : ' Intervalles : la courbe mesurée est un majorant ; si la courbe orange passe nettement au-dessus, le calcul est pessimiste.'}</p>`;
+    h += `<div class="btn-row"><button class="btn btn-xs" id="jrn-export">Exporter les courbes</button></div>`;
+    box.innerHTML = h;
+    $('#jrn-export').addEventListener('click', () => {
+      telechargerTexte(nomFichierProjet() + '-' + j.nom.replace(/[^\p{L}\p{N}_-]+/gu, '_') + '-courbes.csv', MES.ecrireJournalCsv(a));
+      log(`Journal « ${j.nom} » : courbes mesurées et calculées exportées.`, 'ok');
+    });
+  }
+  /** Section « Journaux de supervision » du bilan d'un bond FH (sens affiché). */
+  function journauxBilanHtml(l, dir) {
+    const js = mesJournaux().filter((j) => j.lien === l.id);
+    if (!js.length) return '';
+    const ici = js.filter((j) => j.sens === dir);
+    let h = `<div class="calc-group-title">Journaux de supervision (distribution des évanouissements)</div>`;
+    if (!ici.length) h += `<p class="small-muted">Aucun journal dans ce sens (${js.length} dans l’autre sens).</p>`;
+    for (const j of ici) {
+      const a = MOT.comparaisonJournal(j);
+      if (!a) continue;
+      h += `<div class="verdict ${jrnCls(a.comparaison.code)}">${esc(j.nom)} : ${a.n.toLocaleString('fr-FR')} ${a.genre === 'echantillons' ? 'échantillons' : 'intervalles'} sur ${fmt(a.dureeJours, a.dureeJours < 10 ? 1 : 0)} jours · référence ${ecartTxt(a.ecartRef)} du calcul · évanouissement max ${fmt(a.Amax, 1)} dB${a.uas ? ` · UAS ${pctTxt(a.uas.indispoPct)} %` : ''} : ${esc(a.comparaison.texte)}.</div>`;
+    }
+    return h + `<div class="btn-row"><button class="btn btn-xs jrn-ouvrir" data-lien="${esc(l.id)}">Journaux de supervision…</button></div>`;
   }
 
   /* --- Bilan de liaison --- */
@@ -4817,7 +5046,8 @@
       h.className = 'mes-bilan';
       h.innerHTML = mh;
       ipaneBudget.appendChild(h);
-      $('.mes-ouvrir', h).addEventListener('click', () => openMesures(l.id));
+      if ($('.mes-ouvrir', h)) $('.mes-ouvrir', h).addEventListener('click', () => openMesures(l.id));
+      if ($('.jrn-ouvrir', h)) $('.jrn-ouvrir', h).addEventListener('click', () => openJournaux(l.id));
     }
   }
   /** Disponibilité annuelle par modulation (UIT-R P.530). */
@@ -6417,6 +6647,15 @@
     analysis: () => S.analysis,
     settings: () => S.topo.settings,
     topo: () => S.topo,
+    /** Comparaisons des mesures de terrain du projet (moteur) : parcours en roulant et journaux de supervision. */
+    parcoursCalc: (id) => {
+      const p = ((S.topo.mesures && S.topo.mesures.parcours) || []).find((x) => x.id === id);
+      return p ? MOT.comparaisonParcours(p) : null;
+    },
+    journalCalc: (id) => {
+      const j = ((S.topo.mesures && S.topo.mesures.journaux) || []).find((x) => x.id === id);
+      return j ? MOT.comparaisonJournal(j) : null;
+    },
     /* --- Pannes (mode Dépannage) --- */
     faultCtx: () => faultCtx(),
     injectFault(q, type, hidden = true) {

@@ -398,6 +398,8 @@
 
     /** Puissance d'émission retenue par le dernier calcul de chaque bond FH (sens ab, ba). */
     const ptxBond = new Map();
+    /** Entrées du calcul de disponibilité de chaque bond FH (sens ab, ba) : courbes de la P.530 des journaux de supervision (hors de l'état du bond). */
+    const entreesP530 = new Map();
     function computeFh(link, opts = {}) {
       const na = nodeById(link.a);
       const nb = nodeById(link.b);
@@ -618,9 +620,11 @@
       // Diversité de fréquence (1+1 FD) : P.530-19 § 6.2.5.2, en modèles UIT seulement
       const fdGHz = protection === '1+1 FD' ? num(link.props.fdSpacingMHz, 300) / 1000 : 0;
       if (protection === '1+1 FD' && !uit) issues.push({ level: 'info', text: 'Diversité de fréquence : amélioration calculée en modèles UIT-R complets (P.530-19 § 6.2.5.2) ; ici, protection 1+1 HSB seule.' });
-      const avail = (bud, dv, at, fr, mRx, xpif) =>
-        RP.computeAvailability({ dKm: d, fGHz: fr, polarization: pol, heA: A.ground + A.height, heB: B.ground + B.height, dN1: cl.dN1, r001: uit ? uit.r001 : cl.r001, r001Source: uit ? uit.r001Source : undefined, p53019: uit && uit.p53019 ? uit.p53019 : undefined, latDeg: uit ? uit.lat : cl.lat, rslClearDbm: bud.rslClear, noiseDbm: bud.noise, interferenceDbm: iClr(at), thresholds: bud.thresholds, maxModulation: bud.maxModulation.id, acm, diversity: fdGHz && uit ? { fdGHz } : dv ? { sM: div.sM, vDb: dv.vDb } : null, objectivePct: cl.objective, ...p530(mRx, xpif) });
-      const availability = { ab: avail(ab, div && div.ab, interf && interf.atB, fAb, mB, ficheAb.p.xpifDb), ba: avail(ba, div && div.ba, interf && interf.atA, fBa, mA, ficheBa.p.xpifDb) };
+      const entrees = {};
+      const avail = (sens, bud, dv, at, fr, mRx, xpif) =>
+        RP.computeAvailability((entrees[sens] = { dKm: d, fGHz: fr, polarization: pol, heA: A.ground + A.height, heB: B.ground + B.height, dN1: cl.dN1, r001: uit ? uit.r001 : cl.r001, r001Source: uit ? uit.r001Source : undefined, p53019: uit && uit.p53019 ? uit.p53019 : undefined, latDeg: uit ? uit.lat : cl.lat, rslClearDbm: bud.rslClear, noiseDbm: bud.noise, interferenceDbm: iClr(at), thresholds: bud.thresholds, maxModulation: bud.maxModulation.id, acm, diversity: fdGHz && uit ? { fdGHz } : dv ? { sM: div.sM, vDb: dv.vDb } : null, objectivePct: cl.objective, ...p530(mRx, xpif) }));
+      const availability = { ab: avail('ab', ab, div && div.ab, interf && interf.atB, fAb, mB, ficheAb.p.xpifDb), ba: avail('ba', ba, div && div.ba, interf && interf.atA, fBa, mA, ficheBa.p.xpifDb) };
+      if (!opts.probe) entreesP530.set(link.id, entrees);
       if (profile.verdict === 'blocked') issues.push({ level: 'error', text: `Visibilité directe obstruée : diffraction ${fmt(profile.diffractionLossDb, 1)} dB.` });
       else if (profile.verdict === 'partial') issues.push({ level: 'warn', text: `1ère zone de Fresnel dégagée à ${fmt(profile.minRatio * 100, 0)} % seulement (objectif ≥ 60 %).` });
       if (pointing > 0.5) issues.push({ level: 'warn', text: `Dépointage d’antenne : ${fmt(pointing, 1)} dB de pertes.` });
@@ -1640,6 +1644,50 @@
       }
       return Object.assign(MS.recalagesPossibles(lignes), { parcours: ps.length });
     }
+    /* --- Journaux de supervision (phase 5, étape 5) : distribution des évanouissements de la P.530 --- */
+    /**
+     * Calcul auquel comparer un journal du bond lien, sens : RSL en ciel clair (sans écart de recette ni panne),
+     * seuils et marges, indisponibilité annuelle de la liaison (modulation la plus robuste), p0, et
+     * courbe(As) : pourcentages du temps où la profondeur A (dB sous le niveau en ciel clair) est dépassée
+     * (trajets multiples au mois le plus défavorable et à l'année, pluie à l'année et au mois par la P.841),
+     * par les mêmes fonctions que la disponibilité (récepteur principal : sans diversité). null sans bilan.
+     */
+    function journalCalc(lien, sens) {
+      const l = linkById(lien);
+      const st = l && l.state;
+      const e = entreesP530.get(lien);
+      if (!st || l.medium !== 'fh' || !st.budgets || !st.budgets[sens] || !st.availability || !st.ends || !e || !e[sens]) return null;
+      const b = st.budgets[sens];
+      const av = st.availability[sens];
+      const p = e[sens];
+      const anUit = !!(p.p53019 || p.modelesUit);
+      const courbe = (As) =>
+        As.map((A) => {
+          const mp = p.p53019 ? RP.multipathP53019(Object.assign({}, p.p53019, { dKm: p.dKm, fGHz: p.fGHz, heA: p.heA, heB: p.heB, marginDb: A })) : RP.multipathFading(Object.assign({}, p, { marginDb: A }));
+          const mpMois = Math.min(100, mp.pwPct);
+          const mpAn = Math.min(100, anUit ? RP.p841Annuel(mpMois) : mp.pYearPct);
+          const pluieAn = RP.rainOutage({ dKm: p.dKm, fGHz: p.fGHz, r001: p.r001, polarization: p.polarization, marginDb: A }).pct;
+          const pluieMois = Math.min(100, RP.p841Mois(pluieAn));
+          return { A, mpMois, mpAn, pluieMois, pluieAn, totalMois: Math.min(100, mpMois + pluieMois), totalAn: Math.min(100, mpAn + pluieAn) };
+        });
+      return { nom: linkName(l), recepteur: endName((sens === 'ab' ? st.ends.B : st.ends.A).node), calcDbm: b.rslClear + b.hiddenLossDb, seuilLienDbm: av.link.thresholdDbm, seuilNomDbm: av.nominal.thresholdDbm, margeLien: av.link.margin, margeNom: av.nominal.margin, indispoLienPct: av.link.totalPct, indispoMoisPct: av.link.margin > 0 ? courbe([av.link.margin])[0].totalMois : 100, p0: av.nominal.mp.p0, methode: p.p53019 ? 'UIT-R P.530-19' : 'UIT-R P.530-17', diversite: !!st.diversity || !!p.diversity, courbe };
+    }
+    const jrnCache = new Map();
+    /** Analyse d'un journal comparée au calcul (mémoire : contenu du journal et entrées du calcul du bond). */
+    function comparaisonJournal(j) {
+      const MS = MBV.Mesures;
+      if (!MS || !linkById(j.lien)) return null;
+      const c = journalCalc(j.lien, j.sens);
+      const e = entreesP530.get(j.lien);
+      const cle = [j.id, j.genre, j.debut, j.periodeS, j.points.length, j.points[j.points.length - 1].join(), c ? c.calcDbm : '', e ? JSON.stringify(e[j.sens]) : ''].join('|');
+      const deja = jrnCache.get(j.id);
+      if (deja && deja.cle === cle) return deja.r;
+      const r = MS.analyserJournal(j, c);
+      r.diversite = c ? c.diversite : false;
+      if (jrnCache.size > 50) jrnCache.clear();
+      jrnCache.set(j.id, { cle, r });
+      return r;
+    }
     function recetteTol() {
       const rc = recetteCfg();
       return rc && Number.isFinite(Number(rc.tol)) ? Number(rc.tol) : RECETTE_TOL;
@@ -1748,7 +1796,7 @@
       return '';
     }
 
-    return { worst, rain, climate, interferenceOn, angDiff, HALF_TXT, oppHalf, resolveHalves, endName, interferenceAt, failed, PN, hw, deadHw, cableCut, isDead, faultOf, isHidden, revealedIssue, ifCablesOf, endDead, hiddenPointDb, downState, lowerMod, fhEnd, computeFh, computeBlr, recetteCfg, recetteOn, hash32, recU, recetteDelta, recetteVsat, linkName, vsatChain, satGeometryFor, computeSatellite, constellationOf, satHist, trackServing, clockTxt, isD2dTerm, d2dProfileOf, d2dDefaultSats, d2dConstellation, d2dMoving, d2dTermParams, ntnChip, reachUp, coreFrom, d2dCut, dirCap, computeFeeders, d2dSatGeometry, d2dBudget, computeD2d, coreThreshold, rateTxt, fhRadioEnd, fhLinkOfNode, faultCtx, healthSignature, worse, tirerPannes, recetteRows, recetteVerdict, recetteTol, bondsMesurables, calculReleve, comparaisonMesures, emetteursMesurables, predirePoint, comparaisonParcours, recalageDe, recalagesEmetteur, computeWired, computeAll, logLinkChanges, modOf };
+    return { worst, rain, climate, interferenceOn, angDiff, HALF_TXT, oppHalf, resolveHalves, endName, interferenceAt, failed, PN, hw, deadHw, cableCut, isDead, faultOf, isHidden, revealedIssue, ifCablesOf, endDead, hiddenPointDb, downState, lowerMod, fhEnd, computeFh, computeBlr, recetteCfg, recetteOn, hash32, recU, recetteDelta, recetteVsat, linkName, vsatChain, satGeometryFor, computeSatellite, constellationOf, satHist, trackServing, clockTxt, isD2dTerm, d2dProfileOf, d2dDefaultSats, d2dConstellation, d2dMoving, d2dTermParams, ntnChip, reachUp, coreFrom, d2dCut, dirCap, computeFeeders, d2dSatGeometry, d2dBudget, computeD2d, coreThreshold, rateTxt, fhRadioEnd, fhLinkOfNode, faultCtx, healthSignature, worse, tirerPannes, recetteRows, recetteVerdict, recetteTol, bondsMesurables, calculReleve, comparaisonMesures, emetteursMesurables, predirePoint, comparaisonParcours, recalageDe, recalagesEmetteur, journalCalc, comparaisonJournal, computeWired, computeAll, logLinkChanges, modOf };
   }
 
   /** État minimal d'un projet, pour un calcul sans interface. */
@@ -1771,7 +1819,7 @@
    * Calcule un projet complet sans interface. Le projet reçu n'est pas modifié.
    * @param {object} projet objet JSON (fichier, TP, exemple)
    * @param {object} opts pluieMmH (celle du projet par défaut), t (horloge, s)
-   * @returns {object} { topo, liaisons [{ id, nom, medium, etat }], reseau, recette, mesures { lignes, stats } (relevés de terrain), parcours [{ parcours, comparaison }] (mesures en roulant), bonds, emetteurs, evenements, ignores, avertissements }
+   * @returns {object} { topo, liaisons [{ id, nom, medium, etat }], reseau, recette, mesures { lignes, stats } (relevés de terrain), parcours [{ parcours, comparaison }] (mesures en roulant), journaux [{ journal, analyse }] (journaux de supervision), bonds, emetteurs, evenements, ignores, avertissements }
    */
   function calculer(projet, opts = {}) {
     const { topo, ignores, avertissements } = MBV.Projet.lire(JSON.parse(JSON.stringify(projet)));
@@ -1779,7 +1827,7 @@
     const etat = nouvelEtat(topo, opts);
     const mot = creer(etat, MBV.Projet.modele(etat));
     mot.computeAll();
-    return { topo, liaisons: topo.links.map((l) => ({ id: l.id, nom: mot.linkName(l), medium: l.medium, etat: l.state })), reseau: etat.analyse, recette: mot.recetteRows(), mesures: mot.comparaisonMesures(), parcours: ((topo.mesures && topo.mesures.parcours) || []).map((p) => ({ parcours: p, comparaison: mot.comparaisonParcours(p) })), bonds: mot.bondsMesurables(), emetteurs: mot.emetteursMesurables(), recalages: mot.emetteursMesurables().filter((e) => ((topo.mesures && topo.mesures.parcours) || []).some((p) => p.emetteur === e.id)).map((e) => ({ emetteur: e, possibles: mot.recalagesEmetteur(e.id), retenu: ((topo.mesures && topo.mesures.recalages) || []).find((r) => r.emetteur === e.id) || null })), evenements: etat.evenements, ignores, avertissements };
+    return { topo, liaisons: topo.links.map((l) => ({ id: l.id, nom: mot.linkName(l), medium: l.medium, etat: l.state })), reseau: etat.analyse, recette: mot.recetteRows(), mesures: mot.comparaisonMesures(), parcours: ((topo.mesures && topo.mesures.parcours) || []).map((p) => ({ parcours: p, comparaison: mot.comparaisonParcours(p) })), journaux: ((topo.mesures && topo.mesures.journaux) || []).map((j) => ({ journal: j, analyse: mot.comparaisonJournal(j) })), bonds: mot.bondsMesurables(), emetteurs: mot.emetteursMesurables(), recalages: mot.emetteursMesurables().filter((e) => ((topo.mesures && topo.mesures.parcours) || []).some((p) => p.emetteur === e.id)).map((e) => ({ emetteur: e, possibles: mot.recalagesEmetteur(e.id), retenu: ((topo.mesures && topo.mesures.recalages) || []).find((r) => r.emetteur === e.id) || null })), evenements: etat.evenements, ignores, avertissements };
   }
 
   MBV.Moteur = { VERSION, METHODES, METHODES_UIT, methodes, rhoP836, C_KM_MS, STATUS_RANK, RECETTE_TOL, RECETTE_ECART_MAX, D2D_MEDIA, creer, nouvelEtat, calculer, verdictRecette: recetteVerdict };

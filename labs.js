@@ -2717,6 +2717,309 @@
     },
   });
 
+  /* ------------------------------------------------------------------
+   * TP 24 : calibration par la mesure (phase 5, étape 6)
+   * Partie A : mesures en roulant d'une cellule 4G ; partie B : journaux de supervision d'un bond FH.
+   * Les mesures sont fabriquées par le moteur sur un réseau « réel » (tirages à graine fixe : mêmes
+   * valeurs à chaque construction), différent du projet remis à l'élève : terrain de la cellule,
+   * pertes de branchement et climat du bond. Identifiants fixes : les mesures désignent la cellule et le bond.
+   * ------------------------------------------------------------------ */
+  const ID_CELL24 = 'n-tp24-enodeb';
+  const ID_FH24 = 'l-tp24-fh';
+  /** Générateur pseudo-aléatoire à graine (mulberry32) : tirages reproductibles. */
+  function hasard24(graine) {
+    let a = graine >>> 0;
+    return () => {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const gauss24 = (r) => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
+  const r1_24 = (v) => Math.round(v * 10) / 10;
+  /** Moteur sur une copie d'une topologie de TP (non modifiée). */
+  function moteur24(t) {
+    const P = MBV.Projet;
+    const MO = MBV.Moteur;
+    const e = MO.nouvelEtat(P.lire(JSON.parse(JSON.stringify(t))).topo, {});
+    const M = P.modele(e);
+    const m = MO.creer(e, M);
+    m.computeAll();
+    return { e, M, m };
+  }
+  /** Réseau « réel » du TP 24 : ce que les mesures révèlent. */
+  function reel24(t) {
+    const r = JSON.parse(JSON.stringify(t));
+    r.nodes.find((n) => n.id === ID_CELL24).props.terrain = 'suburbain';
+    for (const n of r.nodes) if (n.type === 'odu') n.props.lossDb = 2.5;
+    Object.assign(r.settings, { climate: 'custom', dN1: -600, r001: 90 });
+    return r;
+  }
+  /**
+   * Partie A : tournée de 430 points autour de la cellule (sortie radiale à 60°, arc à 4 km, retour à 150°) ;
+   * RSRP « réel » = cellule suburbaine − 3 dB (végétation, bâti bas) + ombrage corrélé le long du trajet (σ = 6 dB).
+   */
+  function parcours24(reel) {
+    const { m, M, e } = moteur24(reel);
+    const em = e.topo.nodes.find((n) => n.id === ID_CELL24);
+    const g = M.geoOf(em);
+    const rnd = hasard24(24001);
+    const kmLat = 111.32;
+    const kmLon = 111.32 * Math.cos((g.lat * Math.PI) / 180);
+    const pos = [];
+    for (let i = 0; i < 230; i++) pos.push([0.3 + (3.7 * i) / 229, 60]);
+    for (let i = 1; i <= 100; i++) pos.push([4, 60 + (90 * i) / 100]);
+    for (let i = 1; i <= 100; i++) pos.push([4 - (3.5 * i) / 100, 150]);
+    let s = 0;
+    const rho = 0.9;
+    const t0 = Date.UTC(2026, 10, 18, 9, 0);
+    const points = pos.map(([d, az], i) => {
+      const a = (az * Math.PI) / 180;
+      const lat = g.lat + (d * Math.cos(a)) / kmLat;
+      const lon = g.lon + (d * Math.sin(a)) / kmLon;
+      s = rho * s + Math.sqrt(1 - rho * rho) * 6 * gauss24(rnd);
+      const p = m.predirePoint(em, lat, lon, MBV.Mesures.RECEPTEUR_DEFAUT);
+      const dt = new Date(t0 + i * 6000).toISOString();
+      return [dt.slice(0, 16), Math.round(lat * 1e6) / 1e6, Math.round(lon * 1e6) / 1e6, Math.max(-140, Math.min(-40, r1_24(p.pred - 3 + s)))];
+    });
+    return { id: 'p-tp24', nom: 'Tournée du 18 novembre', emetteur: ID_CELL24, grandeur: 'rsrp', recepteur: { hauteurM: 1.5, gainDbi: 0, pertesDb: 0 }, source: 'téléphone de mesure', points };
+  }
+  /**
+   * Partie B : RSL « réel » du bond reçu à Saaba, à la minute, en août et septembre : évanouissements
+   * distribués selon la P.530 du réseau réel (mois le plus défavorable), groupés en épisodes de 10 min
+   * placés au hasard ; niveau en ciel clair du réseau réel (pertes de 2,5 dB par ODU).
+   * → compteurs du NMS par 15 min (août-septembre) et échantillons toutes les 5 min (septembre).
+   */
+  function journaux24(reel) {
+    const { m } = moteur24(reel);
+    const c = m.journalCalc(ID_FH24, 'ab');
+    const As = [];
+    for (let a = 0; a <= 60; a += 0.05) As.push(Math.round(a * 100) / 100);
+    const cv = c.courbe(As);
+    const profondeur = (q) => {
+      let A = 0;
+      for (const x of cv) {
+        if (x.totalMois >= q) A = x.A;
+        else break;
+      }
+      return A;
+    };
+    const rnd = hasard24(24002);
+    const L = 10;
+    const rsl = [];
+    for (const jours of [31, 30]) {
+      const n = jours * 1440;
+      const prof = [];
+      for (let i = 0; i < n; i++) {
+        const q = (100 * (i + 0.5)) / n;
+        if (q >= 20) break;
+        const A = profondeur(q);
+        if (A > 0) prof.push(A);
+      }
+      // Épisodes de L minutes (le plus profond au milieu), placés dans des créneaux tirés au hasard
+      const mois = new Array(n).fill(0);
+      const creneaux = Array.from({ length: Math.floor(n / L) }, (x, i) => i);
+      const k = Math.ceil(prof.length / L);
+      for (let j = 0; j < k; j++) {
+        const x = j + Math.floor(rnd() * (creneaux.length - j));
+        [creneaux[j], creneaux[x]] = [creneaux[x], creneaux[j]];
+        const ep = prof.slice(j * L, j * L + L);
+        const ordre = [];
+        ep.forEach((v, i) => (i % 2 ? ordre.push(v) : ordre.unshift(v)));
+        ordre.reverse();
+        ordre.forEach((v, i) => (mois[creneaux[j] * L + i] = v));
+      }
+      for (let i = 0; i < n; i++) rsl.push(r1_24(c.calcDbm - mois[i] + (rnd() - 0.5) * 0.4));
+    }
+    const seuil = c.seuilLienDbm;
+    const nms = [];
+    for (let k = 0; k < rsl.length; k += 15) {
+      const s = rsl.slice(k, k + 15);
+      const mn = Math.min(...s);
+      const mx = Math.max(...s);
+      const moy = Math.min(mx, Math.max(mn, r1_24(s.reduce((x, y) => x + y, 0) / s.length)));
+      const uas = 60 * s.filter((v) => v < seuil).length;
+      const es = Math.min(900, uas + 60 * s.filter((v) => v >= seuil && v < seuil + 3).length);
+      const ses = Math.min(es, 60 * s.filter((v) => v >= seuil && v < seuil + 1).length);
+      nms.push([k * 60, mn, mx, moy, es, ses, uas]);
+    }
+    const debutSep = 31 * 1440;
+    const ech = [];
+    for (let i = debutSep; i < rsl.length; i += 5) ech.push([(i - debutSep) * 60, rsl[i]]);
+    return [
+      { id: 'j-tp24-nms', nom: 'NMS août-septembre (15 min)', lien: ID_FH24, sens: 'ab', genre: 'intervalles', debut: '2026-08-01T00:00:00', periodeS: 900, source: 'NMS de l’opérateur', points: nms },
+      { id: 'j-tp24-ech', nom: 'Enregistreur septembre (5 min)', lien: ID_FH24, sens: 'ab', genre: 'echantillons', debut: '2026-09-01T00:00:00', periodeS: 300, source: 'enregistreur de niveau', points: ech },
+    ];
+  }
+  /** Topologie du TP 24 telle que remise (sans les mesures). */
+  function topo24() {
+    const nodes = [];
+    const links = [];
+    nodes.push(N('tower', 'Site Ouaga 2000', 100, 520, { heightM: 55, groundM: 300 }), N('tower', 'Site Saaba', 1167, 520, { heightM: 55, groundM: 300 }));
+    const odu = { band: '8', txPowerDbm: 24, channelMHz: 28, lossDb: 0.5 };
+    fhSite(nodes, links, 'Site Ouaga 2000', 'OUAGA', 100, 520, 'left', odu, { diameterM: 1.8, polarization: 'V', heightM: 50 }, { maxMod: '128QAM' });
+    fhSite(nodes, links, 'Site Saaba', 'SAABA', 1167, 520, 'right', Object.assign({}, odu), { diameterM: 1.8, polarization: 'V', heightM: 50 }, { maxMod: '128QAM' });
+    links.push(Object.assign(Lk('ANT-OUAGA', 'ANT-SAABA', { protection: '1+0' }), { id: ID_FH24 }));
+    const cell = N('gnodeb', 'eNodeB Koulouba', 600, 860, { ip: '10.0.0.20', prefix: 24, gateway: '10.0.0.1', cellBand: 'B20', cellTxDbm: 46, cellGainDbi: 17, cellHeightM: 30, cellChannelMHz: 10, terrain: 'rural' });
+    cell.id = ID_CELL24;
+    nodes.push(cell);
+    nodes.push(N('ue', 'Tél. Kossodo', 700, 800, { ip: '10.0.0.40', prefix: 24, gateway: '10.0.0.1' }));
+    links.push(Lk('Tél. Kossodo', 'eNodeB Koulouba'));
+    nodes.push(N('router', 'Routeur Ouaga 2000', 40, 700, { loopback: '10.255.0.1' }), N('router', 'Routeur Saaba', 1220, 700, { loopback: '10.255.0.2' }), N('server', 'Cœur réseau', 40, 830, { ip: '10.0.0.1' }));
+    links.push(Lk('IDU-OUAGA', 'Routeur Ouaga 2000'), Lk('IDU-SAABA', 'Routeur Saaba'), Lk('Routeur Ouaga 2000', 'Cœur réseau'), Lk('eNodeB Koulouba', 'Routeur Ouaga 2000', {}, 'fiber'));
+    return {
+      settings: { scaleKm: 1.5, rainMmH: 0, climate: 'soudanien', availObjective: 99.99 },
+      nodes,
+      links,
+      flows: [Fl('eNodeB Koulouba', 'Cœur réseau', 80, 'data', 'Trafic 4G de Koulouba'), Fl('Routeur Saaba', 'Cœur réseau', 60, 'data', 'Collecte de Saaba')],
+    };
+  }
+  /** Topologie du TP 24 avec ses mesures de terrain (parcours 4G, journaux du bond). */
+  function build24() {
+    const t = topo24();
+    if (!MBV.Moteur || !MBV.Mesures) return t;
+    const reel = reel24(t);
+    t.mesures = { parcours: [parcours24(reel)], journaux: journaux24(reel) };
+    return t;
+  }
+
+  const cell24 = (api) => st(api, 'Tél. Kossodo', 'eNodeB Koulouba');
+  const bond24 = (api) => st(api, 'ANT-OUAGA', 'ANT-SAABA');
+  const dt24 = (api) => (api.parcoursCalc ? api.parcoursCalc('p-tp24') : null);
+  const jrn24 = (api, id) => (api.journalCalc ? api.journalCalc(id) : null);
+  const enb24 = (api) => api.node('eNodeB Koulouba') || { props: {} };
+  const CODES24 = { conforme: 'conforme', ecart: 'en écart', compatible: 'compatible', pessimiste: 'P.530 pessimiste', moins: 'moins fréquents que prévu' };
+  const code24 = (c) => CODES24[c] || c;
+  const db24 = (v) => f(Math.abs(v) < 0.05 ? 0 : v, 1);
+  LABS.push({
+    id: 'tp24',
+    
+    num: 'TP 24',
+    title: 'Calibration par la mesure : tournée 4G et journaux de supervision d’un faisceau',
+    subtitle: 'Partie A : mesures en roulant d’une cellule 4G et recalage du modèle ; partie B : journaux du NMS et enregistreur de niveau d’un bond FH de 32 km à 8 GHz',
+    duration: '4 h',
+    tags: ['fh', 'ip'],
+    mode: 'design',
+    level: 'Master / Ingénieur',
+    context:
+      '<p>Un opérateur de Ouagadougou a confié à votre bureau d’études deux réseaux conçus il y a un an et qui déçoivent. <b>Partie A</b> : la cellule 4G de <b>Koulouba</b> (bande 20, 800 MHz) devait couvrir le quartier de <b>Kossodo</b> à 3,5 km ; les clients se plaignent. Une <b>tournée de mesure en roulant</b> (430 points, téléphone de mesure à 1,5 m) a été faite le 18 novembre. <b>Partie B</b> : le faisceau hertzien <b>Ouaga 2000 ↔ Saaba</b> (32 km, 8 GHz, 128QAM, paraboles de 1,8 m) devait atteindre <b>99,99 %</b> ; le centre de supervision compte des secondes indisponibles en saison des pluies. Vous disposez des <b>compteurs du NMS</b> par quart d’heure (août et septembre) et d’un <b>enregistreur de niveau</b> posé en septembre (un échantillon toutes les 5 minutes).</p><p>Les mesures sont déjà enregistrées dans le projet. Votre travail : confronter le calcul au terrain, <b>recaler le projet</b> sur la réalité, puis proposer une solution qui tient l’objectif <b>dans le réseau réel</b>.</p>',
+    objectives: [
+      'Lire une comparaison mesure − calcul : écart moyen, écart-type, erreur quadratique, corrélation, pente en fonction de la distance.',
+      'Distinguer une erreur de classe d’environnement d’une correction fine, et recaler un modèle de propagation avec une validation croisée.',
+      'Exploiter les compteurs d’un NMS (RSL min / max / moyen, ES, SES, UAS) et un enregistreur de niveau d’un bond FH.',
+      'Comparer la distribution mesurée des évanouissements à celle de l’UIT-R P.530 et en déduire le facteur géoclimatique réel.',
+      'Redimensionner un bond sur le réseau recalé (diversité d’espace) et justifier la solution auprès du client.',
+    ],
+    releves: [
+      ['RSRP calculé à Kossodo et rayon de la cellule (projet initial)', 'dBm / km'],
+      ['Tournée : écart moyen, écart-type, erreur quadratique, pente', 'dB / dB/décade'],
+      ['Écart moyen après correction de l’environnement', 'dB'],
+      ['Correction retenue, erreur de contrôle avant / après, rayon recalé', 'dB / km'],
+      ['Niveau de référence du NMS, RSL calculé, écart', 'dBm / dB'],
+      ['Écart des courbes d’évanouissement, p0 équivalent', 'dB / %'],
+      ['dN1 recalé, marge et disponibilité du réseau réel', 'N/km / dB / %'],
+      ['Configuration retenue et disponibilité finale', '%'],
+    ],
+    steps: [
+      {
+        title: 'A1. La cellule telle que conçue',
+        html: '<p>Sélectionnez le lien <b>Tél. Kossodo ↔ eNodeB Koulouba</b>, onglet <b>Bilan de liaison</b>. Relevez le <b>RSRP</b> calculé, le <b>seuil de bascule</b> et le <b>rayon de couverture</b> de la cellule. Sélectionnez ensuite l’eNodeB et lisez son paramètre <b>Environnement</b>.</p>',
+        question: 'Le téléphone de Kossodo devrait-il être bien couvert d’après l’étude ? Quel modèle de propagation et quelle classe d’environnement l’étude a-t-elle utilisés ?',
+        check: (api) => {
+          const s = cell24(api);
+          const c = s && s.cell;
+          if (!c) return { ok: false, msg: 'Lien Tél. Kossodo ↔ eNodeB Koulouba introuvable.' };
+          return { ok: !!api.stats().tab_budget, msg: `RSRP ${f(c.rsrp, 1)} dBm · rayon ${f(c.radiusKm, 1)} km${api.stats().tab_budget ? '' : ' · ouvrez l’onglet Bilan de liaison'}` };
+        },
+      },
+      {
+        title: 'A2. Analyser la tournée de mesure',
+        html: '<p>Cliquez sur le <b>fond du canevas</b>, puis, dans la rubrique <b>Mesures de terrain</b>, sur <b>Mesures en roulant…</b>. Cliquez sur le parcours <b>Tournée du 18 novembre</b> : la fenêtre affiche les statistiques, le nuage mesure / calcul et l’histogramme des écarts. Cliquez sur <b>Sur le plan</b>, puis sur <b>Plan : écart au calcul</b>, et observez la répartition des couleurs le long du trajet.</p>',
+        question: 'Relevez l’écart moyen, l’écart-type, l’erreur quadratique, la corrélation et la pente de l’écart en fonction de la distance. L’écart dépend-il de la distance ? Que concluez-vous sur l’étude initiale ?',
+        check: (api) => {
+          const c = dt24(api);
+          const vu = !!api.stats().dt_analyse;
+          return { ok: !!c && vu, msg: !c ? 'Parcours introuvable.' : vu ? `Écart moyen ${f(c.stats.moyenne, 1)} dB · σ ${f(c.stats.ecartType, 1)} dB · pente ${f(c.stats.penteDbDecade, 1)} dB/décade` : 'Ouvrez l’analyse du parcours (Mesures en roulant… → clic sur le parcours).' };
+        },
+      },
+      {
+        title: 'A3. Corriger la classe d’environnement',
+        html: '<p>Sélectionnez l’<b>eNodeB Koulouba</b> et réglez l’<b>Environnement</b> sur la classe qui correspond le mieux à la zone de Kossodo (quartiers d’habitat bas, arbres, quelques immeubles). Rouvrez l’analyse du parcours : la comparaison est refaite avec le nouveau calcul.</p>',
+        question: 'Quel est le nouvel écart moyen ? Le verdict est-il conforme à ± 2 dB ? Que reste-t-il à expliquer ?',
+        check: (api) => {
+          const c = dt24(api);
+          const p = enb24(api).props.terrain;
+          const m = c ? c.stats.moyenne : null;
+          return { ok: p === 'suburbain' && m !== null && Math.abs(m) < 6, msg: p === 'suburbain' ? `Environnement suburbain · écart moyen ${f(m, 1)} dB` : `Environnement ${p || 'rural'} · écart moyen ${m === null ? '—' : f(m, 1)} dB` };
+        },
+      },
+      {
+        title: 'A4. Recaler le modèle sur la tournée',
+        html: '<p>Sous l’analyse du parcours, le tableau <b>Recalage du modèle</b> propose deux corrections : un <b>décalage seul</b> et un <b>décalage avec pente</b>, contrôlées par validation croisée (le trajet est coupé en 5 blocs contigus ; chaque bloc est prédit par la correction ajustée sur les 4 autres). Cliquez sur <b>Retenir</b> pour le modèle conseillé, puis cochez <b>Utiliser les modèles recalés dans les calculs du projet</b>. Revenez au bilan du lien <b>Tél. Kossodo ↔ eNodeB Koulouba</b>.</p>',
+        question: 'Quelle correction retenez-vous, et pourquoi pas l’autre ? De combien l’erreur de contrôle baisse-t-elle ? Que deviennent le RSRP à Kossodo et le rayon de la cellule ? Que répondez-vous aux clients ?',
+        check: (api) => {
+          const t = api.topo();
+          const r = ((t.mesures && t.mesures.recalages) || []).find((x) => x.emetteur === ID_CELL24);
+          const actif = t.settings.modeleRecale === true;
+          const s = cell24(api);
+          const c = s && s.cell;
+          return { ok: !!r && actif, msg: !r ? 'Retenez un recalage (Mesures en roulant… → parcours → Recalage du modèle).' : !actif ? 'Cochez « Utiliser les modèles recalés dans les calculs du projet ».' : `Correction ${f(r.a, 1)} dB · RSRP ${c ? f(c.rsrp, 1) : '—'} dBm · rayon ${c ? f(c.radiusKm, 1) : '—'} km` };
+        },
+      },
+      {
+        title: 'B1. Le bond tel que conçu et les compteurs du NMS',
+        html: '<p>Sélectionnez le bond <b>ANT-OUAGA ↔ ANT-SAABA</b>, onglet <b>Bilan de liaison</b> : relevez le RSL en ciel clair, la marge et la disponibilité calculées. En bas du bilan, la section <b>Journaux de supervision</b> résume les journaux du bond : cliquez sur <b>Journaux de supervision…</b>, puis sur le journal <b>NMS août-septembre (15 min)</b>.</p>',
+        question: 'Quel est le niveau de référence mesuré, comparé au RSL calculé ? Combien de secondes indisponibles (UAS) le NMS a-t-il comptées ? Peut-on conclure sur la fréquence des évanouissements avec ces compteurs, et pourquoi ?',
+        check: (api) => {
+          const a = jrn24(api, 'j-tp24-nms');
+          const vu = !!api.stats().jrn_analyse;
+          return { ok: !!a && vu, msg: !a ? 'Journal introuvable.' : vu ? `Référence ${f(a.ref, 1)} dBm · calcul ${f(a.calcDbm, 1)} dBm · ${code24(a.comparaison.code)}` : 'Ouvrez l’analyse du journal du NMS (bilan du bond → Journaux de supervision…).' };
+        },
+      },
+      {
+        title: 'B2. L’enregistreur de niveau',
+        html: '<p>Dans la même fenêtre, cliquez sur le journal <b>Enregistreur septembre (5 min)</b>. Comparez les deux courbes de dépassement (mesure et P.530 au mois le plus défavorable) et lisez l’<b>écart des courbes</b> et le <b>p0 équivalent</b>.</p>',
+        question: 'De combien les évanouissements mesurés sont-ils plus fréquents que prévu ? Quel facteur de survenance p0 correspondrait à la mesure ? En utilisant la formule du facteur géoclimatique de la P.530 (K = 10^(−4,6 − 0,0027·dN1)), quel gradient dN1 explique la mesure ?',
+        check: (api) => {
+          const a = jrn24(api, 'j-tp24-ech');
+          const vu = !!api.stats().jrn_analyse_ech;
+          return { ok: !!a && vu, msg: !a ? 'Journal introuvable.' : vu ? `Écart des courbes ${a.comparaison.deltaDb === null ? '—' : db24(a.comparaison.deltaDb) + ' dB'} · ${code24(a.comparaison.code)}` : 'Ouvrez l’analyse du journal de l’enregistreur.' };
+        },
+      },
+      {
+        title: 'B3. Recaler le bond sur les mesures',
+        html: '<p>Reportez dans le projet ce que les mesures ont appris : sur chaque <b>ODU</b>, les <b>pertes de branchement</b> qui expliquent l’écart de niveau (répartissez-le sur les deux extrémités) ; dans les réglages du projet (fond du canevas), le climat <b>Personnalisé</b> avec le <b>dN1</b> trouvé (gardez R0,01 = 90 mm/h). Rouvrez les deux journaux : le niveau et les courbes doivent devenir conformes.</p>',
+        question: 'Que deviennent les verdicts des deux journaux ? Quels sont la marge et la disponibilité du bond <b>réel</b> ? L’objectif de 99,99 % est-il tenu ?',
+        check: (api) => {
+          const n = jrn24(api, 'j-tp24-nms');
+          const e = jrn24(api, 'j-tp24-ech');
+          const ok = !!n && !!e && n.niveau.code === 'conforme' && e.niveau.code === 'conforme' && e.comparaison.code === 'conforme';
+          const s = bond24(api);
+          const a = s && s.availability ? s.availability.ab : null;
+          return { ok, msg: !n || !e ? 'Journaux introuvables.' : `Niveau ${code24(n.niveau.code)} (${db24(n.ecartRef)} dB) · courbes ${code24(e.comparaison.code)}${e.comparaison.deltaDb === null ? '' : ' (' + db24(e.comparaison.deltaDb) + ' dB)'}${a ? ' · disponibilité ' + dispoTxt(a) : ''}` };
+        },
+      },
+      {
+        title: 'B4. Tenir 99,99 % dans le réseau réel',
+        html: '<p>Sans toucher aux pertes et au climat recalés, cherchez une configuration qui atteint l’objectif : antennes plus grandes (2,4 m), modulation maximale plus basse, <b>diversité d’espace</b> (configuration <b>1+1 HSB + diversité d’espace</b> du bond, écart vertical S)… Les journaux doivent rester conformes.</p>',
+        question: 'Présentez vos essais (configuration, marge, disponibilité, débit). Quelle solution recommandez-vous, et pourquoi la reprise des connecteurs seule ne suffit-elle pas ?',
+        check: (api) => {
+          const s = bond24(api);
+          const a = s && s.availability ? s.availability.ab : null;
+          const e = jrn24(api, 'j-tp24-ech');
+          const n = jrn24(api, 'j-tp24-nms');
+          const cal = !!e && !!n && e.comparaison.code === 'conforme' && n.niveau.code === 'conforme';
+          return { ok: !!a && a.meets && cal, msg: a ? `Disponibilité ${dispoTxt(a)}${a.meets ? ' ≥ 99,99 % ✔' : ' < objectif'}${cal ? '' : ' · projet non recalé sur les journaux'}` : 'Bond introuvable.' };
+        },
+      },
+    ],
+    conclusion:
+      '<p>Une étude de propagation est une <b>hypothèse</b> ; la mesure la confirme ou la corrige. Une tournée en roulant révèle d’abord les erreurs grossières (classe d’environnement), puis permet un recalage fin, contrôlé sur des points non utilisés pour l’ajuster. Les journaux d’un bond FH donnent les pertes réelles (niveau de référence) et, avec un enregistreur, le climat réel du trajet (distribution des évanouissements). Redimensionner sur le réseau <b>recalé</b> évite de reproduire l’erreur de l’étude initiale.</p>',
+    build: build24,
+  });
+
   /* --- Direct-to-Device : scénarios d'usage opérateur mobile --- */
   /**
    * Cœur d'un opérateur mobile : cœur EPC/5GC, serveur, station sol NTN (fibre) et,
