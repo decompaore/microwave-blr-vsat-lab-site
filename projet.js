@@ -423,7 +423,7 @@
   }
 
   const FORMAT = 'mbv-lab';
-  const VERSION = 7; // version du format de fichier (augmentée quand une migration devient nécessaire)
+  const VERSION = 8; // version du format de fichier (augmentée quand une migration devient nécessaire)
 
   /** Projet → objet enregistrable en JSON (historique, session, examen). */
   function ecrire(topo) {
@@ -443,6 +443,8 @@
     const MS = MBV.Mesures;
     const mes = MS && topo.mesures ? MS.ecrireProjet(topo.mesures, topo.links.map((l) => l.id), topo.nodes.filter((n) => n.type === 'gnodeb' || n.type === 'blrBts').map((n) => n.id)) : null;
     if (mes) j.mesures = mes;
+    // Format 8 : révisions figées du projet (absentes s'il n'y en a aucune)
+    if (Array.isArray(topo.revisions) && topo.revisions.length) j.revisions = JSON.parse(JSON.stringify(topo.revisions));
     return j;
   }
 
@@ -505,6 +507,8 @@
     5: (j) => j,
     // Version 7 : journaux de supervision des bonds FH (« mesures.journaux ») ; absents = aucun, résultats inchangés
     6: (j) => j,
+    // Version 8 : révisions figées du projet (« revisions ») ; absentes = aucune, résultats inchangés
+    7: (j) => j,
   };
   const RELIEFS = ['dessine', 'reel'];
   const MODELES = ['pedagogique', 'uit'];
@@ -665,6 +669,11 @@
         const mes = MS.lireProjet(json.mesures, topo.links.filter((l) => l.medium === 'fh').map((l) => l.id), avertissements, topo.nodes.filter((n) => n.type === 'gnodeb' || n.type === 'blrBts').map((n) => n.id));
         if (mes) topo.mesures = mes;
       }
+    }
+    // Format 8 : révisions figées (copies d'époque, jamais migrées ni recalculées à la lecture)
+    if (json.revisions !== undefined) {
+      const revs = lireRevisions(json.revisions, avertissements);
+      if (revs.length) topo.revisions = revs;
     }
     return { topo, ignores, avertissements, version, recent: version > VERSION, moteur };
   }
@@ -944,5 +953,352 @@
     return { kmPerPx, nodeById, linkById, catOf, sizeOf, isEndpoint, isSite, ensureDefaults, nextName, nextIp, clampPos, nodeName, siteOf, anchorOf, onRoute, routeKmAt, routePos, routeEnd, siteHeightM, reliefReel, altitudeMnt, groundOf, heightOf, distKm, bearingDeg, geoOf, geoDuPlan, ecrireSitesCsv, enCoordonnees, geodesiqueEntre, planDe, projeterSites, neighbors, neighborOfType, radioLinksOf, decideMedium, obstaclesOnPath };
   }
 
-  MBV.Projet = { GRID, HORIZON_Y, GROUND_MIN_Y, ORBIT_Y, REF, TOWER_MIN_M, TOWER_MAX_M, SITE_TYPES, MOUNTABLE, D2D_TERMINALS, ENDPOINT_TYPES, RADIO_MEDIA, CATALOG, MEDIUM_LABEL, CLS_LABEL, RELIEFS, MODELES, WGS84, geodesique, lireAngle, angleDms, lireSitesCsv, lireSitesTableau, lireSitesKml, lireSitesXlsx, lireTableauCsv, lireTableauXlsx, num, FORMAT, VERSION, emptyTopology, lire, ecrire, enregistrer, ouvrir, migrer, modele };
+  /* ------------------------------------------------------------------
+   * Révisions du projet (format 8, phase 6, étape 1)
+   * Une révision fige le projet « tel que conçu » (copie complète au format de son époque), ses résultats
+   * principaux, la version du moteur et les méthodes, avec un indice (A, B, …), une date, un auteur et l'objet
+   * des modifications. Les copies ne sont jamais migrées ni recalculées à la lecture : elles font foi.
+   * ------------------------------------------------------------------ */
+  const REVISIONS_MAX = 100;
+  const INDICE_RE = /^[A-Z]{1,2}$/;
+  /** Indice qui suit le dernier de la liste : A, B, …, Z, AA, AB, … */
+  function indiceSuivant(revs) {
+    const n = Array.isArray(revs) ? revs.length : 0;
+    const L = (i) => String.fromCharCode(65 + i);
+    return n < 26 ? L(n) : L(Math.floor(n / 26) - 1) + L(n % 26);
+  }
+  /** Contrôle des révisions d'un fichier : révision illisible écartée (avec son indice s'il est lisible), ordre des indices vérifié. */
+  function lireRevisions(raw, avertissements) {
+    if (!Array.isArray(raw)) {
+      avertissements.push('Révisions du projet illisibles : retirées.');
+      return [];
+    }
+    const out = [];
+    for (const r of raw.slice(0, REVISIONS_MAX)) {
+      const nom = estObjet(r) && typeof r.indice === 'string' ? ` ${r.indice.slice(0, 4)}` : '';
+      let ok = estObjet(r) && INDICE_RE.test(r.indice) && r.indice === indiceSuivant(out) && typeof r.date === 'string' && Number.isFinite(Date.parse(r.date)) && typeof r.objet === 'string' && r.objet.length <= 4000 && (r.auteur === undefined || typeof r.auteur === 'string') && estObjet(r.projet) && estObjet(r.resultats) && Array.isArray(r.resultats.liaisons);
+      if (ok)
+        try {
+          controler(r.projet);
+        } catch (e) {
+          ok = false;
+        }
+      if (ok && r.visas !== undefined) ok = Array.isArray(r.visas) && r.visas.length <= ROLES.length && r.visas.every((v, i) => estObjet(v) && v.role === ROLES[i] && typeof v.nom === 'string' && v.nom.trim() && v.nom.length <= 120 && (v.fonction === undefined || (typeof v.fonction === 'string' && v.fonction.length <= 120)) && (v.observation === undefined || (typeof v.observation === 'string' && v.observation.length <= 2000)) && typeof v.date === 'string' && Number.isFinite(Date.parse(v.date)) && (v.signature === undefined || signatureLisible(v.signature)));
+      if (ok && r.empreinte !== undefined && !(typeof r.empreinte === 'string' && /^[0-9a-f]{64}$/.test(r.empreinte))) ok = false;
+      if (ok && r.empreinte !== undefined && r.empreinte !== empreinteRevision(r)) avertissements.push(`Révision ${r.indice} : contenu modifié en dehors de l’application (empreinte différente). Elle est gardée, mais ne fait plus foi.`);
+      if (!ok) {
+        avertissements.push(`Révision${nom} illisible : écartée, ainsi que les suivantes (l’ordre des indices ne serait plus garanti).`);
+        break;
+      }
+      out.push(JSON.parse(JSON.stringify(r)));
+    }
+    if (raw.length > REVISIONS_MAX) avertissements.push(`Plus de ${REVISIONS_MAX} révisions : les suivantes sont écartées.`);
+    return out;
+  }
+
+  /* --- Empreinte d'intégrité (phase 6, étape 3) : SHA-256 (FIPS 180-4) en JavaScript pur, synchrone, sans réseau --- */
+  const K256 = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ];
+  /** Texte → octets UTF-8 (sans TextEncoder : même résultat partout, paires de substitution comprises). */
+  function utf8(t) {
+    const o = [];
+    for (let i = 0; i < t.length; i++) {
+      let c = t.charCodeAt(i);
+      if (c >= 0xd800 && c < 0xdc00 && i + 1 < t.length) {
+        const d = t.charCodeAt(i + 1);
+        if (d >= 0xdc00 && d < 0xe000) {
+          c = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00);
+          i++;
+        }
+      }
+      if (c >= 0xd800 && c < 0xe000) c = 0xfffd; // demi-paire isolée : caractère de remplacement (comme TextEncoder)
+      if (c < 0x80) o.push(c);
+      else if (c < 0x800) o.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+      else if (c < 0x10000) o.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+      else o.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    }
+    return Uint8Array.from(o);
+  }
+  /** Texte (UTF-8) ou octets → empreinte SHA-256 en hexadécimal (64 caractères). */
+  function sha256(entree) {
+    const m = typeof entree === 'string' ? utf8(entree) : entree;
+    const n = m.length;
+    const nb = (((n + 9 + 63) >> 6) << 6);
+    const b = new Uint8Array(nb);
+    b.set(m);
+    b[n] = 0x80;
+    const dv = new DataView(b.buffer);
+    dv.setUint32(nb - 8, Math.floor(n / 0x20000000));
+    dv.setUint32(nb - 4, (n << 3) >>> 0);
+    const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    const W = new Uint32Array(64);
+    const rot = (x, k) => (x >>> k) | (x << (32 - k));
+    for (let o = 0; o < nb; o += 64) {
+      for (let i = 0; i < 16; i++) W[i] = dv.getUint32(o + i * 4);
+      for (let i = 16; i < 64; i++) {
+        const s0 = rot(W[i - 15], 7) ^ rot(W[i - 15], 18) ^ (W[i - 15] >>> 3);
+        const s1 = rot(W[i - 2], 17) ^ rot(W[i - 2], 19) ^ (W[i - 2] >>> 10);
+        W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
+      }
+      let [a, bb, c, d, e, f, g, h] = H;
+      for (let i = 0; i < 64; i++) {
+        const t1 = (h + (rot(e, 6) ^ rot(e, 11) ^ rot(e, 25)) + ((e & f) ^ (~e & g)) + K256[i] + W[i]) >>> 0;
+        const t2 = ((rot(a, 2) ^ rot(a, 13) ^ rot(a, 22)) + ((a & bb) ^ (a & c) ^ (bb & c))) >>> 0;
+        h = g;
+        g = f;
+        f = e;
+        e = (d + t1) >>> 0;
+        d = c;
+        c = bb;
+        bb = a;
+        a = (t1 + t2) >>> 0;
+      }
+      H[0] = (H[0] + a) >>> 0;
+      H[1] = (H[1] + bb) >>> 0;
+      H[2] = (H[2] + c) >>> 0;
+      H[3] = (H[3] + d) >>> 0;
+      H[4] = (H[4] + e) >>> 0;
+      H[5] = (H[5] + f) >>> 0;
+      H[6] = (H[6] + g) >>> 0;
+      H[7] = (H[7] + h) >>> 0;
+    }
+    return H.map((x) => x.toString(16).padStart(8, '0')).join('');
+  }
+  /** JSON canonique : clés triées à tous les niveaux, sans espace (même texte pour le même contenu, quel que soit l'ordre d'écriture). */
+  function canonique(x) {
+    if (Array.isArray(x)) return '[' + x.map((v) => (v === undefined || typeof v === 'function' ? 'null' : canonique(v))).join(',') + ']';
+    if (x && typeof x === 'object')
+      return (
+        '{' +
+        Object.keys(x)
+          .filter((k) => x[k] !== undefined && typeof x[k] !== 'function')
+          .sort()
+          .map((k) => JSON.stringify(k) + ':' + canonique(x[k]))
+          .join(',') +
+        '}'
+      );
+    return JSON.stringify(x === undefined ? null : x);
+  }
+  /** Contenu scellé d'une révision (tout sauf les visas, ajoutés ensuite, et l'empreinte elle-même). */
+  const CHAMPS_SCELLES = ['indice', 'date', 'auteur', 'objet', 'moteur', 'methodes', 'projet', 'resultats'];
+  /** Empreinte du contenu d'une révision, fixée quand elle est figée. */
+  function empreinteRevision(r) {
+    const c = {};
+    for (const k of CHAMPS_SCELLES) c[k] = r[k] === undefined ? null : r[k];
+    return sha256('mbv-revision-1\n' + canonique(c));
+  }
+  /** Empreinte de l'indice visé : contenu (son empreinte) et visas. Change à chaque visa. */
+  function empreinteVisee(r) {
+    return sha256('mbv-revision-visee-1\n' + canonique({ contenu: r.empreinte || empreinteRevision(r), visas: r.visas || [] }));
+  }
+  /** Contenu d'une révision intact ? true, false (modifié hors de l'application) ou null (révision sans empreinte). */
+  const revisionIntacte = (r) => (typeof r.empreinte === 'string' ? r.empreinte === empreinteRevision(r) : null);
+  /** Empreinte lisible : groupes de 4 caractères ; courte = 16 premiers caractères. */
+  const empreinteTxt = (h, courte) => (courte ? h.slice(0, 16) : h).replace(/(.{4})(?=.)/g, '$1 ');
+
+  /* --- Signature électronique des visas (phase 6, étape 4) : ECDSA P-256 / SHA-256 (WebCrypto), clé privée gardée sur le poste --- */
+  const ALG_SIGNATURE = 'ECDSA-P256-SHA256';
+  const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  /** Octets → base64 (sans btoa : même résultat partout). */
+  function enBase64(o) {
+    let t = '';
+    for (let i = 0; i < o.length; i += 3) {
+      const n = (o[i] << 16) | ((o[i + 1] || 0) << 8) | (o[i + 2] || 0);
+      t += B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + (i + 1 < o.length ? B64[(n >> 6) & 63] : '=') + (i + 2 < o.length ? B64[n & 63] : '=');
+    }
+    return t;
+  }
+  /** base64 → octets (null si illisible). */
+  function deBase64(t) {
+    if (typeof t !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(t) || t.length % 4) return null;
+    const o = [];
+    for (let i = 0; i < t.length; i += 4) {
+      const v = [0, 1, 2, 3].map((k) => (t[i + k] === '=' ? 0 : B64.indexOf(t[i + k])));
+      const n = (v[0] << 18) | (v[1] << 12) | (v[2] << 6) | v[3];
+      o.push((n >> 16) & 255);
+      if (t[i + 2] !== '=') o.push((n >> 8) & 255);
+      if (t[i + 3] !== '=') o.push(n & 255);
+    }
+    return Uint8Array.from(o);
+  }
+  /** Clé publique (JWK) réduite à ses champs utiles. */
+  const clePublique = (j) => ({ kty: j.kty, crv: j.crv, x: j.x, y: j.y });
+  /** Identifiant d'une clé publique : 32 caractères hexadécimaux (SHA-256 de la clé), à comparer d'un dossier à l'autre. */
+  const idCle = (j) => sha256('mbv-cle-1\n' + canonique(clePublique(j))).slice(0, 32);
+  const B64URL = /^[A-Za-z0-9_-]{43}$/;
+  /** Structure d'une signature de visa (sans la vérifier). */
+  const signatureLisible = (g) => estObjet(g) && g.alg === ALG_SIGNATURE && estObjet(g.cle) && g.cle.kty === 'EC' && g.cle.crv === 'P-256' && B64URL.test(g.cle.x) && B64URL.test(g.cle.y) && g.id === idCle(g.cle) && typeof g.valeur === 'string' && g.valeur.length === 88 && !!deBase64(g.valeur);
+  /**
+   * Texte signé pour le visa n° i : contenu de la révision (son empreinte), visas précédents (signatures comprises),
+   * puis ce visa avec sa clé publique, sans la valeur de la signature. Toute retouche de l'un d'eux invalide la signature.
+   */
+  function messageVisa(r, i) {
+    const v = r.visas[i];
+    const visa = Object.assign({}, v, { signature: Object.assign({}, v.signature, { valeur: undefined }) });
+    return 'mbv-visa-1\n' + canonique({ contenu: r.empreinte || empreinteRevision(r), precedents: r.visas.slice(0, i), visa });
+  }
+  /**
+   * Signe le dernier visa de la révision (modifié en place).
+   * @param {CryptoKey} privee clé privée ECDSA P-256 ; jwk : clé publique ; subtle : crypto.subtle
+   */
+  async function signerDernierVisa(r, privee, jwk, subtle) {
+    const i = r.visas.length - 1;
+    const cle = clePublique(jwk);
+    r.visas[i].signature = { alg: ALG_SIGNATURE, cle, id: idCle(cle) };
+    const sig = await subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, privee, utf8(messageVisa(r, i)));
+    r.visas[i].signature.valeur = enBase64(new Uint8Array(sig));
+    return r;
+  }
+  /** Vérifie la signature du visa n° i : 'valide', 'invalide', ou null (visa non signé). */
+  async function verifierVisa(r, i, subtle) {
+    const g = r.visas[i] && r.visas[i].signature;
+    if (!g) return null;
+    if (!signatureLisible(g)) return 'invalide';
+    try {
+      const k = await subtle.importKey('jwk', Object.assign({ ext: true }, clePublique(g.cle)), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+      return (await subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, k, deBase64(g.valeur), utf8(messageVisa(r, i)))) ? 'valide' : 'invalide';
+    } catch (e) {
+      return 'invalide';
+    }
+  }
+  /** Vérifie tous les visas d'une révision : tableau de 'valide' | 'invalide' | null. */
+  async function verifierRevision(r, subtle) {
+    const out = [];
+    for (let i = 0; i < (r.visas || []).length; i++) out.push(await verifierVisa(r, i, subtle));
+    return out;
+  }
+
+  /**
+   * Fichier de clé publique exporté par l'application (`format: 'mbv-cle-publique'`) → { nom, fonction, id } ;
+   * null si illisible ou si l'identifiant ne correspond pas à la clé.
+   */
+  function lireClePublique(o) {
+    if (!estObjet(o) || o.format !== 'mbv-cle-publique' || o.alg !== ALG_SIGNATURE || !estObjet(o.cle) || typeof o.nom !== 'string' || !o.nom.trim()) return null;
+    const cle = clePublique(o.cle);
+    if (!signatureLisible({ alg: ALG_SIGNATURE, cle, id: idCle(cle), valeur: 'A'.repeat(86) + '==' }) || o.id !== idCle(cle)) return null;
+    return { nom: o.nom.trim().slice(0, 120), fonction: typeof o.fonction === 'string' ? o.fonction.trim().slice(0, 120) : '', id: o.id };
+  }
+  /** Même personne (casse et espaces ignorés). */
+  const memeNomPersonne = (a, b) => String(a || '').toLocaleLowerCase('fr').replace(/\s+/g, ' ').trim() === String(b || '').toLocaleLowerCase('fr').replace(/\s+/g, ' ').trim();
+  /** Texte d'empreinte saisi ou copié (espaces, points de suspension) → hexadécimal minuscule, '' si illisible. */
+  const lireEmpreinteSaisie = (t) => {
+    const h = String(t || '').toLowerCase().replace(/[\s….]+/g, '');
+    return /^[0-9a-f]{8,64}$/.test(h) ? h : '';
+  };
+
+  /** Circuit de validation d'une révision (phase 6, étape 2) : visas dans cet ordre ; approuvée = verrouillée. */
+  const ROLES = ['etabli', 'verifie', 'approuve'];
+  const ROLE_LIBELLE = { etabli: 'Établi par', verifie: 'Vérifié par', approuve: 'Approuvé par' };
+  const STATUT_LIBELLE = { '': 'non visée', etabli: 'établie', verifie: 'vérifiée', approuve: 'approuvée' };
+  /** Statut d'une révision : '' (aucun visa), 'etabli', 'verifie' ou 'approuve'. */
+  function statutRevision(r) {
+    const v = (r && r.visas) || [];
+    return v.length ? v[v.length - 1].role : '';
+  }
+  /** Rôle du prochain visa, null si la révision est approuvée. */
+  const roleSuivant = (r) => ROLES[((r && r.visas) || []).length] || null;
+  /**
+   * Ajoute un visa à une révision (modifiée en place) après contrôle.
+   * @param {object} v { nom, fonction?, observation?, date? (ISO, maintenant par défaut) }
+   * @returns {string} message d'erreur, '' si le visa est ajouté
+   */
+  function viserRevision(r, v) {
+    const role = roleSuivant(r);
+    if (!role) return `La révision ${r.indice} est approuvée : elle ne peut plus être visée.`;
+    const nom = String((v && v.nom) || '').trim().slice(0, 120);
+    if (!nom) return 'Indiquez le nom du signataire.';
+    const etabli = (r.visas || [])[0];
+    const memeNom = (a, b) => a.toLocaleLowerCase('fr').replace(/\s+/g, ' ') === b.toLocaleLowerCase('fr').replace(/\s+/g, ' ');
+    if (role !== 'etabli' && etabli && memeNom(etabli.nom, nom)) return `${ROLE_LIBELLE[role]} : une autre personne que celle qui a établi la révision (${etabli.nom}).`;
+    if (v && v.idCle && (r.visas || []).some((x) => x.signature && x.signature.id === v.idCle)) return `${ROLE_LIBELLE[role]} : cette clé de signature a déjà visé la révision ; chaque visa signé vient d’une autre personne.`;
+    const visa = { role, nom, date: (v && v.date) || new Date().toISOString() };
+    const fonction = String((v && v.fonction) || '').trim().slice(0, 120);
+    const observation = String((v && v.observation) || '').trim().slice(0, 2000);
+    if (fonction) visa.fonction = fonction;
+    if (observation) visa.observation = observation;
+    r.visas = (r.visas || []).concat(visa);
+    return '';
+  }
+
+  /** Réglages sans effet sur l'étude (affichage, état du moment) : ignorés par la comparaison. */
+  const REGLAGES_IGNORES = ['rainMmH', 'fond', 'labId', 'projet']; // « projet » : informations du dossier (nom, client, sections), sans effet sur l'étude
+  const LIBELLES = {
+    heightM: 'hauteur (m)', groundM: 'altitude du sol (m)', txPowerDbm: 'puissance d’émission (dBm)', band: 'bande (GHz)', channelMHz: 'canal (MHz)', channelNo: 'n° de canal', diameterM: 'diamètre (m)', polarization: 'polarisation', maxMod: 'modulation maximale', acm: 'modulation adaptative', xpic: 'XPIC', config: 'configuration', azimuthDeg: 'azimut (°)', sectorDeg: 'secteur (°)', catalogueId: 'antenne du catalogue', radioId: 'fiche radio', lat: 'latitude', lon: 'longitude', coordMode: 'position', siteId: 'site', ip: 'adresse IP', vlan: 'VLAN', floors: 'étages', widthKm: 'emprise (km)', kind: 'nature', orbit: 'orbite', bucW: 'BUC (W)', nfDb: 'facteur de bruit (dB)',
+    title: 'titre', scaleKm: 'échelle (km par carreau)', refLat: 'origine (lat.)', refLon: 'origine (long.)', relief: 'relief du terrain', modeles: 'modèles de propagation', modeleRecale: 'modèles recalés', climate: 'climat', recette: 'recette', projet: 'informations du dossier', sansEquipements: 'fichier sans équipements',
+  };
+  const valTxt = (v) => {
+    if (v === undefined) return '—';
+    const t = typeof v === 'string' ? v : JSON.stringify(v);
+    return t.length > 60 ? t.slice(0, 57) + '…' : t;
+  };
+  const egal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  /** Différences d'objets plats (clés de premier niveau). */
+  function diffCles(a, b, ignorer = []) {
+    const out = [];
+    for (const k of [...new Set(Object.keys(a || {}).concat(Object.keys(b || {})))].sort()) {
+      if (ignorer.includes(k) || egal((a || {})[k], (b || {})[k])) continue;
+      out.push({ cle: k, libelle: LIBELLES[k] || k, avant: (a || {})[k], apres: (b || {})[k] });
+    }
+    return out;
+  }
+  /**
+   * Différences entre deux projets au format de fichier (révision figée, projet actuel, l'un et l'autre « tels que conçus »).
+   * @returns {object[]} { genre ('ajout' | 'retrait' | 'modification'), quoi ('equipement' | 'lien' | 'flux' | 'reglages' | 'equipements' | 'mesures'), nom, details [{ cle, libelle, avant, apres }] }
+   */
+  function differences(avant, apres) {
+    const out = [];
+    const noms = new Map();
+    for (const n of (avant.nodes || []).concat(apres.nodes || [])) noms.set(n.id, n.name || n.type);
+    const lienNom = (l) => `${noms.get(l.a) || l.a} – ${noms.get(l.b) || l.b}`;
+    const parId = (liste) => new Map((liste || []).map((x) => [x.id, x]));
+    const comparer = (quoi, A, B, nom, detailsDe) => {
+      const a = parId(A);
+      const b = parId(B);
+      for (const [id, x] of a) if (!b.has(id)) out.push({ genre: 'retrait', quoi, nom: nom(x), details: [] });
+      for (const [id, y] of b) {
+        const x = a.get(id);
+        if (!x) out.push({ genre: 'ajout', quoi, nom: nom(y), details: [] });
+        else {
+          const d = detailsDe(x, y);
+          if (d.length) out.push({ genre: 'modification', quoi, nom: nom(y), details: d });
+        }
+      }
+    };
+    out.push(...diffCles(avant.settings, apres.settings, REGLAGES_IGNORES).map((d) => ({ genre: 'modification', quoi: 'reglages', nom: 'Réglages du projet', details: [d] })));
+    comparer('equipement', avant.nodes, apres.nodes, (n) => n.name || n.type, (x, y) => {
+      const d = diffCles(x.props, y.props, ['fault']);
+      if (x.name !== y.name) d.unshift({ cle: 'name', libelle: 'nom', avant: x.name, apres: y.name });
+      if (x.type !== y.type) d.unshift({ cle: 'type', libelle: 'type', avant: x.type, apres: y.type });
+      if (Math.round(x.x) !== Math.round(y.x) || Math.round(x.y) !== Math.round(y.y)) d.push({ cle: 'position', libelle: 'position sur le plan', avant: `${Math.round(x.x)} ; ${Math.round(x.y)}`, apres: `${Math.round(y.x)} ; ${Math.round(y.y)}` });
+      return d;
+    });
+    comparer('lien', avant.links, apres.links, lienNom, (x, y) => {
+      const d = diffCles(x.props, y.props, ['fault']);
+      if (x.a !== y.a || x.b !== y.b) d.unshift({ cle: 'extremites', libelle: 'extrémités', avant: lienNom(x), apres: lienNom(y) });
+      if (x.medium !== y.medium) d.unshift({ cle: 'medium', libelle: 'support', avant: x.medium, apres: y.medium });
+      return d;
+    });
+    comparer('flux', avant.flows, apres.flows, (f) => f.name || f.id, (x, y) => diffCles(x, y, ['id']));
+    for (const k of ['antennes', 'radios']) comparer('equipements', (avant.equipements || {})[k], (apres.equipements || {})[k], (e) => `${k === 'antennes' ? 'Antenne' : 'Fiche radio'} ${e.id}`, (x, y) => (egal(x, y) ? [] : [{ cle: 'contenu', libelle: 'données du constructeur', avant: '…', apres: '…' }]));
+    const compte = (m) => ({ rsl: ((m || {}).rsl || []).length, parcours: ((m || {}).parcours || []).length, journaux: ((m || {}).journaux || []).length, recalages: ((m || {}).recalages || []).length });
+    const LM = { rsl: 'relevés RSL', parcours: 'parcours en roulant', journaux: 'journaux de supervision', recalages: 'recalages' };
+    const dm = diffCles(compte(avant.mesures), compte(apres.mesures)).map((d) => Object.assign(d, { libelle: LM[d.cle] }));
+    const memes = !dm.length && !egal(avant.mesures || null, apres.mesures || null);
+    if (dm.length || memes) out.push({ genre: 'modification', quoi: 'mesures', nom: 'Mesures de terrain', details: memes ? [{ cle: 'contenu', libelle: 'contenu des mesures', avant: '…', apres: '…' }] : dm });
+    return out;
+  }
+  /** Différences → lignes de texte (objet d'une révision, affichage). */
+  function texteDifferences(diffs, max = 30) {
+    const ART = { equipement: ['de l’équipement', 'l’équipement'], lien: ['du lien', 'le lien'], flux: ['du flux', 'le flux'] };
+    const G = { ajout: 'Ajout', retrait: 'Retrait', modification: 'Modification' };
+    const lignes = diffs.map((d) => {
+      const tete = ART[d.quoi] ? `${G[d.genre]} ${ART[d.quoi][0]} « ${d.nom} »` : d.genre === 'modification' ? d.nom : `${G[d.genre]} : ${d.nom}`;
+      return d.details.length ? `${tete} : ${d.details.map((x) => (x.avant === '…' ? x.libelle + ' modifié' : `${x.libelle} ${valTxt(x.avant)} → ${valTxt(x.apres)}`)).join(' ; ')}` : tete;
+    });
+    return lignes.length > max ? lignes.slice(0, max).concat(`… et ${lignes.length - max} autre(s) modification(s).`) : lignes;
+  }
+
+  MBV.Projet = { lireClePublique, memeNomPersonne, lireEmpreinteSaisie, ALG_SIGNATURE, enBase64, deBase64, clePublique, idCle, signatureLisible, messageVisa, signerDernierVisa, verifierVisa, verifierRevision, sha256, canonique, CHAMPS_SCELLES, empreinteRevision, empreinteVisee, revisionIntacte, empreinteTxt, ROLES, ROLE_LIBELLE, STATUT_LIBELLE, statutRevision, roleSuivant, viserRevision, REVISIONS_MAX, indiceSuivant, lireRevisions, differences, texteDifferences, GRID, HORIZON_Y, GROUND_MIN_Y, ORBIT_Y, REF, TOWER_MIN_M, TOWER_MAX_M, SITE_TYPES, MOUNTABLE, D2D_TERMINALS, ENDPOINT_TYPES, RADIO_MEDIA, CATALOG, MEDIUM_LABEL, CLS_LABEL, RELIEFS, MODELES, WGS84, geodesique, lireAngle, angleDms, lireSitesCsv, lireSitesTableau, lireSitesKml, lireSitesXlsx, lireTableauCsv, lireTableauXlsx, num, FORMAT, VERSION, emptyTopology, lire, ecrire, enregistrer, ouvrir, migrer, modele };
 })(typeof window !== 'undefined' ? window : globalThis);

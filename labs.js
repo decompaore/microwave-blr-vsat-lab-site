@@ -3020,6 +3020,182 @@
     build: build24,
   });
 
+  /* ------------------------------------------------------------------
+   * TP 25 : circuit de validation d'un dossier (phase 6, étape 6)
+   * Projet remis par un sous-traitant : indice A (paraboles de 1,2 m, vérifié), indice B (paraboles de 0,6 m
+   * sur le bond Relais – Mine) dont les disponibilités figées ont été recopiées de l'indice A, puis le contenu
+   * rescellé (empreinte recalculée). Identifiants et dates fixes : mêmes empreintes à chaque construction.
+   * ------------------------------------------------------------------ */
+  const SOUS_TRAITANT25 = 'I. Ouédraogo';
+  const ID_BOND25 = 'l-tp25-bond2'; // ANT-RELAIS-2 ↔ ANT-MINE
+  /** Réseau du TP 25 (format des TP) ; diam : paraboles du bond Relais – Mine. */
+  function reseau25(diam) {
+    const nodes = [];
+    const links = [];
+    nodes.push(N('tower', 'Téléport Centre', 100, 560, { heightM: 40, groundM: 300 }), N('tower', 'Relais Colline', 600, 560, { heightM: 60, groundM: 330 }), N('tower', 'Site minier', 1300, 560, { heightM: 60, groundM: 340 }));
+    const o13 = { band: '13', txPowerDbm: 22, channelMHz: 28, lossDb: 0.5 };
+    const o7 = { band: '7', txPowerDbm: 30, channelMHz: 28, lossDb: 0.5 };
+    fhSite(nodes, links, 'Téléport Centre', 'CENTRE', 100, 560, 'left', o13, { diameterM: 1.2, polarization: 'V', heightM: 35 }, { maxMod: '256QAM' });
+    fhSite(nodes, links, 'Relais Colline', 'RELAIS-1', 600, 560, 'right', Object.assign({}, o13), { diameterM: 1.2, polarization: 'V', heightM: 55 }, { maxMod: '256QAM' });
+    fhSite(nodes, links, 'Relais Colline', 'RELAIS-2', 600, 560, 'left', o7, { diameterM: diam, polarization: 'V', heightM: 55 }, { maxMod: '256QAM' });
+    fhSite(nodes, links, 'Site minier', 'MINE', 1300, 560, 'right', Object.assign({}, o7), { diameterM: diam, polarization: 'V', heightM: 55 }, { maxMod: '256QAM' });
+    links.push(Object.assign(Lk('ANT-CENTRE', 'ANT-RELAIS-1', { protection: '1+0' }), { id: 'l-tp25-bond1' }), Object.assign(Lk('ANT-RELAIS-2', 'ANT-MINE', { protection: '1+0' }), { id: ID_BOND25 }));
+    nodes.push(N('router', 'Routeur Centre', 40, 700, { loopback: '10.255.0.1' }), N('switch', 'Switch Relais', 600, 700, {}), N('router', 'Routeur Mine', 1360, 700, { loopback: '10.255.0.3' }));
+    links.push(Lk('IDU-CENTRE', 'Routeur Centre'), Lk('IDU-RELAIS-1', 'Switch Relais'), Lk('IDU-RELAIS-2', 'Switch Relais'), Lk('IDU-MINE', 'Routeur Mine'));
+    nodes.push(N('server', 'Cœur réseau', 40, 830, { ip: '10.0.0.1' }), N('pc', 'Bureaux de la mine', 1360, 830, { ip: '10.0.0.40' }));
+    links.push(Lk('Routeur Centre', 'Cœur réseau'), Lk('Routeur Mine', 'Bureaux de la mine'));
+    const flows = [Fl('Bureaux de la mine', 'Cœur réseau', 80, 'data', 'Données de la mine')];
+    // Identifiants fixes : projets figés et empreintes identiques à chaque construction
+    const slug = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    nodes.forEach((n) => (n.id = 'n-tp25-' + slug(n.name)));
+    links.forEach((l, i) => (l.id = l.id || 'l-tp25-' + (i + 1)));
+    flows.forEach((x, i) => (x.id = 'f-tp25-' + (i + 1)));
+    return {
+      settings: { title: 'Backhaul du site minier', scaleKm: 2.5, rainMmH: 0, climate: 'soudanien', availObjective: 99.95, projet: { nom: 'Backhaul du site minier', reference: 'Marché 2026-031', client: 'Société minière du Centre', auteur: 'Sahel Ingénierie' } },
+      nodes,
+      links,
+      flows,
+    };
+  }
+  let CACHE25 = null;
+  /** Projet remis par le sous-traitant : réseau de l'indice B, indices A et B (B retouché puis rescellé). */
+  function build25() {
+    if (CACHE25) return JSON.parse(CACHE25);
+    const P = MBV.Projet;
+    const MO = MBV.Moteur;
+    const fichier = (t) => P.ecrire(P.lire(JSON.parse(JSON.stringify(t))).topo);
+    const a = MO.figerRevision(fichier(reseau25(1.2)), { indice: 'A', objet: 'Première émission : backhaul du site minier en deux bonds (13 GHz et 7 GHz), paraboles de 1,2 m.', auteur: SOUS_TRAITANT25, fonction: 'chef de projet, Sahel Ingénierie', date: '2026-10-06T09:00:00.000Z' });
+    P.viserRevision(a, { nom: 'M. Zongo', fonction: 'ingénieur vérificateur, Sahel Ingénierie', observation: 'Bilans et disponibilités contrôlés.', date: '2026-10-08T15:30:00.000Z' });
+    const t = reseau25(0.6);
+    const b = MO.figerRevision(fichier(t), { indice: 'B', objet: 'Optimisation des coûts et de la prise au vent : paraboles de 0,6 m sur le bond Relais Colline – Site minier. Disponibilités inchangées.', auteur: SOUS_TRAITANT25, fonction: 'chef de projet, Sahel Ingénierie', date: '2026-11-24T10:00:00.000Z' });
+    // Retouche : disponibilités du bond Relais – Mine recopiées de l'indice A, contenu rescellé
+    const la = a.resultats.liaisons.find((l) => l.id === ID_BOND25);
+    const lb = b.resultats.liaisons.find((l) => l.id === ID_BOND25);
+    for (const k of ['dispo_ab', 'dispo_ba']) lb.valeurs[k] = la.valeurs[k];
+    b.empreinte = P.empreinteRevision(b);
+    t.revisions = [a, b];
+    CACHE25 = JSON.stringify(t);
+    return JSON.parse(CACHE25);
+  }
+  /** Empreinte imprimée en pied de page du dossier remis (indice B visé), 16 premiers caractères. */
+  const empreinte25 = () => {
+    const b = build25().revisions[1];
+    return MBV.Projet.empreinteTxt(MBV.Projet.empreinteVisee(b), true);
+  };
+  const bond25 = (api) => {
+    const l = api.link('ANT-RELAIS-2', 'ANT-MINE');
+    return l && l.state;
+  };
+  const VERIF25 = new WeakMap();
+  /** Révision : contenu intact et résultats figés identiques au recalcul (mémorisé par révision). */
+  function revisionJuste25(r) {
+    if (!VERIF25.has(r)) VERIF25.set(r, MBV.Projet.revisionIntacte(r) === true && !MBV.Moteur.comparerResultats(r.resultats, MBV.Moteur.resultatsRevision(r.projet)).length);
+    return VERIF25.get(r);
+  }
+  const revs25 = (api) => (api.topo && api.topo().revisions) || [];
+  LABS.push({
+    id: 'tp25',
+    
+    num: 'TP 25',
+    title: 'Circuit de validation d’un dossier : révisions, vérification et empreinte',
+    subtitle: 'Projet remis par un sous-traitant : deux indices, une retouche à trouver, un indice C à établir et à faire vérifier',
+    duration: '3 h',
+    tags: ['fh'],
+    mode: 'design',
+    level: 'Master / Ingénieur',
+    context:
+      '<p>Une société minière a confié à <b>Sahel Ingénierie</b> l’étude du raccordement de son site au <b>téléport</b> de l’opérateur par deux bonds FH : <b>Téléport Centre – Relais Colline</b> (25 km, 13 GHz) et <b>Relais Colline – Site minier</b> (35 km, 7 GHz), objectif de disponibilité <b>99,95 %</b>. Le sous-traitant a remis le projet avec deux <b>révisions</b> : l’indice <b>A</b>, vérifié, et l’indice <b>B</b>, une « optimisation des coûts » accompagnée d’un dossier papier. Vous êtes l’ingénieur du <b>bureau de contrôle</b> chargé de vérifier ce dossier avant la commande du matériel.</p><p>Le fichier du projet garde, pour chaque indice, le réseau <b>tel que conçu</b>, ses résultats, les méthodes de calcul et une <b>empreinte SHA-256</b> ; l’application peut <b>recalculer</b> chaque indice et comparer.</p>',
+    objectives: [
+      'Lire l’historique d’un projet : indices, objets des modifications, statuts et visas, résultats figés.',
+      'Vérifier un projet reçu : intégrité du contenu, recalcul des résultats figés, interprétation des écarts.',
+      'Comprendre ce que prouve une empreinte imprimée sur un dossier, et ce qu’elle ne prouve pas.',
+      'Corriger un projet et établir un nouvel indice, puis le faire vérifier par une autre personne.',
+    ],
+    releves: [
+      ['Statut et visas des indices A et B', '—'],
+      ['Verdict de la vérification de chaque indice', '—'],
+      ['Valeur figée et valeur recalculée de l’écart trouvé', '%'],
+      ['Indice correspondant à l’empreinte du dossier papier', '—'],
+      ['Disponibilité du bond Relais – Mine (indice B, recalculée)', '%'],
+      ['Configuration retenue et disponibilité de l’indice C', '%'],
+    ],
+    steps: [
+      {
+        title: 'Lire l’historique du projet',
+        html: '<p>Cliquez sur le <b>fond du canevas</b>, puis, dans les réglages du projet, sur <b>Révisions…</b>. Pour chaque indice, cliquez sur <b>Résultats</b> : objet des modifications, visas, empreintes, valeurs figées des deux bonds. Cliquez ensuite sur <b>Comparer</b> sur la ligne de l’indice A : la liste donne les modifications entre l’indice A et le projet ouvert.</p>',
+        question: 'Quel est le statut de chaque indice et qui l’a visé ? Qu’est-ce qui a changé entre A et B ? Que dit l’objet de l’indice B sur les disponibilités ?',
+        check: (api) => {
+          const s = api.stats();
+          return { ok: !!s.rev_resultats && !!s.rev_comparer, msg: `${s.rev_resultats ? 'Résultats consultés ✔' : 'Affichez les résultats d’un indice'} · ${s.rev_comparer ? 'comparaison faite ✔' : 'comparez l’indice A au projet'}` };
+        },
+      },
+      {
+        title: 'Vérifier le projet remis',
+        html: '<p>Dans la fenêtre des révisions, cliquez sur <b>Vérifier…</b>, puis sur <b>Vérifier le projet ouvert</b>. L’application contrôle pour chaque indice l’<b>intégrité</b> du contenu figé (empreinte), les <b>visas</b>, et <b>recalcule</b> les résultats figés avec le moteur de ce poste.</p>',
+        question: 'Quel est le verdict de chaque indice ? Le contenu de l’indice B est-il intact ? Quel écart le recalcul trouve-t-il (élément, valeur figée, valeur recalculée) ? Pourquoi le contrôle d’intégrité ne l’a-t-il pas détecté ?',
+        check: (api) => ({ ok: !!api.stats().verifier, msg: api.stats().verifier ? 'Projet vérifié ✔' : 'Lancez la vérification du projet ouvert.' }),
+      },
+      {
+        title: 'L’empreinte du dossier papier',
+        get html() {
+          return `<p>Le dossier papier remis par Sahel Ingénierie porte en pied de page : <b>Empreinte SHA-256 ${empreinte25()}…</b>. Saisissez ces caractères dans le champ <b>Empreinte d’un dossier imprimé</b> de la fenêtre de vérification.</p>`;
+        },
+        question: 'À quel indice le dossier papier correspond-il ? Que prouve cette correspondance, et que ne prouve-t-elle pas ? Que demandez-vous au sous-traitant ?',
+        check: (api) => ({ ok: !!api.stats().verif_empreinte, msg: api.stats().verif_empreinte ? 'Empreinte retrouvée ✔' : 'Saisissez l’empreinte du dossier papier dans la fenêtre de vérification.' }),
+      },
+      {
+        title: 'Le bond Relais – Mine tel que remis',
+        html: '<p>Fermez les fenêtres, sélectionnez le bond <b>ANT-RELAIS-2 ↔ ANT-MINE</b> et ouvrez l’onglet <b>Bilan de liaison</b>.</p>',
+        question: 'Relevez le RSL, la marge de la modulation de référence et la disponibilité. L’objectif de 99,95 % est-il atteint ? Combien de minutes d’interruption par an cela représente-t-il de plus que l’objectif ?',
+        check: (api) => {
+          const s = bond25(api);
+          const a = s && s.availability ? s.availability.ab : null;
+          return { ok: !!a && !!api.stats().tab_budget, msg: a ? `Disponibilité ${dispoTxt(a)}${api.stats().tab_budget ? '' : ' · ouvrez l’onglet Bilan de liaison'}` : 'Bond introuvable.' };
+        },
+      },
+      {
+        title: 'Corriger le projet',
+        html: '<p>Rétablissez une configuration qui tient l’objectif de <b>99,95 %</b> sur les deux bonds (diamètre des paraboles, puissance, modulation…). Justifiez votre choix.</p>',
+        question: 'Quelle configuration retenez-vous, avec quelle disponibilité ? Le gain de coût de l’indice B était-il acceptable ?',
+        check: (api) => {
+          const fh = api.links().filter((l) => l.medium === 'fh');
+          const ok = fh.length === 2 && fh.every((l) => l.state.availability && l.state.availability.ab.meets && l.state.availability.ba.meets);
+          const s = bond25(api);
+          return { ok, msg: s && s.availability ? `Relais – Mine : ${dispoTxt(s.availability.ab)}${ok ? ' ✔' : ' < objectif (ou autre bond hors objectif)'}` : 'Bond introuvable.' };
+        },
+      },
+      {
+        title: 'Établir l’indice C',
+        html: '<p>Ouvrez <b>Révisions…</b> : la liste des modifications depuis l’indice B est proposée comme objet. Complétez-le (motif : disponibilité de l’indice B non tenue), indiquez votre nom comme <b>auteur</b>, puis cliquez sur <b>Figer l’indice C</b>. Vérifiez ensuite le projet ouvert.</p>',
+        question: 'Quel est le verdict de l’indice C ? Pourquoi l’indice B reste-t-il dans l’historique, et pourquoi le verdict global du projet reste-t-il « non conforme » ?',
+        check: (api) => {
+          const rs = revs25(api);
+          const c = rs[rs.length - 1];
+          if (!c || c.indice !== 'C') return { ok: false, msg: 'Figez l’indice C (Révisions…).' };
+          const juste = revisionJuste25(c);
+          const lc = c.resultats.liaisons.filter((l) => l.medium === 'fh');
+          const tient = lc.length === 2 && lc.every((l) => l.valeurs.dispo_ab >= 99.95 && l.valeurs.dispo_ba >= 99.95);
+          return { ok: juste && tient && !!c.auteur, msg: `Indice C figé${c.auteur ? ` par ${c.auteur}` : ' sans auteur (indiquez votre nom)'} · ${juste ? 'contenu intact, résultats justes' : 'résultats incohérents'} · ${tient ? 'objectif tenu ✔' : 'objectif non tenu sur un bond'}` };
+        },
+      },
+      {
+        title: 'Faire vérifier l’indice C',
+        html: '<p>Demandez à un camarade (ou à l’enseignant) de jouer le <b>vérificateur</b> : dans <b>Révisions…</b>, il clique sur <b>Viser…</b> à la ligne de l’indice C, saisit son nom et une observation. L’application refuse que la même personne établisse et vérifie un indice.</p>',
+        question: 'Pourquoi le vérificateur doit-il être une autre personne ? Qu’apporterait l’approbation, et pourquoi un indice approuvé ne peut-il plus être modifié ni supprimé ?',
+        check: (api) => {
+          const rs = revs25(api);
+          const c = rs.find((r) => r.indice === 'C');
+          const stc = c ? MBV.Projet.statutRevision(c) : '';
+          const ok = stc === 'verifie' || stc === 'approuve';
+          return { ok, msg: c ? `Indice C : ${MBV.Projet.STATUT_LIBELLE[stc]}${ok ? ' ✔' : ' (visa « vérifié par » attendu)'}` : 'Figez d’abord l’indice C.' };
+        },
+      },
+    ],
+    conclusion:
+      '<p>Un dossier technique engage ceux qui le signent. Les <b>révisions</b> gardent la trace de ce qui a été remis, le <b>circuit de validation</b> impose un contrôle par une autre personne, l’<b>empreinte</b> relie un dossier papier à un indice précis du fichier, et le <b>recalcul</b> vérifie que les résultats figés sont bien ceux du réseau figé. Aucun de ces contrôles ne suffit seul : c’est leur combinaison qui permet de refuser un indice retouché avant la commande du matériel.</p>',
+    build: build25,
+  });
+
   /* --- Direct-to-Device : scénarios d'usage opérateur mobile --- */
   /**
    * Cœur d'un opérateur mobile : cœur EPC/5GC, serveur, station sol NTN (fibre) et,

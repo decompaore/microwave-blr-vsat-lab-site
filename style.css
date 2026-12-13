@@ -3828,3 +3828,19 @@ figure.f-fig figcaption {
 .jrn-courbes .jrn-mes { stroke: #0e7490; stroke-width: 1.8; }
 .jrn-courbes .jrn-mes-periode { stroke: #94a3b8; stroke-width: 1.2; }
 .jrn-courbes .jrn-mes-pt { fill: #0e7490; }
+
+/* Révisions du projet (phase 6, étape 1) */
+.revisions textarea { width: 100%; font: inherit; font-size: 12px; }
+.rev-diff { margin: 4px 0 8px 18px; padding: 0; font-size: 12px; }
+.rev-diff li { margin: 2px 0; }
+.rev-actions { white-space: nowrap; }
+.rev-statut { font-size: 11px; padding: 1px 6px; border-radius: 8px; border: 1px solid var(--border, #3a4656); white-space: nowrap; }
+.rev-etabli { color: var(--t-info, inherit); }
+.rev-verifie { color: var(--t-warn); }
+.rev-approuve { color: var(--t-ok); font-weight: 600; }
+.rev-empreinte { margin: 6px 0; line-height: 1.5; }
+.rev-empreinte code, .rev-court { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; word-break: break-all; }
+
+/* Vérification d'un projet reçu (phase 6, étape 5) */
+.verif-indice { border-left: 3px solid var(--border-2); padding: 4px 0 6px 10px; margin: 8px 0; }
+.verif-indice .data-table { margin: 4px 0; }

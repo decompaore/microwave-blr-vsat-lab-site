@@ -518,6 +518,7 @@
     updateStatusBar();
     evaluateLab();
     scheduleSessionSave();
+    if ($('#rev-resume')) planifierRevResume();
   }
   function scheduleUpdate(opts) {
     if (S.computeQueued) return;
@@ -2927,6 +2928,9 @@
       <div class="field"><label>Origine du plan (lat.)</label><div class="inline"><input type="number" id="set-lat" step="0.01" value="${num(st.refLat, REF.lat)}"><span class="unit">° N</span></div></div>
       <div class="field"><label>Origine du plan (long.)</label><div class="inline"><input type="number" id="set-lon" step="0.01" value="${num(st.refLon, REF.lon)}"><span class="unit">° E</span></div></div>
       <div class="hint small-muted">L’origine (x = 0, horizon) sert à calculer les coordonnées des stations VSAT placées sur le plan. Par défaut : Ouagadougou.</div></div>
+      <div class="section"><div class="section-title">Révisions du projet</div>
+      <div class="small-muted" id="rev-resume">…</div>
+      <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-revisions" title="Figer l’état du projet sous un indice (A, B, …) avec ses résultats, comparer, restaurer">Révisions…</button><button class="btn btn-xs" id="set-verifier" title="Contrôler un projet reçu sans l’ouvrir : intégrité des indices, signatures des visas, recalcul des résultats figés, empreinte d’un dossier imprimé">Vérifier un projet reçu…</button></div></div>
       ${propagationSettingsHtml()}
       <div class="section"><div class="section-title">Mesures de terrain</div>
       <div class="small-muted" id="mes-resume">…</div>
@@ -3060,6 +3064,9 @@
     $('#set-uit').addEventListener('click', openCartesUit);
     uitResume();
     $('#set-catalogue').addEventListener('click', openCatalogues);
+    $('#set-revisions').addEventListener('click', openRevisions);
+    $('#set-verifier').addEventListener('click', () => openVerifier());
+    revResume();
     $('#set-mesures').addEventListener('click', () => openMesures());
     $('#set-parcours').addEventListener('click', openParcours);
     $('#set-journaux').addEventListener('click', () => openJournaux());
@@ -4201,6 +4208,461 @@
       a.remove();
     }, 500);
     log('Sites exportés : ' + a.download, 'ok');
+  }
+
+  /* --- Révisions du projet (phase 6, étape 1) : indices A, B, …, projet tel que conçu et résultats figés (projet.js, moteur.js) --- */
+  const revisions = () => (Array.isArray(S.topo.revisions) ? S.topo.revisions : []);
+  const lsTexte = (k) => {
+    try {
+      return localStorage.getItem(k) || '';
+    } catch (e) {
+      return '';
+    }
+  };
+  const revStatutTxt = (r) => {
+    const st = PROJET.statutRevision(r);
+    return `<span class="rev-statut rev-${st || 'aucun'}">${esc(PROJET.STATUT_LIBELLE[st])}</span>`;
+  };
+  /* --- Signature électronique des visas (phase 6, étape 4) : vérification dans toutes les versions --- */
+  const SIG_ETAT = new WeakMap(); // visa → 'valide' | 'invalide'
+  const sigSubtle = () => (window.crypto && window.crypto.subtle) || null;
+  /** Vérifie les signatures des visas du projet (mémorisées par visa) ; rend les visas dont la signature est invalide. */
+  async function verifierSignatures() {
+    const sub = sigSubtle();
+    const invalides = [];
+    if (!sub) return invalides;
+    for (const r of revisions())
+      for (let i = 0; i < (r.visas || []).length; i++) {
+        const v = r.visas[i];
+        if (!v.signature) continue;
+        if (!SIG_ETAT.has(v)) SIG_ETAT.set(v, await PROJET.verifierVisa(r, i, sub));
+        if (SIG_ETAT.get(v) === 'invalide') invalides.push({ r, v });
+      }
+    return invalides;
+  }
+  const cleTxt = (id) => PROJET.empreinteTxt(id, true);
+  /** Signature d'un visa, lisible. */
+  function sigTxt(v) {
+    if (!v.signature) return '<small class="small-muted">non signé</small>';
+    const e = SIG_ETAT.get(v);
+    if (e === 'valide') return `<span class="t-ok">✔ signé</span><br><small>clé ${esc(cleTxt(v.signature.id))}</small>`;
+    if (e === 'invalide') return '<span class="t-err">✗ signature invalide</span>';
+    return '<small class="small-muted">vérification…</small>';
+  }
+  /** Après vérification des signatures : liste et détail de la fenêtre des révisions redessinés. */
+  function revRafraichirSignatures() {
+    if (!revisions().some((r) => (r.visas || []).some((v) => v.signature && !SIG_ETAT.has(v)))) return Promise.resolve();
+    return verifierSignatures().then(() => {
+      if ($('#rev-liste')) revListe();
+      const d = $('#rev-detail');
+      const r = d && d.dataset.vue === 'resultats' && revisions().find((x) => x.indice === d.dataset.indice);
+      if (r) revResultats(r);
+    });
+  }
+  /** Projet chargé : signatures invalides signalées dans le journal. */
+  function revSignaturesApresChargement() {
+    if (!revisions().some((r) => (r.visas || []).some((v) => v.signature))) return;
+    verifierSignatures().then((inv) => {
+      for (const { r, v } of inv) log(`Révision ${r.indice} : la signature électronique du visa « ${PROJET.ROLE_LIBELLE[v.role].toLowerCase()} ${v.nom} » est invalide (visa, visas précédents ou contenu modifiés après la signature).`, 'warn');
+    });
+  }
+  let SIGN = null; // version enseignant : clé de signature du poste (créer, signer)
+  
+  /** Empreintes d'une révision (phase 6, étape 3) : contenu scellé (vérifié) et indice visé. */
+  function revEmpreinteHtml(r) {
+    const ok = PROJET.revisionIntacte(r);
+    const etat = ok === true ? '<span class="t-ok">contenu intact</span>' : ok === false ? '<span class="t-err">contenu modifié en dehors de l’application : la révision ne fait plus foi</span>' : '<span class="t-warn">révision sans empreinte</span>';
+    return `<div class="rev-empreinte small-muted">Empreinte du contenu (SHA-256) : <code>${esc(PROJET.empreinteTxt(r.empreinte || PROJET.empreinteRevision(r)))}</code> · ${etat}<br>Empreinte de l’indice visé : <code>${esc(PROJET.empreinteTxt(PROJET.empreinteVisee(r)))}</code></div>`;
+  }
+  /** Visas d'une révision (circuit de validation, phase 6, étape 2). */
+  function revVisasHtml(r) {
+    const v = r.visas || [];
+    if (!v.length) return '<p class="small-muted">Aucun visa.</p>';
+    return `<table class="data-table"><thead><tr><th>Visa</th><th>Nom · fonction</th><th>Date</th><th>Observation</th><th>Signature électronique</th></tr></thead><tbody>${v.map((x) => `<tr><td>${esc(PROJET.ROLE_LIBELLE[x.role])}</td><td>${esc(x.nom)}${x.fonction ? `<br><small>${esc(x.fonction)}</small>` : ''}</td><td><small>${esc(revDate(x.date))}</small></td><td><small>${esc(x.observation || '')}</small></td><td class="rev-sig">${sigTxt(x)}</td></tr>`).join('')}</tbody></table>`;
+  }
+  const revDate = (iso) => {
+    const d = new Date(iso);
+    return Number.isFinite(d.getTime()) ? d.toLocaleDateString('fr-FR') + ' ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '—';
+  };
+  /** Dernière révision et modifications faites depuis (réseau tel que conçu : pannes et coupures n'y figurent jamais). */
+  function revEtat() {
+    return MBV.Moteur.etatRevisions(serialize());
+  }
+  let revMinuterie = 0;
+  /** Résumé des révisions recalculé après 300 ms sans modification (réglages du projet affichés). */
+  function planifierRevResume() {
+    clearTimeout(revMinuterie);
+    revMinuterie = setTimeout(revResume, 300);
+  }
+  function revResume() {
+    const box = $('#rev-resume');
+    if (!box) return;
+    const revs = revisions();
+    if (!revs.length) return void (box.textContent = 'Aucune révision figée : le projet n’a pas encore d’indice.');
+    const e = revEtat();
+    const d = e.derniere;
+    const n = e.differences.length;
+    box.innerHTML = `Indice <b>${esc(d.indice)}</b> du ${esc(revDate(d.date))}${d.auteur ? ' (' + esc(d.auteur) + ')' : ''}, ${esc(PROJET.STATUT_LIBELLE[PROJET.statutRevision(d)])} · ${n ? `<span class="t-warn">${n} modification${n > 1 ? 's' : ''} non figée${n > 1 ? 's' : ''}</span>` : '<span class="t-ok">aucune modification depuis</span>'}.`;
+  }
+  /** Valeurs d'une liaison figée, lisibles (une ligne par sens). */
+  function revValeursHtml(l) {
+    const v = l.valeurs || {};
+    const sens = { ab: 'A → B', ba: 'B → A', dl: 'descendant', ul: 'montant', aller: 'aller', retour: 'retour' };
+    const lignes = [];
+    for (const [k, t] of Object.entries(sens)) {
+      const p = [];
+      if (v['rsl_' + k] !== undefined) p.push(`RSL ${fmt(v['rsl_' + k], 1)} dBm`);
+      if (v['esn0_' + k] !== undefined) p.push(`Es/N0 ${fmt(v['esn0_' + k], 1)} dB`);
+      if (v['marge_' + k] !== undefined && v['marge_' + k] !== null) p.push(`marge ${fmt(v['marge_' + k], 1)} dB`);
+      if (v['modulation_' + k]) p.push(esc(v['modulation_' + k]));
+      if (v['modcod_' + k]) p.push(esc(v['modcod_' + k]));
+      if (v['debit_' + k] !== undefined && v['debit_' + k] !== null) p.push(`${fmt(v['debit_' + k], 0)} Mbit/s`);
+      if (v['dispo_' + k] !== undefined && v['dispo_' + k] !== null) p.push(`disponibilité ${fmt(v['dispo_' + k], 4)} %`);
+      if (p.length) lignes.push(`<small>${t} :</small> ${p.join(' · ')}`);
+    }
+    if (v.rtt !== undefined && v.rtt !== null) lignes.push(`<small>RTT</small> ${fmt(v.rtt, 0)} ms`);
+    if (v.cn !== undefined && v.cn !== null) lignes.push(`<small>C/N</small> ${fmt(v.cn, 1)} dB`);
+    return lignes.join('<br>') || '—';
+  }
+  const REV_STATUT = { optimal: ['ok', 'optimale'], degraded: ['warn', 'dégradée'], down: ['err', 'coupée'], ok: ['ok', 'assuré'], partial: ['warn', 'partiel'] };
+  const revStatut = (st) => {
+    const x = REV_STATUT[st] || ['', st || '—'];
+    return `<span class="t-${x[0]}">${esc(x[1])}</span>`;
+  };
+  function openRevisions() {
+    if (S.examActive) return toast('Examen en cours : les révisions du projet ne sont pas disponibles.', 'warn');
+    const revs = revisions();
+    const e = revEtat();
+    const indice = PROJET.indiceSuivant(revs);
+    let auteur = (S.topo.settings.projet && S.topo.settings.projet.auteur) || '';
+    try {
+      auteur = auteur || localStorage.getItem('mbv-auteur') || '';
+    } catch (err) {
+      /* stockage indisponible */
+    }
+    const objet = revs.length ? PROJET.texteDifferences(e.differences).join('\n') : 'Première émission.';
+    const fonction = lsTexte('mbv-fonction');
+    const plein = revs.length >= PROJET.REVISIONS_MAX;
+    openDialog(
+      'Révisions du projet',
+      `<div class="mnt revisions">
+      <p>Une <b>révision</b> fige l’état du projet sous un <b>indice</b> (A, B, C…) : le réseau <b>tel que conçu</b> (pannes simulées réparées, coupures retirées, ciel clair), ses <b>résultats principaux</b>, la version du moteur et les méthodes de calcul, avec la date, l’auteur et l’objet des modifications. Les révisions sont enregistrées <b>dans le fichier du projet</b> et ne changent plus ensuite : elles gardent la trace de ce qui a été remis.</p>
+      <div class="calc-group-title">${revs.length ? `Modifications depuis l’indice ${esc(e.derniere.indice)}` : 'Nouvelle révision'}</div>
+      ${revs.length ? (e.differences.length ? `<ul class="rev-diff">${PROJET.texteDifferences(e.differences, 15).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="small-muted">Aucune modification du réseau tel que conçu depuis cette révision.</p>') : ''}
+      ${
+        plein
+          ? `<p class="t-warn">Nombre maximal de révisions atteint (${PROJET.REVISIONS_MAX}).</p>`
+          : `<div class="field"><label for="rev-auteur">Auteur</label><input type="text" id="rev-auteur" value="${esc(auteur)}" maxlength="120"></div>
+      <div class="field"><label for="rev-fonction">Fonction</label><input type="text" id="rev-fonction" value="${esc(fonction)}" maxlength="120" placeholder="ex. ingénieur radio, bureau d’études"></div>
+      <div class="field"><label for="rev-objet">Objet des modifications</label><textarea id="rev-objet" rows="4" maxlength="4000">${esc(objet)}</textarea></div>
+      <div id="rev-signer-zone"></div>
+      <div class="inline"><button class="btn btn-xs btn-accent" id="rev-figer">Figer l’indice ${esc(indice)}</button><span class="small-muted" id="rev-msg"></span></div>`
+      }
+      <div id="sig-cle" class="sig-cle" style="margin-top:10px"></div>
+      <div class="calc-group-title" style="margin-top:12px">Révisions du projet (${revs.length})</div>
+      <div class="inline" style="margin:4px 0"><button class="btn btn-xs" id="rev-verifier" title="Intégrité, signatures et recalcul de chaque indice de ce projet, ou d’un projet reçu">Vérifier…</button></div>
+      <div id="rev-liste"></div>
+      <div id="rev-detail" style="margin-top:10px"></div></div>`,
+      [{ label: 'Fermer', cls: 'btn-accent', action: revResume }]
+    );
+    $('#rev-verifier').addEventListener('click', () => openVerifier());
+    if ($('#rev-figer')) $('#rev-figer').addEventListener('click', () => figerRevision($('#rev-objet').value, $('#rev-auteur').value, $('#rev-fonction').value));
+    revListe();
+    if (SIGN) SIGN.afficher();
+    revRafraichirSignatures();
+  }
+  async function figerRevision(objet, auteur, fonction) {
+    if (lockedMsg()) return;
+    const ob = String(objet || '').trim();
+    if (!ob) return void ($('#rev-msg').innerHTML = '<span class="t-err">Indiquez l’objet des modifications.</span>');
+    const revs = revisions();
+    if (revs.length && !revEtat().differences.length && !confirm('Aucune modification depuis la dernière révision. Figer quand même un nouvel indice ?')) return;
+    const indice = PROJET.indiceSuivant(revs);
+    const cle = SIGN && SIGN.coche('#rev-signer-zone') ? await SIGN.cle() : null;
+    const rev = MBV.Moteur.figerRevision(serialize(), { indice, objet: ob, auteur: cle ? cle.nom : String(auteur || '').trim(), fonction: cle ? cle.fonction || '' : String(fonction || '').trim() });
+    if (cle)
+      try {
+        await SIGN.signer(rev, cle);
+      } catch (e) {
+        return void ($('#rev-msg').innerHTML = `<span class="t-err">Signature impossible : ${esc(e.message)}.</span>`);
+      }
+    pushHistory();
+    S.topo.revisions = revs.concat(rev);
+    try {
+      if (rev.auteur) localStorage.setItem('mbv-auteur', rev.auteur);
+      if (rev.visas[0] && rev.visas[0].fonction) localStorage.setItem('mbv-fonction', rev.visas[0].fonction);
+    } catch (e) {
+      /* stockage indisponible */
+    }
+    stat('rev_figer');
+    if (cle) stat('rev_signer');
+    log(`Révision ${indice} figée (${rev.resultats.liaisons.length} liaison(s) radio, ${rev.resultats.services.length} service(s))${cle ? ', visa « établi par » signé électroniquement' : ''}.`, 'ok');
+    openRevisions();
+    revResume();
+  }
+  function revListe() {
+    const box = $('#rev-liste');
+    if (!box) return;
+    const revs = revisions();
+    if (!revs.length) return void (box.innerHTML = '<p class="small-muted">Aucune révision figée.</p>');
+    let h = '<table class="data-table rev-table"><thead><tr><th>Indice</th><th>Date · auteur</th><th>Statut</th><th>Objet</th><th>Liaisons</th><th></th></tr></thead><tbody>';
+    for (let i = revs.length - 1; i >= 0; i--) {
+      const r = revs[i];
+      const L = r.resultats.liaisons;
+      const nb = (st) => L.filter((l) => l.statut === st).length;
+      const etat = [nb('optimal') && `${nb('optimal')} optimale(s)`, nb('degraded') && `<span class="t-warn">${nb('degraded')} dégradée(s)</span>`, nb('down') && `<span class="t-err">${nb('down')} coupée(s)</span>`].filter(Boolean).join(', ');
+      const ob = r.objet.split('\n');
+      const intacte = PROJET.revisionIntacte(r);
+      h += `<tr data-i="${i}"><td><b>${esc(r.indice)}</b><br><small class="rev-court${intacte === false ? ' t-err' : ''}" title="Empreinte du contenu (SHA-256)${intacte === false ? ' : contenu modifié en dehors de l’application' : ''}">${esc((r.empreinte || '').slice(0, 8) || '—')}${intacte === false ? ' ✗' : ''}</small></td><td><small>${esc(revDate(r.date))}${r.auteur ? '<br>' + esc(r.auteur) : ''}<br>moteur ${esc(r.moteur || '?')}</small></td><td>${revStatutTxt(r)}</td><td><small>${esc(ob.slice(0, 3).join(' · '))}${ob.length > 3 ? ` · … (${ob.length - 3} autre(s))` : ''}</small></td><td><small>${L.length}${etat ? ' : ' + etat : ''}</small></td><td class="rev-actions"><button class="btn btn-xs rev-voir">Résultats</button> <button class="btn btn-xs rev-comparer" title="Modifications entre cette révision et le projet actuel">Comparer</button> <button class="btn btn-xs rev-exporter" title="Enregistrer le projet de cette révision (.json)">Exporter</button> <button class="btn btn-xs rev-restaurer" title="Remplacer le projet actuel par celui de cette révision (les révisions sont gardées ; annulable)">Restaurer</button>${PROJET.roleSuivant(r) ? ` <button class="btn btn-xs rev-viser" title="Ajouter le visa suivant du circuit de validation">Viser…</button>` : ''}${i === revs.length - 1 && PROJET.statutRevision(r) !== 'approuve' ? ' <button class="btn btn-xs btn-ghost rev-suppr" title="Supprimer la dernière révision (annulable)" aria-label="Supprimer la dernière révision">✕</button>' : ''}</td></tr>`;
+    }
+    box.innerHTML = h + '</tbody></table>';
+    const de = (b) => revs[Number(b.closest('tr').dataset.i)];
+    $$('.rev-voir', box).forEach((b) => b.addEventListener('click', () => revResultats(de(b))));
+    $$('.rev-comparer', box).forEach((b) => b.addEventListener('click', () => revComparer(de(b))));
+    $$('.rev-exporter', box).forEach((b) => b.addEventListener('click', () => revExporter(de(b))));
+    $$('.rev-restaurer', box).forEach((b) => b.addEventListener('click', () => revRestaurer(de(b))));
+    $$('.rev-viser', box).forEach((b) => b.addEventListener('click', () => revViser(de(b))));
+    $$('.rev-suppr', box).forEach((b) =>
+      b.addEventListener('click', () => {
+        if (lockedMsg()) return;
+        const r = de(b);
+        if (!confirm(`Supprimer la révision ${r.indice} ? (Modifier › Annuler la rétablit.)`)) return;
+        pushHistory();
+        const reste = revisions().slice(0, -1);
+        if (reste.length) S.topo.revisions = reste;
+        else delete S.topo.revisions;
+        log(`Révision ${r.indice} supprimée.`, 'warn');
+        openRevisions();
+        revResume();
+      })
+    );
+  }
+  function revResultats(r) {
+    const box = $('#rev-detail');
+    stat('rev_resultats');
+    let h = `<div class="calc-group-title">Circuit de validation de l’indice ${esc(r.indice)} : ${revStatutTxt(r)}</div>${revVisasHtml(r)}${revEmpreinteHtml(r)}<div class="calc-group-title">Résultats figés de l’indice ${esc(r.indice)} (réseau tel que conçu, ciel clair)</div>`;
+    h += r.resultats.liaisons.length ? `<table class="data-table"><thead><tr><th>Liaison</th><th>État</th><th>Débit</th><th>Valeurs par sens</th></tr></thead><tbody>${r.resultats.liaisons.map((l) => `<tr><td>${esc(l.nom)}${Number.isFinite(l.distanceKm) ? `<br><small>${fmt(l.distanceKm, 2)} km</small>` : ''}</td><td>${revStatut(l.statut)}</td><td class="num">${l.debitMbps === null ? '—' : fmt(l.debitMbps, 0) + ' Mbit/s'}</td><td>${revValeursHtml(l)}</td></tr>`).join('')}</tbody></table>` : '<p class="small-muted">Aucune liaison radio.</p>';
+    if (r.resultats.services.length) h += `<table class="data-table" style="margin-top:6px"><thead><tr><th>Service</th><th>État</th><th>Débit écoulé</th><th>RTT</th></tr></thead><tbody>${r.resultats.services.map((f) => `<tr><td>${esc(f.nom)}</td><td>${revStatut(f.statut)}</td><td class="num">${f.debitMbps === null ? '—' : fmt(f.debitMbps, 1) + ' Mbit/s'}</td><td class="num">${f.rttMs === null ? '—' : fmt(f.rttMs, 1) + ' ms'}</td></tr>`).join('')}</tbody></table>`;
+    h += `<p class="small-muted">Moteur ${esc(r.moteur || '?')} · ${esc(Object.entries(r.methodes || {}).slice(0, 4).map(([, v]) => v).join(' ; '))}…</p>`;
+    box.innerHTML = h;
+    box.dataset.vue = 'resultats';
+    box.dataset.indice = r.indice;
+  }
+  /** Formulaire du visa suivant (établi, vérifié, approuvé) ; une révision approuvée est verrouillée. */
+  function revViser(r) {
+    if (lockedMsg()) return;
+    const role = PROJET.roleSuivant(r);
+    if (!role) return;
+    const etabli = (r.visas || [])[0];
+    $('#rev-detail').innerHTML = `<div class="calc-group-title">Visa de l’indice ${esc(r.indice)} : ${esc(PROJET.ROLE_LIBELLE[role].toLowerCase())}</div>
+      ${revVisasHtml(r)}
+      <p class="small-muted">${role === 'approuve' ? 'Une fois approuvée, la révision ne peut plus être visée ni supprimée : elle fait foi.' : role === 'verifie' ? `Le vérificateur contrôle les hypothèses et les résultats ; il doit être une autre personne que celle qui a établi la révision${etabli ? ` (${esc(etabli.nom)})` : ''}.` : 'Visa de la personne qui a établi la révision.'}</p>
+      <div class="field"><label for="rev-v-nom">Nom</label><input type="text" id="rev-v-nom" maxlength="120"></div>
+      <div class="field"><label for="rev-v-fonction">Fonction</label><input type="text" id="rev-v-fonction" maxlength="120"></div>
+      <div class="field"><label for="rev-v-obs">Observation</label><textarea id="rev-v-obs" rows="2" maxlength="2000" placeholder="facultative : réserves, points à reprendre"></textarea></div>
+      <div id="rev-v-signer-zone"></div>
+      <div class="inline"><button class="btn btn-xs btn-accent" id="rev-v-ok">${esc(PROJET.ROLE_LIBELLE[role])} : viser l’indice ${esc(r.indice)}</button><span class="small-muted" id="rev-v-msg"></span></div>`;
+    $('#rev-detail').dataset.vue = 'viser';
+    if (SIGN) SIGN.cle().then((c) => SIGN.zone('#rev-v-signer-zone', '#rev-v-nom', '#rev-v-fonction', 'Signer ce visa avec ma clé', c)).catch(() => {});
+    $('#rev-v-ok').addEventListener('click', async () => {
+      const cle = SIGN && SIGN.coche('#rev-v-signer-zone') ? await SIGN.cle() : null;
+      const v = { nom: cle ? cle.nom : $('#rev-v-nom').value, fonction: cle ? cle.fonction : $('#rev-v-fonction').value, observation: $('#rev-v-obs').value, idCle: cle ? cle.id : undefined };
+      const essai = JSON.parse(JSON.stringify(r));
+      const err = PROJET.viserRevision(essai, v);
+      if (err) return void ($('#rev-v-msg').innerHTML = `<span class="t-err">${esc(err)}</span>`);
+      if (cle)
+        try {
+          await SIGN.signer(essai, cle);
+          stat('rev_signer');
+        } catch (e) {
+          return void ($('#rev-v-msg').innerHTML = `<span class="t-err">Signature impossible : ${esc(e.message)}.</span>`);
+        }
+      pushHistory();
+      r.visas = essai.visas;
+      stat('rev_viser');
+      log(`Révision ${r.indice} : ${PROJET.ROLE_LIBELLE[role].toLowerCase()} ${essai.visas[essai.visas.length - 1].nom}${cle ? ', signé électroniquement' : ''}${role === 'approuve' ? ' (révision approuvée, verrouillée)' : ''}.`, 'ok');
+      revResume();
+      revListe();
+      revResultats(r);
+      revRafraichirSignatures();
+    });
+  }
+  /* --- Vérification d'un projet reçu (phase 6, étape 5) : toutes versions, sans charger le projet --- */
+  const CLES_CONNUES = 'mbv-cles-connues';
+  /** Clés publiques connues de ce poste (nom, fonction, identifiant), importées depuis les fichiers exportés par l'application. */
+  function clesConnues() {
+    try {
+      const l = JSON.parse(localStorage.getItem(CLES_CONNUES) || '[]');
+      return Array.isArray(l) ? l.filter((k) => k && /^[0-9a-f]{32}$/.test(k.id) && typeof k.nom === 'string') : [];
+    } catch (e) {
+      return [];
+    }
+  }
+  function enregistrerCles(l) {
+    try {
+      localStorage.setItem(CLES_CONNUES, JSON.stringify(l));
+    } catch (e) {
+      toast('Stockage du navigateur indisponible : clés gardées le temps de la session.', 'warn');
+    }
+  }
+  const VERIF_VERDICT = { conforme: ['t-ok', '✔ conforme'], 'a-examiner': ['t-warn', '! à examiner'], 'non-conforme': ['t-err', '✗ non conforme'], illisible: ['t-err', '✗ fichier illisible'] };
+  const VERIF_SIGNE = { valide: '<span class="t-ok">✔ signature valide</span>', invalide: '<span class="t-err">✗ signature invalide</span>', 'non vérifiée': '<span class="t-warn">signature non vérifiée</span>' };
+  const verifVal = (v) => (v === null || v === undefined ? '—' : typeof v === 'number' ? String(v).replace('.', ',') : String(v));
+  /** Rapport de vérification (MBV.Moteur.verifierProjet) en HTML. */
+  function verifHtml(r, nom) {
+    const [cls, txt] = VERIF_VERDICT[r.verdict];
+    let h = `<div class="calc-group-title">${esc(nom)} : <span class="${cls}">${txt}</span></div>`;
+    if (r.verdict === 'illisible') return h + `<p class="t-err">${esc(r.erreur)}</p>`;
+    h += `<p class="small-muted">« ${esc(r.fichier.titre)} » · format ${esc(String(r.fichier.version))}${r.fichier.application && r.fichier.application.moteur ? ` · enregistré par le moteur ${esc(r.fichier.application.moteur)}` : ''} · vérifié par le moteur ${esc(r.moteur)} de ce poste.</p>`;
+    for (const a of r.avertissements) h += `<p class="t-warn">! ${esc(a)}</p>`;
+    if (r.ecartees) h += `<p class="t-err">✗ ${r.ecartees} révision(s) écartée(s) à la lecture (illisibles ou hors d’ordre).</p>`;
+    if (!r.revisions.length) h += '<p class="small-muted">Aucune révision : rien n’est figé ni visé dans ce projet.</p>';
+    for (const x of r.revisions.slice().reverse()) {
+      const [c2, t2] = VERIF_VERDICT[x.verdict];
+      h += `<div class="verif-indice"><b>Indice ${esc(x.indice)}</b> · ${esc(PROJET.STATUT_LIBELLE[x.statut])} · ${esc(revDate(x.date))} : <span class="${c2}">${t2}</span>
+        <div class="rev-empreinte"><small>Indice visé : <code>${esc(PROJET.empreinteTxt(x.empreinteVisee))}</code><br>Contenu figé : ${x.empreinte ? `<code>${esc(PROJET.empreinteTxt(x.empreinte))}</code> · ${x.intacte ? '<span class="t-ok">intact</span>' : '<span class="t-err">modifié</span>'}` : '<span class="t-warn">sans empreinte</span>'}</small></div>`;
+      if (x.visas.length) h += `<table class="data-table"><thead><tr><th>Visa</th><th>Nom</th><th>Date</th><th>Signature électronique</th></tr></thead><tbody>${x.visas.map((v) => `<tr><td>${esc(PROJET.ROLE_LIBELLE[v.role])}</td><td>${esc(v.nom)}${v.fonction ? `<br><small>${esc(v.fonction)}</small>` : ''}</td><td><small>${esc(revDate(v.date))}</small></td><td>${v.signature ? `${VERIF_SIGNE[v.signature]}<br><small>clé ${esc(PROJET.empreinteTxt(v.cle, true))}${v.reconnue ? ` · <span class="${v.nomConcorde ? 't-ok' : 't-err'}">clé de ${esc(v.reconnue)}</span>` : ' · clé inconnue de ce poste'}</small>` : '<small class="small-muted">non signé</small>'}</td></tr>`).join('')}</tbody></table>`;
+      else h += '<p class="small-muted">Aucun visa.</p>';
+      if (x.recalcul) {
+        const rc = x.recalcul;
+        h += `<p><b>Recalcul</b> : ${rc.ecarts.length ? `<span class="${x.problemes.some((p) => /écart/.test(p)) ? 't-err' : 't-warn'}">${rc.ecarts.length} écart(s)</span>` : '<span class="t-ok">résultats identiques aux valeurs figées</span>'}${rc.memeMoteur ? '' : ` · moteur ${esc(x.moteur)} → ${esc(r.moteur)}`}${rc.methodesChangees.length ? ` · méthodes changées : ${esc(rc.methodesChangees.join(', '))}` : ''}</p>`;
+        if (rc.ecarts.length) h += `<table class="data-table"><thead><tr><th>Élément</th><th>Valeur</th><th>Figée</th><th>Recalculée</th></tr></thead><tbody>${rc.ecarts.slice(0, 30).map((e) => `<tr><td>${esc(e.quoi + ' ' + e.nom)}</td><td>${esc(e.cle || '—')}</td><td>${esc(verifVal(e.fige))}</td><td>${esc(verifVal(e.calcule))}</td></tr>`).join('')}</tbody></table>${rc.ecarts.length > 30 ? `<p class="small-muted">… et ${rc.ecarts.length - 30} autre(s).</p>` : ''}`;
+        for (const a of rc.avertissements) h += `<p class="t-warn"><small>! ${esc(a)}</small></p>`;
+      }
+      for (const p of x.problemes) h += `<p class="t-err">✗ ${esc(p)}</p>`;
+      for (const p of x.remarques) h += `<p class="t-warn">! ${esc(p)}</p>`;
+      h += '</div>';
+    }
+    if (r.projet) h += `<p><b>Projet</b> : ${r.projet.derniere ? (r.projet.modifications ? `${r.projet.modifications} modification(s) depuis l’indice ${esc(r.projet.derniere)}` : `identique à l’indice ${esc(r.projet.derniere)}`) : 'aucun indice'}<br><small>Empreinte du projet tel que conçu : <code>${esc(PROJET.empreinteTxt(r.projet.empreinte))}</code></small></p>`;
+    if (r.projet && r.projet.modifications) h += `<ul class="rev-diff">${r.projet.texte.slice(0, 15).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`;
+    return h;
+  }
+  let VERIF = null; // dernier rapport : { nom, rapport }
+  function verifClesHtml() {
+    const l = clesConnues();
+    return l.length ? `<table class="data-table"><tbody>${l.map((k, i) => `<tr><td>${esc(k.nom)}${k.fonction ? ` <small>(${esc(k.fonction)})</small>` : ''}</td><td><code>${esc(PROJET.empreinteTxt(k.id, true))}</code></td><td><button class="btn btn-xs btn-ghost verif-cle-suppr" data-i="${i}" title="Oublier cette clé">✕</button></td></tr>`).join('')}</tbody></table>` : '<p class="small-muted">Aucune clé connue : les signatures se vérifient quand même, mais sans le nom de la personne à qui appartient la clé.</p>';
+  }
+  function verifCherche() {
+    const box = $('#verif-emp-res');
+    const t = $('#verif-emp').value;
+    if (!box) return;
+    if (!t.trim()) return void (box.innerHTML = '');
+    if (!PROJET.lireEmpreinteSaisie(t)) return void (box.innerHTML = '<span class="t-err">Empreinte illisible : 8 à 64 caractères hexadécimaux (0-9, a-f).</span>');
+    if (!VERIF) return void (box.innerHTML = '<span class="small-muted">Vérifiez d’abord un projet.</span>');
+    const res = MBV.Moteur.chercherEmpreinte(VERIF.rapport, t);
+    if (res.length) stat('verif_empreinte');
+    box.innerHTML = res.length ? `<span class="t-ok">✔ Correspond à : ${esc(res.map((x) => `${x.genre === 'projet (dossier de travail)' ? 'projet tel que conçu (document de travail)' : x.genre}${x.indice ? ` de l’indice ${x.indice} (${PROJET.STATUT_LIBELLE[x.statut]})` : ''}`).join(' ; '))}</span>` : `<span class="t-err">✗ Aucune empreinte de « ${esc(VERIF.nom)} » ne commence ainsi : le dossier imprimé ne correspond à aucun indice de ce projet.</span>`;
+  }
+  async function verifLancer(json, nom) {
+    const box = $('#verif-rapport');
+    box.innerHTML = '<p class="small-muted">Vérification en cours (signatures, recalcul de chaque indice)…</p>';
+    await new Promise((ok) => setTimeout(ok, 20));
+    let r;
+    try {
+      r = await MBV.Moteur.verifierProjet(json, { subtle: sigSubtle(), cles: clesConnues() });
+    } catch (e) {
+      r = { verdict: 'illisible', erreur: e.message, revisions: [], avertissements: [] };
+    }
+    VERIF = { nom, rapport: r, json };
+    stat('verifier');
+    if (!$('#verif-rapport')) return;
+    box.innerHTML = verifHtml(r, nom);
+    log(`Vérification de « ${nom} » : ${VERIF_VERDICT[r.verdict][1].replace(/^\S+ /, '')}${r.revisions.length ? ` (${r.revisions.length} indice(s))` : ''}.`, r.verdict === 'conforme' ? 'ok' : 'warn');
+    verifCherche();
+  }
+  /** Fenêtre « Vérifier un projet reçu » : ne charge ni ne modifie aucun projet. */
+  function openVerifier() {
+    if (S.examActive) return toast('Examen en cours : la vérification de projets n’est pas disponible.', 'warn');
+    VERIF = null;
+    openDialog(
+      'Vérifier un projet reçu',
+      `<div class="mnt revisions">
+      <p>Contrôle un projet <b>sans l’ouvrir sur le canevas</b> ni le modifier. Pour chaque indice : <b>intégrité</b> du contenu figé (empreinte SHA-256), <b>signatures électroniques</b> des visas (et nom de la personne si sa clé est connue de ce poste), <b>recalcul</b> des résultats figés par le moteur de ce poste. Utile pour un dossier reçu d’un bureau d’études, d’un sous-traitant ou d’un élève.</p>
+      <div class="inline" style="flex-wrap:wrap;gap:6px"><button class="btn btn-xs btn-accent" id="verif-fichier">Choisir un projet (.json)…</button><input type="file" id="verif-file" accept=".json" hidden><button class="btn btn-xs" id="verif-ouvert">Vérifier le projet ouvert</button></div>
+      <div class="field" style="margin-top:8px"><label for="verif-emp">Empreinte d’un dossier imprimé</label><input type="text" id="verif-emp" maxlength="100" placeholder="ex. 2d71 1642 b726 b044 (8 caractères au moins)"></div>
+      <div id="verif-emp-res" class="small"></div>
+      <div id="verif-rapport" style="margin-top:10px"></div>
+      <div class="calc-group-title" style="margin-top:12px">Clés publiques connues de ce poste</div>
+      <div id="verif-cles"></div>
+      <div class="inline"><button class="btn btn-xs" id="verif-cle-import" title="Fichiers .json exportés par « Exporter ma clé publique »">Importer des clés publiques…</button><input type="file" id="verif-cle-file" accept=".json" multiple hidden><span class="small-muted" id="verif-cle-msg"></span></div></div>`,
+      [{ label: 'Fermer', cls: 'btn-accent' }]
+    );
+    const majCles = () => {
+      $('#verif-cles').innerHTML = verifClesHtml();
+      document.querySelectorAll('.verif-cle-suppr').forEach((b) =>
+        b.addEventListener('click', () => {
+          const l = clesConnues();
+          l.splice(+b.dataset.i, 1);
+          enregistrerCles(l);
+          majCles();
+        })
+      );
+    };
+    majCles();
+    $('#verif-fichier').addEventListener('click', () => $('#verif-file').click());
+    $('#verif-file').addEventListener('change', async (ev) => {
+      const f = ev.target.files[0];
+      ev.target.value = '';
+      if (!f) return;
+      let json = null;
+      try {
+        json = JSON.parse((await f.text()).replace(/^\uFEFF/, ''));
+      } catch (e) {
+        return void ($('#verif-rapport').innerHTML = verifHtml({ verdict: 'illisible', erreur: 'Fichier JSON illisible : ' + e.message }, f.name));
+      }
+      verifLancer(json, f.name);
+    });
+    $('#verif-ouvert').addEventListener('click', () => verifLancer(serialize(), S.topo.settings.title || 'projet ouvert'));
+    $('#verif-emp').addEventListener('input', verifCherche);
+    $('#verif-cle-import').addEventListener('click', () => $('#verif-cle-file').click());
+    $('#verif-cle-file').addEventListener('change', async (ev) => {
+      const l = clesConnues();
+      let n = 0;
+      const refus = [];
+      for (const f of ev.target.files) {
+        let k = null;
+        try {
+          k = PROJET.lireClePublique(JSON.parse((await f.text()).replace(/^\uFEFF/, '')));
+        } catch (e) {
+          k = null;
+        }
+        if (!k) refus.push(f.name);
+        else if (!l.some((x) => x.id === k.id)) (l.push(k), n++);
+      }
+      ev.target.value = '';
+      enregistrerCles(l);
+      $('#verif-cle-msg').innerHTML = `${n} clé(s) ajoutée(s)${refus.length ? ` · <span class="t-err">non reconnue(s) : ${esc(refus.join(', '))}</span>` : ''}`;
+      majCles();
+      if (VERIF && n) verifLancer(VERIF.json || serialize(), VERIF.nom);
+    });
+  }
+  function revComparer(r) {
+    stat('rev_comparer');
+    $('#rev-detail').dataset.vue = 'comparer';
+    const d = MBV.Projet.differences(MBV.Moteur.normaliser(r.projet), MBV.Moteur.normaliser(serialize()));
+    $('#rev-detail').innerHTML = `<div class="calc-group-title">Modifications entre l’indice ${esc(r.indice)} et le projet actuel</div>${d.length ? `<ul class="rev-diff">${PROJET.texteDifferences(d, 60).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="small-muted">Aucune : le projet actuel est celui de cette révision.</p>'}`;
+  }
+  function revExporter(r) {
+    telechargerTexte(`${nomFichierProjet()}-indice-${r.indice}.json`, JSON.stringify(r.projet, null, 2), 'application/json');
+    log(`Projet de la révision ${r.indice} exporté.`, 'ok');
+  }
+  function revRestaurer(r) {
+    if (lockedMsg()) return;
+    if (!confirm(`Remplacer le projet actuel par celui de la révision ${r.indice} ? Les révisions sont gardées ; Modifier › Annuler revient en arrière.`)) return;
+    pushHistory();
+    const garde = revisions();
+    let lu;
+    try {
+      lu = PROJET.lire(JSON.parse(JSON.stringify(r.projet)), { cable: $('#link-medium').value });
+    } catch (e) {
+      return toast('Révision illisible : ' + e.message, 'err');
+    }
+    lu.topo.revisions = garde;
+    loadTopology(null, { lu, keepView: true, silent: true });
+    stat('rev_restaurer');
+    log(`Projet de la révision ${r.indice} restauré${lu.avertissements.length ? ` (${lu.avertissements.length} avertissement(s) : ${lu.avertissements.join(' ')})` : ''}.`, lu.avertissements.length ? 'warn' : 'ok');
+    update();
+    openRevisions();
   }
 
   /* --- Mesures de terrain (phase 5) : relevés RSL ponctuels des bonds FH, comparés au calcul --- */
@@ -6021,6 +6483,7 @@
     updateStatusBar();
     evaluateLab();
     if (!opts.silent) log(`Topologie « ${S.topo.settings.title} » chargée (${S.topo.nodes.length} équipements, ${S.topo.links.length} liens).`, 'ok');
+    if (!opts.silent) revSignaturesApresChargement();
   }
 
   function newTopology() {

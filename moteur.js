@@ -1830,5 +1830,199 @@
     return { topo, liaisons: topo.links.map((l) => ({ id: l.id, nom: mot.linkName(l), medium: l.medium, etat: l.state })), reseau: etat.analyse, recette: mot.recetteRows(), mesures: mot.comparaisonMesures(), parcours: ((topo.mesures && topo.mesures.parcours) || []).map((p) => ({ parcours: p, comparaison: mot.comparaisonParcours(p) })), journaux: ((topo.mesures && topo.mesures.journaux) || []).map((j) => ({ journal: j, analyse: mot.comparaisonJournal(j) })), bonds: mot.bondsMesurables(), emetteurs: mot.emetteursMesurables(), recalages: mot.emetteursMesurables().filter((e) => ((topo.mesures && topo.mesures.parcours) || []).some((p) => p.emetteur === e.id)).map((e) => ({ emetteur: e, possibles: mot.recalagesEmetteur(e.id), retenu: ((topo.mesures && topo.mesures.recalages) || []).find((r) => r.emetteur === e.id) || null })), evenements: etat.evenements, ignores, avertissements };
   }
 
-  MBV.Moteur = { VERSION, METHODES, METHODES_UIT, methodes, rhoP836, C_KM_MS, STATUS_RANK, RECETTE_TOL, RECETTE_ECART_MAX, D2D_MEDIA, creer, nouvelEtat, calculer, verdictRecette: recetteVerdict };
+  /* ------------------------------------------------------------------
+   * Révisions du projet (format 8, phase 6, étape 1) : réseau « tel que conçu », résultats figés
+   * ------------------------------------------------------------------ */
+  /**
+   * Projet au format de fichier → copie « telle que conçue » : pannes réparées exactement (réglages d'origine),
+   * équipements en panne, coupures et dépointages retirés, ciel clair ; sans révisions ni en-tête d'application.
+   * Même réseau que le dossier technique (withDesignNetwork de app.js). L'objet reçu n'est pas modifié.
+   */
+  function telQueConcu(json) {
+    const j = JSON.parse(JSON.stringify(json));
+    delete j.revisions;
+    delete j.application;
+    for (const o of (j.nodes || []).concat(j.links || [])) {
+      if (!o || !o.props) continue;
+      if (o.props.fault && MBV.Pannes) MBV.Pannes.repair(o);
+      delete o.props.failed;
+      delete o.props.cut;
+      if (o.props.azErrDeg !== undefined) o.props.azErrDeg = 0;
+    }
+    j.settings = Object.assign({}, j.settings, { rainMmH: 0 });
+    return j;
+  }
+  /** Projet → même projet relu et réécrit par cette version (réglages par défaut complétés), tel que conçu : base des comparaisons. */
+  function normaliser(json) {
+    return telQueConcu(MBV.Projet.ecrire(MBV.Projet.lire(telQueConcu(json)).topo));
+  }
+  const arr = (v, d = 2) => (Number.isFinite(v) ? Math.round(v * 10 ** d) / 10 ** d : null);
+  const nomMod = (m) => (m ? (typeof m === 'string' ? m : m.id || m.label || null) : null);
+  const MEDIA_RADIO = ['fh', 'blr', 'vsat', 'feeder', 'd2d', 'cell'];
+  /**
+   * Résultats principaux d'un projet tel que conçu (ciel clair) : par liaison radio, statut, débit et valeurs par sens
+   * (FH / BLR : RSL, marge, modulation maximale, débit, disponibilité ; VSAT : Es/N0, marge, MODCOD, débit, RTT) ; par service, statut et débit.
+   * Aucune panne n'y figure (réseau tel que conçu).
+   */
+  function resultatsRevision(json) {
+    const r = calculer(telQueConcu(json), {});
+    const liaisons = r.liaisons
+      .filter((l) => MEDIA_RADIO.includes(l.medium))
+      .map((l) => {
+        const e = l.etat || {};
+        const v = {};
+        if (e.budgets && (l.medium === 'fh' || l.medium === 'blr'))
+          for (const s of Object.keys(e.budgets)) {
+            const b = e.budgets[s] || {};
+            v['rsl_' + s] = arr(b.rsl);
+            v['marge_' + s] = arr(b.fadeMarginRef);
+            v['modulation_' + s] = nomMod(b.maxModulation);
+            v['debit_' + s] = arr(b.capacityMbps, 1);
+            const a = e.availability && e.availability[s];
+            if (a && a.nominal) v['dispo_' + s] = arr(a.nominal.availPct, 5);
+          }
+        const res = e.result;
+        if (res && res.forward) {
+          for (const [s, k] of [['aller', 'forward'], ['retour', 'ret']]) {
+            const x = res[k];
+            if (!x) continue;
+            v['esn0_' + s] = arr(x.esn0);
+            v['marge_' + s] = arr(x.marginDb);
+            v['modcod_' + s] = nomMod(x.modcod);
+            v['debit_' + s] = arr(x.throughputMbps, 1);
+          }
+          if (res.latency) v.rtt = arr(res.latency.rttMs, 1);
+        }
+        if (Number.isFinite(e.cnDb)) v.cn = arr(e.cnDb);
+        return { id: l.id, nom: l.nom, medium: l.medium, statut: e.status || null, debitMbps: arr(e.capacityMbps, 1), distanceKm: arr(e.distanceKm, 3), valeurs: v };
+      });
+    const services = ((r.reseau && r.reseau.flows) || []).map((f) => ({ id: f.id, nom: f.name, statut: f.status, debitMbps: arr(f.deliveredMbps, 1), rttMs: arr(f.rttMs, 1) }));
+    return { liaisons, services };
+  }
+  /**
+   * Fige une révision du projet (format de fichier, révisions comprises ou non).
+   * @param {object} o indice (obligatoire), objet, auteur (visa « établi par »), fonction, date (ISO, maintenant par défaut)
+   */
+  function figerRevision(json, o = {}) {
+    const projet = telQueConcu(json);
+    const date = o.date || new Date().toISOString();
+    const r = { indice: o.indice, date, auteur: o.auteur || '', objet: o.objet || '', moteur: VERSION, methodes: methodes(projet.settings || {}), projet, resultats: resultatsRevision(projet), visas: [] };
+    r.empreinte = MBV.Projet.empreinteRevision(r); // contenu scellé (phase 6, étape 3)
+    // Visa « établi par » : l'auteur, s'il est nommé (phase 6, étape 2)
+    if (r.auteur) MBV.Projet.viserRevision(r, { nom: r.auteur, fonction: o.fonction, date });
+    return r;
+  }
+  const NORMALISEES = new WeakMap(); // projet figé → normalisé (une révision ne change jamais)
+  /** Empreinte du projet tel que conçu, normalisé (dossier de travail, phase 6, étape 3) : pannes, coupures et pluie n'y entrent pas. */
+  function empreinteProjet(json) {
+    return MBV.Projet.sha256('mbv-projet-1\n' + MBV.Projet.canonique(normaliser(json)));
+  }
+  /** Différences entre la dernière révision et le projet (format de fichier) : { derniere, differences } ; derniere null sans révision. */
+  function etatRevisions(json) {
+    const revs = Array.isArray(json.revisions) ? json.revisions : [];
+    const derniere = revs[revs.length - 1] || null;
+    if (!derniere) return { derniere: null, differences: [] };
+    let base = NORMALISEES.get(derniere.projet);
+    if (!base) NORMALISEES.set(derniere.projet, (base = normaliser(derniere.projet)));
+    return { derniere, differences: MBV.Projet.differences(base, normaliser(json)) };
+  }
+
+  /* --- Vérification d'un projet reçu (phase 6, étape 5) : intégrité, signatures, recalcul --- */
+  /** Écart admis entre une valeur figée et la même valeur recalculée (unité d'arrondi de resultatsRevision). */
+  const TOLERANCE_VERIF = (cle) => (/^dispo_/.test(cle) ? 1e-5 : /^(debit|rtt|debitMbps|rttMs)/.test(cle) ? 0.1 : cle === 'distanceKm' ? 0.001 : 0.01);
+  /** Compare les résultats figés d'une révision à ceux recalculés : liste d'écarts { quoi, nom, cle, fige, calcule }. */
+  function comparerResultats(fige, calc) {
+    const ecarts = [];
+    const egal = (cle, a, b) => (a === null || a === undefined ? b === null || b === undefined : typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= TOLERANCE_VERIF(cle) + 1e-9 : a === b);
+    const comparer = (quoi, A, B, champs) => {
+      const parId = new Map((B || []).map((x) => [x.id, x]));
+      for (const a of A || []) {
+        const b = parId.get(a.id);
+        if (!b) {
+          ecarts.push({ quoi, nom: a.nom, cle: '', fige: 'présent', calcule: 'absent' });
+          continue;
+        }
+        parId.delete(a.id);
+        for (const c of champs) if (!egal(c, a[c], b[c])) ecarts.push({ quoi, nom: a.nom, cle: c, fige: a[c], calcule: b[c] });
+        if (a.valeurs || b.valeurs) for (const c of new Set(Object.keys(a.valeurs || {}).concat(Object.keys(b.valeurs || {})))) if (!egal(c, (a.valeurs || {})[c], (b.valeurs || {})[c])) ecarts.push({ quoi, nom: a.nom, cle: c, fige: (a.valeurs || {})[c], calcule: (b.valeurs || {})[c] });
+      }
+      for (const b of parId.values()) ecarts.push({ quoi, nom: b.nom, cle: '', fige: 'absent', calcule: 'présent' });
+    };
+    comparer('liaison', fige && fige.liaisons, calc.liaisons, ['statut', 'debitMbps', 'distanceKm']);
+    comparer('service', fige && fige.services, calc.services, ['statut', 'debitMbps', 'rttMs']);
+    return ecarts;
+  }
+  /**
+   * Vérifie un projet reçu (objet du fichier), sans le modifier ni le charger :
+   * pour chaque révision, intégrité (empreinte), signatures des visas (et clés reconnues), recalcul des résultats
+   * par ce moteur ; pour le projet, modifications depuis le dernier indice et empreinte.
+   * @param {object} o subtle (WebCrypto : sans lui, signatures non vérifiées), cles [{ nom, fonction, id }], recalcul (true par défaut)
+   * @returns {Promise<object>} rapport ; verdict 'conforme' | 'a-examiner' | 'non-conforme' (et 'illisible' si le fichier ne se lit pas)
+   */
+  async function verifierProjet(entree, o = {}) {
+    const PJ = MBV.Projet;
+    let lu;
+    try {
+      lu = PJ.lire(JSON.parse(JSON.stringify(entree)));
+    } catch (e) {
+      return { verdict: 'illisible', erreur: e.message, revisions: [], avertissements: [] };
+    }
+    const cles = o.cles || [];
+    const brutes = entree && Array.isArray(entree.revisions) ? entree.revisions.length : 0;
+    const revs = lu.topo.revisions || [];
+    const rapport = {
+      verdict: 'conforme',
+      fichier: { version: entree.version, application: entree.application || null, titre: (lu.topo.settings && lu.topo.settings.title) || '' },
+      moteur: VERSION,
+      avertissements: lu.avertissements.slice(),
+      ecartees: brutes - revs.length,
+      revisions: [],
+      projet: null,
+    };
+    for (const r of revs) {
+      const x = { indice: r.indice, date: r.date, auteur: r.auteur, statut: PJ.statutRevision(r), moteur: r.moteur, intacte: PJ.revisionIntacte(r), empreinte: r.empreinte || '', empreinteVisee: PJ.empreinteVisee(r), visas: [], recalcul: null, problemes: [], remarques: [] };
+      const sig = o.subtle ? await PJ.verifierRevision(r, o.subtle) : (r.visas || []).map((v) => (v.signature ? 'non vérifiée' : null));
+      (r.visas || []).forEach((v, i) => {
+        const k = v.signature ? cles.find((c) => c.id === v.signature.id) : null;
+        x.visas.push({ role: v.role, nom: v.nom, fonction: v.fonction || '', date: v.date, signature: sig[i], cle: v.signature ? v.signature.id : '', reconnue: k ? k.nom : null, nomConcorde: k ? PJ.memeNomPersonne(k.nom, v.nom) : null });
+        if (sig[i] === 'invalide') x.problemes.push(`signature du visa « ${PJ.ROLE_LIBELLE[v.role].toLowerCase()} ${v.nom} » invalide`);
+        else if (sig[i] === 'non vérifiée') x.remarques.push(`signature du visa « ${PJ.ROLE_LIBELLE[v.role].toLowerCase()} ${v.nom} » non vérifiée (cryptographie indisponible)`);
+        else if (sig[i] === 'valide' && cles.length && !k) x.remarques.push(`visa « ${PJ.ROLE_LIBELLE[v.role].toLowerCase()} ${v.nom} » signé par une clé inconnue`);
+        else if (k && !x.visas[i].nomConcorde) x.problemes.push(`visa « ${PJ.ROLE_LIBELLE[v.role].toLowerCase()} ${v.nom} » signé par la clé de ${k.nom}`);
+      });
+      if (x.intacte === false) x.problemes.push('contenu modifié en dehors de l’application (empreinte différente)');
+      else if (x.intacte === null) x.remarques.push('révision sans empreinte (figée avant le scellement)');
+      if (o.recalcul !== false) {
+        const calc = resultatsRevision(r.projet);
+        const ecarts = comparerResultats(r.resultats, calc);
+        const lr = PJ.lire(telQueConcu(r.projet));
+        const m = methodes(lr.topo.settings || {});
+        const methodesChangees = Object.keys(Object.assign({}, r.methodes, m)).filter((k) => JSON.stringify((r.methodes || {})[k]) !== JSON.stringify(m[k]));
+        const ev = calculer(telQueConcu(r.projet), {}).evenements || [];
+        x.recalcul = { ecarts, memeMoteur: r.moteur === VERSION, methodesChangees, avertissements: ev.filter((e) => e.niveau === 'warn' || e.niveau === 'error').map((e) => e.texte).filter((t, i, a) => a.indexOf(t) === i).slice(0, 20) };
+        if (ecarts.length) (x.recalcul.memeMoteur && !methodesChangees.length && !x.recalcul.avertissements.length ? x.problemes : x.remarques).push(`${ecarts.length} écart(s) entre les résultats figés et le recalcul${x.recalcul.memeMoteur ? '' : ` (moteur ${r.moteur} → ${VERSION})`}`);
+      }
+      x.verdict = x.problemes.length ? 'non-conforme' : x.remarques.length ? 'a-examiner' : 'conforme';
+      rapport.revisions.push(x);
+    }
+    const e = etatRevisions(PJ.ecrire(lu.topo));
+    rapport.projet = { empreinte: empreinteProjet(PJ.ecrire(lu.topo)), derniere: e.derniere ? e.derniere.indice : null, modifications: e.differences.length, texte: PJ.texteDifferences(e.differences, 30) };
+    const v = rapport.revisions.map((x) => x.verdict);
+    rapport.verdict = rapport.ecartees > 0 || v.includes('non-conforme') ? 'non-conforme' : v.includes('a-examiner') || !revs.length ? 'a-examiner' : 'conforme';
+    return rapport;
+  }
+  /** Cherche une empreinte saisie (complète ou ses 8 premiers caractères au moins) dans un rapport : [{ genre, indice }]. */
+  function chercherEmpreinte(rapport, texte) {
+    const h = MBV.Projet.lireEmpreinteSaisie(texte);
+    if (!h) return [];
+    const out = [];
+    for (const x of rapport.revisions || []) {
+      if (x.empreinteVisee.startsWith(h)) out.push({ genre: 'indice visé', indice: x.indice, statut: x.statut });
+      if (x.empreinte && x.empreinte.startsWith(h)) out.push({ genre: 'contenu figé', indice: x.indice, statut: x.statut });
+    }
+    if (rapport.projet && rapport.projet.empreinte.startsWith(h)) out.push({ genre: 'projet (dossier de travail)', indice: null });
+    return out;
+  }
+
+  MBV.Moteur = { TOLERANCE_VERIF, comparerResultats, verifierProjet, chercherEmpreinte, VERSION, METHODES, METHODES_UIT, methodes, rhoP836, C_KM_MS, STATUS_RANK, RECETTE_TOL, RECETTE_ECART_MAX, D2D_MEDIA, creer, nouvelEtat, calculer, telQueConcu, normaliser, resultatsRevision, figerRevision, etatRevisions, empreinteProjet, verdictRecette: recetteVerdict };
 })(typeof window !== 'undefined' ? window : globalThis);
