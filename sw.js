@@ -11,14 +11,14 @@
  *   intercepté ni mis en cache.
  * ===================================================================== */
 'use strict';
-const VERSION = '2d1c8a304824';
+const VERSION = '1a568ed13b6b';
 const FICHIERS = {
  "app.js": "05e31be81a012da6ca3d4c0c8b3c6dda19f803fd129127fe87ca8d2ae6d7921f",
  "carte.js": "651ceb020d8e0043203669960e22f9e6a85027cc477dc904cd6b4c8541497d23",
  "cartes-uit.js": "3c36fbdb163818cf305e5bd0e684d33a83f5dcdb5089bf19022e4ff54af29839",
  "catalogue.js": "529f7531ccaa95bf1315b6386b075d5336d98ce02cd4a1d817057b45364552bc",
  "d2d_physics.js": "02d36df7d883fa35e7fec015e07442254ae763f32f324985c09ad7ef149bcc1a",
- "docs.js": "ff20d1c49581d371a25385267dd5036940f2079e0c6c76074a0f274081edcf0e",
+ "docs.js": "396364815a425319f59e08a250bc7501f5a2c0fc07e2fbd914805427e432646a",
  "docs/captures/activites-tp.png": "376948e2098e8790ddf7945f034322dc249ff484b3a319572224500f36dbd50c",
  "docs/captures/anneau-flux.png": "6001340885786b520d48ba5c778c8bce6e1fb8e4b523c5390cdc4f73459b318a",
  "docs/captures/barre-superieure.png": "2b8b5e43fcd14bad8abea370dc40e837f6b2e9e2a3ce872dbfd9d1087752d4ef",
@@ -37,7 +37,7 @@ const FICHIERS = {
  "docs/captures/vsat-pointage.png": "229722655292be3024ae81f93077ff6f04eee391ad93ff82fa4577b83d77196d",
  "edition.js": "8b135e9186a3e650f0af4ac3feb3ce29106cc682ab642d65be16ddc98fba47cf",
  "exam.js": "778d80bdbde6721b0a4ecf09bdcc11b23b9d8ac836f92fd4e02f55f94ad088f9",
- "exercices-imprimables.html": "7b1ef565af8753ee9b74ea483342313db5c0be3784c93fb6fb9ae3536d0a6da0",
+ "exercices-imprimables.html": "b7b5c74271ad95ca161b02032037a6f67eb9a8d8e0ae85290d409f59bc0dba76",
  "exercises.js": "d23b9a722018635fe40392cf824d30cb3ab8e27c7e69c24eac95e2962ebf9404",
  "icone-192.png": "e41d1cb166afc7724410ae4405e0edc0e84aed53a3eb2c2e5025757296bbc62c",
  "icone-512.png": "68598855e5d1bdc64f32f0c3db02e4cce9e3eabaa10818166ae92060f363a492",
@@ -56,9 +56,9 @@ const FICHIERS = {
  "sat_physics.js": "e5bb6da1c77584d579bc43f7ce953520eb8ff176b9315a92a2798f984575ad6d",
  "style.css": "26d84fc48de4761976e62944728d2e6fe4b6c34134c246ebc22eb6eaade6f7f7",
  "terrain.js": "cda70a7108d1a002b9a8720823ea93eb2848a9d0cb86585784101e7642703fbd",
- "tp-complementaires-imprimables.html": "b7fa37317599501320abe06163588f60fddcd666f906ce8b1ef598a3160a9a02",
+ "tp-complementaires-imprimables.html": "08f1d071073ee8e615fc1b2a426c9792b5f278ad84e89ffa2da6dc4d03eeef20",
  "tutorials.js": "10d5e9e31995baff2eb1a38a212b21d6f860e182d1833279831e7fca37c73116",
- "tutoriels-imprimables.html": "caf64f593e1c845a5a1f7ed32556d583582e23418027d8c54cc3bfbc49bca544"
+ "tutoriels-imprimables.html": "511431bad7131a24111eae9eb431023b0c0fff2ad8d0bb39c621c0ef55a3d6be"
 };
 const PREFIXE = 'mbv-eleve-';
 const CACHE = PREFIXE + VERSION;

@@ -131,7 +131,7 @@
         {
           id: 'auteur',
           title: 'Auteur et contact',
-          html: `<p>MicroWave, BLR &amp; VSAT Lab est conçu par <b>Hassami COMPAORE</b> — <a href="mailto:decompaore@gmail.com">decompaore@gmail.com</a> — Tél. / WhatsApp : <b>+226 79 00 03 04</b>. Questions, remarques et propositions de TP sont les bienvenues.</p>`,
+          html: `<p>MicroWave, BLR &amp; VSAT Lab est développé par <b>Hassami COMPAORE</b> — <a href="mailto:decompaore@gmail.com">decompaore@gmail.com</a> — Tél. / WhatsApp : <b>+226 79 00 03 04</b>. Questions, remarques et propositions de TP sont les bienvenues.</p>`,
         },
       ],
     },
