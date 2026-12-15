@@ -663,12 +663,12 @@
   const LS_SESSION = 'mbv-session-v1';
   let sessionTimer = null;
   function scheduleSessionSave() {
-    if (S.examActive || S.restoringSession) return;
+    if (S.examActive || S.restoringSession || S.carteTemporaire) return;
     clearTimeout(sessionTimer);
     sessionTimer = setTimeout(saveSession, 700);
   }
   function saveSession() {
-    if (S.examActive) return;
+    if (S.examActive || S.carteTemporaire) return;
     if (!S.topo.nodes.length) {
       lsSetE(LS_SESSION, null);
       return;
@@ -769,6 +769,7 @@
     ls.textContent = 'Segment spatial';
     const le = el('text', { class: 'bg-zone-label earth', x: v.x1 - 14 / S.view.k, y: HORIZON_Y + 22, 'text-anchor': 'end' }, L.bg);
     le.textContent = 'Segment terrestre (vue en plan)';
+    if (S.topo.settings.fond && S.topo.settings.fond.quadrillage) le.setAttribute('y', Math.max(HORIZON_Y, v.y0) + 34 / S.view.k);
     // Grille (sol uniquement)
     const gx0 = Math.floor(x0 / GRID) * GRID;
     const gy0 = HORIZON_Y;
@@ -778,15 +779,8 @@
     for (let y = gy0; y <= y1; y += GRID) {
       el('line', { class: Math.round((y - gy0) / GRID) % 5 === 0 ? 'grid-major' : 'grid-minor', x1: x0, y1: y, x2: x1, y2: y }, L.grid);
     }
-    // Barre d'échelle (5 carreaux)
-    const sb = el('g', { class: 'scale-bar' }, L.grid);
-    const bx = v.x1 - (5 * GRID + 30 / S.view.k);
-    const by = v.y1 - 62 / S.view.k; // au-dessus de la légende
-    el('line', { x1: bx, y1: by, x2: bx + 5 * GRID, y2: by }, sb);
-    el('line', { x1: bx, y1: by - 4, x2: bx, y2: by + 4 }, sb);
-    el('line', { x1: bx + 5 * GRID, y1: by - 4, x2: bx + 5 * GRID, y2: by + 4 }, sb);
-    const st = el('text', { x: bx + 2.5 * GRID, y: by - 7, 'text-anchor': 'middle' }, sb);
-    st.textContent = fmt(5 * num(S.topo.settings.scaleKm, 2), 2).replace(/,00$/, '') + ' km';
+    dessinerQuadrillage(v);
+    dessinerEchelle(v);
     // Mesures en roulant affichées (points du parcours choisi)
     dessinerParcours();
     // Pluie
@@ -796,22 +790,339 @@
     }
   }
 
+  /* ------------------------------------------------------------------
+   * Carte façon Pathloss (étape 3) : quadrillage gradué (latitude / longitude
+   * ou UTM), échelle graphique adaptée au zoom, flèche du nord.
+   * Réglage d'affichage settings.fond.quadrillage ('geo' | 'utm').
+   * ------------------------------------------------------------------ */
+  const PAS_GEO = [10, 5, 2, 1, 30 / 60, 15 / 60, 10 / 60, 5 / 60, 2 / 60, 1 / 60, 30 / 3600, 15 / 3600, 10 / 3600, 5 / 3600, 2 / 3600, 1 / 3600];
+  const PAS_UTM_KM = [100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1];
+  const ECART_MIN_PX = 90; // écart minimal entre deux lignes du quadrillage à l'écran
+  /** Angle court pour le quadrillage, précision selon le pas : 12°N, 12°15'N, 12°15'30"N. */
+  function angleCourt(v, axe, pas) {
+    const h = axe === 'lat' ? (v < 0 ? 'S' : 'N') : v < 0 ? 'W' : 'E';
+    const s = Math.round(Math.abs(v) * 3600);
+    const d = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = s % 60;
+    if (pas >= 1 - 1e-9) return `${d}°${h}`;
+    if (pas >= 1 / 60 - 1e-9) return `${d}°${String(m).padStart(2, '0')}'${h}`;
+    return `${d}°${String(m).padStart(2, '0')}'${String(sec).padStart(2, '0')}"${h}`;
+  }
+  const metresUtm = (v) => String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f');
+  /** Lignes et cotes du quadrillage géographique ou UTM sur la partie « sol » visible. Rend { lignes, pas } (contrôles). */
+  function dessinerQuadrillage(v) {
+    const f = S.topo.settings.fond;
+    const q = (f && f.quadrillage) || carteUi.quadForce;
+    S.quadrillage = null;
+    if (!q) return null;
+    const k = S.view.k;
+    const yh = Math.max(v.y0, HORIZON_Y);
+    if (!(v.y1 > yh + 1)) return null;
+    const g = el('g', { class: 'quadrillage quadrillage-' + q }, L.grid);
+    const pxParKm = k / kmPerPx();
+    // Cotes : ni sur la ligne de cotes du haut (latitudes), ni dans le coin, ni sous la légende du bas
+    const cote = (x, y, t, ancre) => {
+      if (ancre === 'start' && (y < yh + 30 / k || y > v.y1 - 50 / k)) return;
+      if (ancre === 'middle' && (x < v.x0 + 60 / k || x > v.x1 - 40 / k)) return;
+      const e = el('text', { class: 'quadrillage-texte', x, y, 'font-size': 11 / k, 'stroke-width': 3 / k, 'text-anchor': ancre }, g);
+      e.textContent = t;
+    };
+    const ligne = (pts) => el('polyline', { class: 'quadrillage-ligne', points: pts.map((p) => `${p.x},${p.y}`).join(' ') }, g);
+    const haut = yh + 14 / k;
+    const gauche = v.x0 + 4 / k;
+    let n = 0;
+    if (q === 'geo') {
+      const coins = [M.geoDuPlan(v.x0, yh), M.geoDuPlan(v.x1, yh), M.geoDuPlan(v.x0, v.y1), M.geoDuPlan(v.x1, v.y1)];
+      const lat0 = Math.min(...coins.map((c) => c.lat));
+      const lat1 = Math.max(...coins.map((c) => c.lat));
+      const lon0 = Math.min(...coins.map((c) => c.lon));
+      const lon1 = Math.max(...coins.map((c) => c.lon));
+      const cosm = Math.cos(U.deg2rad((lat0 + lat1) / 2));
+      const pas = PAS_GEO.slice().reverse().find((p) => p * 111.32 * cosm * pxParKm >= ECART_MIN_PX) || PAS_GEO[0];
+      const lonM = (lon0 + lon1) / 2;
+      for (let la = Math.ceil(lat0 / pas - 1e-9) * pas; la <= lat1 + 1e-12 && n < 200; la += pas, n++) {
+        const y = M.planDe(la, lonM).y;
+        if (y < yh) continue;
+        ligne([{ x: v.x0, y }, { x: v.x1, y }]);
+        cote(gauche, y - 3 / k, angleCourt(la, 'lat', pas), 'start');
+      }
+      for (let lo = Math.ceil(lon0 / pas - 1e-9) * pas; lo <= lon1 + 1e-12 && n < 400; lo += pas, n++) {
+        const pts = [];
+        for (let i = 0; i <= 12; i++) pts.push(M.planDe(lat1 - ((lat1 - lat0) * i) / 12, lo));
+        ligne(pts);
+        cote(M.planDe(M.geoDuPlan(0, haut).lat, lo).x, haut, angleCourt(lo, 'lon', pas), 'middle');
+      }
+      S.quadrillage = { genre: 'geo', pas, lignes: n };
+    } else {
+      const P = MBV.Projet;
+      const c = M.geoDuPlan((v.x0 + v.x1) / 2, (yh + v.y1) / 2);
+      const u0 = P.utm(c.lat, c.lon);
+      if (!u0) return null;
+      const bords = [];
+      for (let i = 0; i <= 4; i++) for (const y of [yh, v.y1]) bords.push(M.geoDuPlan(v.x0 + ((v.x1 - v.x0) * i) / 4, y));
+      for (let j = 1; j < 4; j++) for (const x of [v.x0, v.x1]) bords.push(M.geoDuPlan(x, yh + ((v.y1 - yh) * j) / 4));
+      const us = bords.map((b) => P.utm(b.lat, b.lon, u0.zone)).filter(Boolean);
+      const e0 = Math.min(...us.map((u) => u.est));
+      const e1 = Math.max(...us.map((u) => u.est));
+      const n0 = Math.min(...us.map((u) => u.nord));
+      const n1 = Math.max(...us.map((u) => u.nord));
+      const pasKm = PAS_UTM_KM.slice().reverse().find((p) => p * pxParKm >= ECART_MIN_PX) || PAS_UTM_KM[0];
+      const pas = pasKm * 1000;
+      const versPlan = (e, nn) => {
+        const gg = P.utmVersGeo(u0.zone, u0.hemisphere, e, nn);
+        return M.planDe(gg.lat, gg.lon);
+      };
+      for (let e = Math.ceil(e0 / pas) * pas; e <= e1 && n < 200; e += pas, n++) {
+        const pts = [];
+        for (let i = 0; i <= 12; i++) pts.push(versPlan(e, n1 - ((n1 - n0) * i) / 12));
+        ligne(pts);
+        cote(pts[0].x + ((pts[1].x - pts[0].x) * (haut - pts[0].y)) / (pts[1].y - pts[0].y || 1), haut, metresUtm(e) + ' E', 'middle');
+      }
+      for (let nn = Math.ceil(n0 / pas) * pas; nn <= n1 && n < 400; nn += pas, n++) {
+        const pts = [];
+        for (let i = 0; i <= 12; i++) pts.push(versPlan(e0 + ((e1 - e0) * i) / 12, nn));
+        ligne(pts);
+        cote(gauche, pts[0].y + ((pts[1].y - pts[0].y) * (gauche - pts[0].x)) / (pts[1].x - pts[0].x || 1) - 3 / k, metresUtm(nn) + ' N', 'start');
+      }
+      const z = el('text', { class: 'quadrillage-texte quadrillage-zone', x: gauche, y: haut + 16 / k, 'font-size': 11 / k, 'stroke-width': 3 / k }, g);
+      z.textContent = `UTM ${u0.zone}${u0.bande} · WGS 84 · ${pasKm < 1 ? fmt(pasKm * 1000, 0) + ' m' : fmt(pasKm, 0) + ' km'}`;
+      S.quadrillage = { genre: 'utm', zone: u0.zone, pas, lignes: n };
+    }
+    return S.quadrillage;
+  }
+  /** Échelle graphique (longueur ronde d'environ 150 px, 4 segments alternés) et flèche du nord, en bas à droite. */
+  function dessinerEchelle(v) {
+    const k = S.view.k;
+    const kmEcran = kmPerPx() / k; // km par pixel d'écran
+    const brut = kmEcran * 150;
+    const p10 = Math.pow(10, Math.floor(Math.log10(brut)));
+    const km = [1, 2, 5, 10].map((m) => m * p10).filter((x) => x <= brut).pop() || p10;
+    const w = km / kmPerPx();
+    const sb = el('g', { class: 'scale-bar' }, L.grid);
+    const bx = v.x1 - w - 30 / k;
+    const by = v.y1 - (carteUi.enImage ? 16 : 62) / k; // au-dessus de la légende des liens (absente de l'image de la carte)
+    const hh = 5 / k;
+    for (let i = 0; i < 4; i++) el('rect', { class: i % 2 ? 'scale-blanc' : 'scale-noir', x: bx + (w * i) / 4, y: by - hh, width: w / 4, height: hh }, sb);
+    el('rect', { class: 'scale-cadre', x: bx, y: by - hh, width: w, height: hh }, sb);
+    const t0 = el('text', { x: bx, y: by - 9 / k, 'text-anchor': 'middle', 'font-size': 11 / k }, sb);
+    t0.textContent = '0';
+    const t1 = el('text', { x: bx + w, y: by - 9 / k, 'text-anchor': 'middle', 'font-size': 11 / k }, sb);
+    t1.textContent = km < 1 ? fmt(km * 1000, 0) + ' m' : fmt(km, km < 10 && km % 1 ? 1 : 0) + ' km';
+    S.echelleKm = km;
+    // Flèche du nord (le plan est orienté au nord)
+    const nx = bx - 26 / k;
+    const ny = by - 4 / k;
+    const fn = el('g', { class: 'fleche-nord' }, sb);
+    el('polygon', { points: `${nx},${ny - 22 / k} ${nx - 6 / k},${ny} ${nx},${ny - 5 / k} ${nx + 6 / k},${ny}` }, fn);
+    const tn = el('text', { x: nx, y: ny - 25 / k, 'text-anchor': 'middle', 'font-size': 11 / k }, fn);
+    tn.textContent = 'N';
+  }
+
   function applyView() {
     L.viewport.setAttribute('transform', `translate(${S.view.x} ${S.view.y}) scale(${S.view.k})`);
     $('#zoom-value').textContent = Math.round(S.view.k * 100) + ' %';
     renderBackground();
     planifierFond();
     planifierTuiles();
+    renderRegle();
+  }
+
+  /* ------------------------------------------------------------------
+   * Carte façon Pathloss (étape 1) : coordonnées et altitude sous la souris
+   * (barre d'état), outil Règle et profil rapide entre deux points.
+   * Affichage seulement : aucun réglage du projet, aucun calcul modifié.
+   * ------------------------------------------------------------------ */
+  const FORMATS_COORD = ['dms', 'dec', 'utm', 'plan'];
+  const FORMAT_LIBELLE = { dms: 'degrés, minutes, secondes', dec: 'degrés décimaux', utm: 'UTM (WGS 84)', plan: 'plan (km)' };
+  const carteUi = { format: FORMATS_COORD.includes(lsGetE('mbv-coord-format')) ? lsGetE('mbv-coord-format') : 'dms', w: null, essais: new Set(), regle: null, param: { hA: 30, hB: 30, fGHz: 8, k: 4 / 3 } };
+  /** Altitude du terrain en un point (tuiles du poste) ; met en mémoire la tuile du point si besoin, puis rafraîchit. */
+  function altitudeCurseur(g) {
+    const T = MBV.Terrain;
+    if (!T) return null;
+    const z = T.altitude(g.lat, g.lon);
+    if (z !== null) return z;
+    const c = T.nomCase(g.lat, g.lon);
+    if (!carteUi.essais.has(c) && T.Stock.disponible()) {
+      carteUi.essais.add(c);
+      T.preparer([g])
+        .then((r) => {
+          if (r && r.chargees) {
+            majCoords();
+            if (carteUi.regle && carteUi.regle.fixe) majProfilRapide();
+          }
+        })
+        .catch(() => {});
+    }
+    return null;
+  }
+  /** Site (ou équipement au sol) sélectionné : origine de la distance affichée sous la souris. */
+  function siteSelectionne() {
+    const sel = S.selection;
+    if (!sel || sel.kind !== 'node') return null;
+    const n = nodeById(sel.id);
+    if (!n) return null;
+    const s = siteOf(n) || n;
+    return anchorOf(s).y >= HORIZON_Y ? s : null;
+  }
+  const texteCoordUi = (g, format) => MBV.Projet.texteCoord(g.lat, g.lon, format === 'plan' ? 'dms' : format);
+  function majCoords() {
+    const zone = $('#st-coords');
+    const w = carteUi.w;
+    if (!zone || !w) return;
+    zone.title = `Coordonnées sous la souris (${FORMAT_LIBELLE[carteUi.format]}) : cliquez pour changer de format`;
+    if (carteUi.format === 'plan') {
+      const a = anchorFromWorld(w);
+      zone.textContent = `x = ${fmt(a.x, 2)} km · y = ${fmt(a.y, 2)} km`;
+      return;
+    }
+    if (w.y < HORIZON_Y) {
+      zone.textContent = 'Segment spatial : pas de coordonnées terrestres';
+      return;
+    }
+    const g = M.geoDuPlan(w.x, w.y);
+    let t = texteCoordUi(g, carteUi.format);
+    const z = altitudeCurseur(g);
+    if (z !== null) t += ` · alt. ${fmt(z, 0)} m`;
+    const s = siteSelectionne();
+    if (s) {
+      const r = MBV.Projet.geodesique(geoOf(s), g);
+      t += ` · ${s.name} → ${fmt(r.km, r.km < 10 ? 2 : 1)} km, az. ${fmt(r.azimutDeg, 1)}°`;
+    }
+    zone.textContent = t;
+  }
+  function changerFormatCoord() {
+    carteUi.format = FORMATS_COORD[(FORMATS_COORD.indexOf(carteUi.format) + 1) % FORMATS_COORD.length];
+    lsSetE('mbv-coord-format', carteUi.format);
+    stat('coord_' + carteUi.format);
+    if (!carteUi.w) $('#st-coords').textContent = `Coordonnées : ${FORMAT_LIBELLE[carteUi.format]}`;
+    majCoords();
+    if (carteUi.regle && carteUi.regle.fixe && !$('#modal-dialog').hidden && $('#pr-res')) majProfilRapide();
+  }
+
+  /** Point de la règle : un site cliqué est accroché (position, sol et hauteur). */
+  function pointRegle(w, target) {
+    const n = target && target.dataset.node ? nodeById(target.dataset.node) : null;
+    const s = n ? siteOf(n) || n : null;
+    if (s && anchorOf(s).y >= HORIZON_Y) {
+      const a = anchorOf(s);
+      return { x: a.x, y: a.y, site: s };
+    }
+    return { x: w.x, y: w.y, site: null };
+  }
+  function regleClic(w, target) {
+    const p = pointRegle(w, target);
+    if (p.y < HORIZON_Y) return toast('Règle : placez les points sur le sol, sous l’horizon.', 'warn');
+    if (!carteUi.regle || carteUi.regle.fixe) carteUi.regle = { a: p, b: null, fixe: false };
+    else if (Math.hypot(p.x - carteUi.regle.a.x, p.y - carteUi.regle.a.y) * kmPerPx() < 0.05) return toast('Règle : choisissez un second point plus éloigné (50 m au moins).', 'warn');
+    else {
+      carteUi.regle.b = p;
+      carteUi.regle.fixe = true;
+      stat('regle');
+      ouvrirProfilRapide();
+    }
+    renderRegle();
+  }
+  function renderRegle() {
+    const g = $('#layer-regle');
+    if (!g) return;
+    clear(g);
+    const r = carteUi.regle;
+    if (S.tool !== 'regle' || !r || !r.b) {
+      if (S.tool === 'regle' && r) el('circle', { class: 'regle-point', cx: r.a.x, cy: r.a.y, r: 5 / S.view.k }, g);
+      return;
+    }
+    const ga = M.geoDuPlan(r.a.x, r.a.y);
+    const gb = M.geoDuPlan(r.b.x, r.b.y);
+    const geo = MBV.Projet.geodesique(ga, gb);
+    const k = S.view.k;
+    el('line', { class: 'regle-ligne', x1: r.a.x, y1: r.a.y, x2: r.b.x, y2: r.b.y }, g);
+    for (const p of [r.a, r.b]) el('circle', { class: 'regle-point', cx: p.x, cy: p.y, r: 5 / k }, g);
+    const t = el('text', { class: 'regle-texte', x: (r.a.x + r.b.x) / 2, y: (r.a.y + r.b.y) / 2 - 8 / k, 'font-size': 12 / k, 'stroke-width': 3 / k, 'text-anchor': 'middle' }, g);
+    t.textContent = `${fmt(geo.km, geo.km < 10 ? 2 : 1)} km · az. ${fmt(geo.azimutDeg, 1)}° / ${fmt(geo.azimutRetourDeg, 1)}°`;
+  }
+  /** Paramètres par défaut d'un point de la règle : hauteur du site accroché, sinon celle de la dernière mesure. */
+  function regleDefauts() {
+    const r = carteUi.regle;
+    const h = (p, d) => (p.site && p.site.type === 'tower' ? siteHeightM(p.site) : p.site && p.site.type === 'building' ? siteHeightM(p.site) + 3 : d);
+    carteUi.param.hA = h(r.a, carteUi.param.hA);
+    carteUi.param.hB = h(r.b, carteUi.param.hB);
+  }
+  function ouvrirProfilRapide() {
+    regleDefauts();
+    const P = carteUi.param;
+    const kOpts = [
+      [4 / 3, '4/3 (standard)'],
+      [1, '1'],
+      [2 / 3, '2/3 (minimal)'],
+      [0.5, '0,5'],
+    ]
+      .map(([v, t]) => `<option value="${v}"${Math.abs(v - P.k) < 1e-9 ? ' selected' : ''}>${t}</option>`)
+      .join('');
+    openDialog(
+      'Profil rapide entre deux points (règle)',
+      `<div class="profil-rapide">
+      <div id="pr-points"></div>
+      <div class="pr-champs"><label>Hauteur A<span><input type="number" id="pr-ha" min="0" max="300" step="1" value="${P.hA}"> m</span></label>
+      <label>Hauteur B<span><input type="number" id="pr-hb" min="0" max="300" step="1" value="${P.hB}"> m</span></label>
+      <label>Fréquence<span><input type="number" id="pr-f" min="0.1" max="90" step="0.1" value="${P.fGHz}"> GHz</span></label>
+      <label>Facteur k<span><select id="pr-k">${kOpts}</select></span></label></div>
+      <div id="pr-res"></div>
+      <p class="small-muted">Calcul indicatif : aucun bond n’est créé. Hauteurs au-dessus du sol ; un site cliqué donne sa position, son sol et sa hauteur. Pour un bilan complet, posez deux pylônes à ces points et reliez leurs antennes.</p></div>`,
+      [{ label: 'Fermer', cls: 'btn-accent' }]
+    );
+    for (const id of ['#pr-ha', '#pr-hb', '#pr-f', '#pr-k']) $(id).addEventListener(id === '#pr-k' ? 'change' : 'input', majProfilRapide);
+    majProfilRapide();
+  }
+  function majProfilRapide() {
+    const r = carteUi.regle;
+    const res = $('#pr-res');
+    if (!r || !r.b || !res) return;
+    const P = carteUi.param;
+    const lire = (id, d, min, max) => {
+      const v = num($(id).value, NaN);
+      return Number.isFinite(v) && v >= min && v <= max ? v : d;
+    };
+    P.hA = lire('#pr-ha', P.hA, 0, 300);
+    P.hB = lire('#pr-hb', P.hB, 0, 300);
+    P.fGHz = lire('#pr-f', P.fGHz, 0.1, 90);
+    P.k = lire('#pr-k', P.k, 0.3, 10);
+    // Sans tuile d'altitudes : altitude du sol des sites accrochés (sinon 0 m)
+    const sol = (p) => (p.site ? groundOf(p.site) : 0);
+    const q = MOT.profilRapide(r.a, r.b, { hA: P.hA, hB: P.hB, fGHz: P.fGHz, k: P.k, solA: sol(r.a), solB: sol(r.b) });
+    const pr = q.profil;
+    const nom = (p, d) => (p.site ? p.site.name : d);
+    const nA = nom(r.a, 'Point A');
+    const nB = nom(r.b, 'Point B');
+    const f = carteUi.format;
+    const ligne = (p, g, z, n) => `<tr><td>${esc(n)}</td><td>${esc(texteCoordUi(g, f))}</td><td class="num">${fmt(z, 0)} m</td></tr>`;
+    $('#pr-points').innerHTML =
+      `<table class="data-table"><thead><tr><th>Point</th><th>Coordonnées</th><th>Sol</th></tr></thead><tbody>${ligne(r.a, q.ga, pr.points[0].ground - (pr.points[0].obstacle || 0), nA)}${ligne(r.b, q.gb, pr.points[pr.points.length - 1].ground - (pr.points[pr.points.length - 1].obstacle || 0), nB)}</tbody></table>` +
+      `<div class="small-muted" id="pr-geo">Distance géodésique (WGS 84) : ${fmt(q.geo.km, 3)} km · azimut A → B : ${fmt(q.geo.azimutDeg, 2)}° ; B → A : ${fmt(q.geo.azimutRetourDeg, 2)}°</div>`;
+    const source = q.source
+      ? `Relief réel : ${esc(q.source)}${pr.points.some((x) => x.obstacle > 0.5) ? ' ; immeubles et forêts dessinés ajoutés' : ''}.`
+      : `Aucune tuile d’altitudes sur ${q.manquantes.length ? 'la case ' + esc(q.manquantes.join(', ')) : 'ce trajet'} : sol plat entre les deux points, obstacles dessinés (réglages du projet → Gérer les altitudes…).`;
+    const v = profilVerdict(pr);
+    res.innerHTML =
+      `<div class="small-muted" id="pr-source">${source}</div>` +
+      `<div class="chart-box">${profileChartSvg(pr, nA, nB)}</div>` +
+      `<div class="verdict ${v[0]}" id="pr-verdict">${esc(v[1])}</div>` +
+      '<div class="kpi-grid">' +
+      kpi('Dégagement minimal', fmt(pr.minRatio * 100, 0), '% F1') +
+      kpi('Rayon F1 (milieu)', fmt(RP.fresnelRadiusM(pr.distanceKm / 2, pr.distanceKm / 2, pr.fGHz), 1), 'm') +
+      kpi('Renflement (milieu)', fmt(RP.earthBulgeM(pr.distanceKm / 2, pr.distanceKm / 2, P.k), 1), 'm') +
+      kpi('Perte de diffraction', fmt(pr.diffractionLossDb, 1), 'dB') +
+      '</div>';
   }
 
   /* ------------------------------------------------------------------
    * Fond de carte hors ligne (carte.js) : relief ombré et / ou carte importée,
    * calculé pour la zone visible quand la vue ne bouge plus.
    * ------------------------------------------------------------------ */
-  const fond = { img: null, cle: '', minuteur: 0, points: [], cartes: new Map(), paquets: new Map(), message: '' };
+  const fond = { img: null, cle: '', minuteur: 0, points: [], cartes: new Map(), paquets: new Map(), message: '', courbes: null, legende: null };
   function fondActif() {
     const f = S.topo.settings.fond;
-    return !!(f && (f.relief || f.carte || f.vecteurs) && MBV.Carte);
+    return !!(f && (f.relief || f.carte || f.vecteurs || f.courbes) && MBV.Carte);
   }
   function planifierFond() {
     clearTimeout(fond.minuteur);
@@ -822,6 +1133,7 @@
         fond.cle = '';
         renderBackground();
       }
+      majLegendeAltitudes();
       return;
     }
     fond.minuteur = setTimeout(() => rendreFond().catch((e) => log('Fond de carte : ' + e.message + '.', 'error')), 200);
@@ -852,6 +1164,23 @@
     fond.paquets.set(id, p);
     return p;
   }
+  /** Légende des altitudes (coin bas gauche du canevas) : dégradé de la palette et graduations de la vue. */
+  function majLegendeAltitudes() {
+    const box = $('#fond-legende');
+    if (!box) return;
+    const l = fondActif() && fond.img ? fond.legende : null;
+    box.hidden = !l;
+    if (!l) return (box.innerHTML = '');
+    const f = S.topo.settings.fond || {};
+    const deg = `linear-gradient(to top, ${l.arrets.map((a) => `${a.couleur} ${fmt(a.t * 100, 1).replace(',', '.')}%`).join(', ')})`;
+    box.innerHTML = `<div class="fl-titre">Altitudes (m)</div><div class="fl-corps"><div class="fl-barre" style="background:${deg}"></div><div class="fl-grad">${l.graduations.map((g) => `<span style="bottom:${(g.t * 100).toFixed(1)}%">${fmt(g.z, 0)}</span>`).join('')}</div></div><div class="fl-pied">${esc(f.palette ? MBV.Carte.PALETTE_LIBELLE[f.palette].replace(/ \(.*\)$/, '') : 'Hypsométrique')} · ${fmt(l.zMin, 0)} à ${fmt(l.zMax, 0)} m</div>`;
+  }
+  /** Texte d'état du fond : message éventuel, puis équidistance des courbes de niveau tracées. */
+  function fondEtatTexte() {
+    const c = fond.courbes;
+    const t = c && c.n ? `Courbes de niveau : équidistance ${c.equidistance} m${c.auto ? ' (automatique)' : ''}, maîtresses cotées tous les ${c.equidistance * MBV.Carte.MAITRESSE} m ; altitudes de ${fmt(c.zMin, 0)} à ${fmt(c.zMax, 0)} m dans la zone.` : '';
+    return [fond.message, t].filter(Boolean).join(' ');
+  }
   async function rendreFond() {
     if (!fondActif()) return;
     const f = S.topo.settings.fond;
@@ -867,17 +1196,17 @@
     const H = Math.max(16, Math.min(1200, Math.round((W * (y1 - y0)) / (x1 - x0))));
     const geoDe = (i, j) => M.geoDuPlan(x0 + ((i + 0.5) * (x1 - x0)) / W, y0 + ((j + 0.5) * (y1 - y0)) / H);
     const T = MBV.Terrain;
-    // Relief : tuiles des cases visibles (9 au plus, sinon zoomer)
-    let relief = !!f.relief && !!T && T.Stock.disponible();
+    // Relief ombré et / ou courbes de niveau : tuiles des cases visibles (9 au plus, sinon zoomer)
+    let altitudes = (!!f.relief || !!f.courbes) && !!T && T.Stock.disponible();
     fond.message = '';
-    if (relief) {
+    if (altitudes) {
       const a = geoDe(0, 0);
       const b = geoDe(W - 1, H - 1);
       const nCases = (Math.floor(a.lat) - Math.floor(b.lat) + 1) * (Math.floor(b.lon) - Math.floor(a.lon) + 1);
       if (nCases > 9) {
-        relief = false;
+        altitudes = false;
         fond.points = [];
-        fond.message = 'Zone trop vaste pour le relief ombré : zoomez (9 cases de 1° au plus).';
+        fond.message = `Zone trop vaste pour ${f.relief ? 'le relief ombré' : 'les courbes de niveau'} : zoomez (9 cases de 1° au plus).`;
       } else {
         const pts = [];
         for (let j = 0; j <= 8; j++) for (let i = 0; i <= 8; i++) pts.push(geoDe(((W - 1) * i) / 8, ((H - 1) * j) / 8));
@@ -896,12 +1225,16 @@
       }
       if (!paquet && !fond.message) fond.message = 'Paquet de carte introuvable sur ce poste (importé sur un autre poste ?).';
     }
+    const relief = altitudes && !!f.relief;
+    const courbes = altitudes && !!f.courbes;
     const st = S.topo.settings;
-    const cle = [x0, x1, y0, y1, W, H, !!relief, f.carte || '', paquet ? f.vecteurs : '', st.refLat, st.refLon, st.scaleKm, T ? T.magasin.version : 0].join('|');
+    const cle = [x0, x1, y0, y1, W, H, !!relief, relief ? `${f.palette || ''}/${f.ombrage === undefined ? '' : f.ombrage}` : '', courbes ? f.courbes : '', courbes ? currentTheme() : '', f.carte || '', paquet ? f.vecteurs : '', st.refLat, st.refLon, st.scaleKm, T ? T.magasin.version : 0].join('|');
     if (cle === fond.cle) return;
-    const r = relief || carte || !paquet ? MBV.Carte.rendre({ largeur: W, hauteur: H, geoDe, metresParPixel: (((x1 - x0) / W) * kmPerPx() * 1000), altitude: relief ? (la, lo) => T.altitude(la, lo) : null, relief, carte, exageration: 3 }) : { couverts: 0 };
-    // Paquet vectoriel : dessiné plus finement que le relief (2 fois au plus), par-dessus
-    const kv = paquet ? Math.max(1, Math.min(2, 2400 / W)) : 1;
+    fond.courbes = null;
+    fond.legende = null;
+    const r = relief || courbes || carte || !paquet ? MBV.Carte.rendre({ largeur: W, hauteur: H, geoDe, metresParPixel: ((x1 - x0) / W) * kmPerPx() * 1000, altitude: altitudes ? (la, lo) => T.altitude(la, lo) : null, relief, garderAltitudes: courbes, carte, palette: f.palette, exageration: f.ombrage === undefined ? MBV.Carte.OMBRAGE_DEFAUT : f.ombrage }) : { couverts: 0 };
+    // Courbes de niveau et paquet vectoriel : dessinés plus finement que le relief (2 fois au plus), par-dessus
+    const kv = paquet || courbes ? Math.max(1, Math.min(2, 2400 / W)) : 1;
     const W2 = Math.round(W * kv);
     const H2 = Math.round(H * kv);
     const cv = document.createElement('canvas');
@@ -917,6 +1250,20 @@
         tmp.getContext('2d').putImageData(new ImageData(r.pixels, W, H), 0, 0);
         cx.drawImage(tmp, 0, 0, W2, H2);
       }
+    }
+    // Légende des altitudes du relief ombré (couleurs de la palette sur la plage de la vue)
+    if (relief && r.plage && !carte) fond.legende = MBV.Carte.legende(f.palette, r.plage);
+    let nCourbes = 0;
+    if (courbes && r.altitudes) {
+      const A = r.altitudes;
+      const C = MBV.Carte.courbesNiveau(A.z, A.nx, A.ny, f.courbes === true ? 'auto' : f.courbes);
+      if (C.niveaux.length) {
+        // Sur le relief ombré ou un fond clair : brun ; seules sur le fond sombre : sable clair
+        const clair = !!r.couverts || currentTheme() === 'light';
+        const d = MBV.Carte.dessinerCourbes(cx, C, { versPixel: (gx, gy) => ({ x: (gx - 0.5) * kv, y: (gy - 0.5) * kv }), couleur: clair ? '#5a3712' : '#e2c792', halo: clair ? 'rgba(255,255,255,0.8)' : 'rgba(8,14,28,0.85)' });
+        nCourbes = d.courbes;
+      }
+      if (C.equidistance) fond.courbes = { equidistance: C.equidistance, zMin: C.zMin, zMax: C.zMax, n: nCourbes, auto: f.courbes === true };
     }
     let nVect = 0;
     if (paquet) {
@@ -940,12 +1287,13 @@
       if (!nVect && !fond.message) fond.message = 'Le paquet de carte ne couvre pas la zone visible (ou rien à cette échelle).';
     }
     fond.cle = cle;
-    fond.img = r.couverts || nVect ? { href: cv.toDataURL('image/png'), x: x0, y: y0, w: x1 - x0, h: y1 - y0, couverts: r.couverts + nVect } : null;
-    if (!r.couverts && !nVect && !fond.message) fond.message = relief ? 'Aucune altitude importée dans la zone visible.' : 'La carte importée est hors de la zone visible.';
+    fond.img = r.couverts || nVect || nCourbes ? { href: cv.toDataURL('image/png'), x: x0, y: y0, w: x1 - x0, h: y1 - y0, couverts: r.couverts + nVect + nCourbes } : null;
+    if (!r.couverts && !nVect && !nCourbes && !fond.message) fond.message = fond.courbes ? 'Courbes de niveau : aucune courbe dans la zone visible (terrain plat ?).' : altitudes ? 'Aucune altitude importée dans la zone visible.' : 'La carte importée est hors de la zone visible.';
     majAttribution();
+    majLegendeAltitudes();
     renderBackground();
     const m = $('#fond-etat');
-    if (m) m.textContent = fond.message;
+    if (m) m.textContent = fondEtatTexte();
   }
 
   /* ------------------------------------------------------------------
@@ -1544,6 +1892,8 @@
     }
     S.tool = tool;
     S.pending = null;
+    if (tool !== 'regle') carteUi.regle = null;
+    renderRegle();
     $$('.tool[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === tool));
     svg.setAttribute('class', 'tool-' + tool);
     const hints = {
@@ -1552,6 +1902,7 @@
       ping: 'Outil Ping : cliquez sur le terminal source puis sur la destination.',
       cut: 'Outil Panne : cliquez sur un lien pour le couper/rétablir, ou sur un équipement pour simuler une panne.',
       delete: 'Outil Supprimer : cliquez sur un élément pour le supprimer.',
+      regle: 'Outil Règle : cliquez sur un premier point puis sur le second (un site cliqué est accroché) : distance, azimut et profil rapide. Échap pour quitter.',
     };
     if (hints[tool]) toast(hints[tool], 'info');
     render();
@@ -1654,6 +2005,14 @@
 
   function initCanvasEvents() {
     let drag = null;
+    const stc = $('#st-coords');
+    stc.addEventListener('click', changerFormatCoord);
+    stc.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        changerFormatCoord();
+      }
+    });
     svg.addEventListener('pointerdown', (e) => {
       const target = e.target.closest('[data-node],[data-link]');
       const w = toWorld(e);
@@ -1661,6 +2020,10 @@
         svg.setPointerCapture(e.pointerId);
       } catch (err) {
         /* événement synthétique sans pointeur actif */
+      }
+      if (S.tool === 'regle' && e.button === 0 && !S.armedType) {
+        regleClic(w, target);
+        return;
       }
       // Poignée de hauteur d'un pylône (outil Sélection)
       const handle = e.target.closest('[data-handle]');
@@ -1707,8 +2070,12 @@
     });
     svg.addEventListener('pointermove', (e) => {
       const w = toWorld(e);
-      const a = anchorFromWorld(w);
-      $('#st-coords').textContent = `x = ${fmt(a.x, 2)} km · y = ${fmt(a.y, 2)} km`;
+      carteUi.w = w;
+      majCoords();
+      if (S.tool === 'regle' && carteUi.regle && !carteUi.regle.fixe) {
+        carteUi.regle.b = { x: w.x, y: w.y, site: null };
+        renderRegle();
+      }
       if (S.pending) {
         S.pointer = w;
         scheduleRender();
@@ -1987,6 +2354,10 @@
         case 'p':
         case 'P':
           setTool('ping');
+          break;
+        case 'r':
+        case 'R':
+          setTool('regle');
           break;
         case 'c':
         case 'C':
@@ -2945,15 +3316,23 @@
       <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-mnt" title="Importer des tuiles SRTM ou Copernicus, les supprimer, lire l’altitude d’un point">Gérer les altitudes…</button></div></div>
       <div class="section"><div class="section-title">Fond de carte (hors ligne)</div>
       <div class="field"><label>Relief ombré</label><div class="inline"><input type="checkbox" id="set-fond-relief" ${st.fond && st.fond.relief ? 'checked' : ''}><span class="small-muted">teintes et ombrage d’après les altitudes importées</span></div></div>
+      <div class="field"><label>Palette du relief</label><select id="set-fond-palette">${(MBV.Carte ? MBV.Carte.PALETTES : []).map((p) => `<option value="${p}" ${((st.fond && st.fond.palette) || 'hypsometrique') === p ? 'selected' : ''}>${esc(MBV.Carte.PALETTE_LIBELLE[p])}</option>`).join('')}</select></div>
+      <div class="field"><label>Ombrage</label><div class="inline"><input type="range" id="set-fond-ombrage" min="0" max="${MBV.Carte ? MBV.Carte.OMBRAGE_MAX : 10}" step="0.5" value="${st.fond && st.fond.ombrage !== undefined ? st.fond.ombrage : MBV.Carte ? MBV.Carte.OMBRAGE_DEFAUT : 3}" title="Exagération verticale de l’ombrage : 0 = teintes seules, 3 par défaut"><span class="unit" id="set-fond-ombrage-v">${fmt(st.fond && st.fond.ombrage !== undefined ? st.fond.ombrage : MBV.Carte ? MBV.Carte.OMBRAGE_DEFAUT : 3, 1)}</span></div></div>
       <div class="field"><label>Carte importée</label><select id="set-fond-carte"><option value="">Aucune</option></select></div>
       <div class="field"><label>Carte routière (paquet OSM)</label><select id="set-fond-vecteurs"><option value="">Aucune</option></select></div>
       <div class="field"><label>Opacité du fond</label><div class="inline"><input type="range" id="set-fond-opacite" min="0.1" max="1" step="0.05" value="${num(st.fond && st.fond.opacite, 0.6)}"></div></div>
-      <div class="small-muted" id="fond-etat">${esc(fondActif() ? fond.message : '')}</div>
+      <div class="field"><label>Quadrillage</label><select id="set-fond-quadrillage" title="Lignes et cotes de coordonnées sur le plan : latitude / longitude ou UTM (WGS 84)"><option value="" ${st.fond && st.fond.quadrillage ? '' : 'selected'}>Aucun</option><option value="geo" ${st.fond && st.fond.quadrillage === 'geo' ? 'selected' : ''}>Latitude / longitude</option><option value="utm" ${st.fond && st.fond.quadrillage === 'utm' ? 'selected' : ''}>UTM (km)</option></select></div>
+      <div class="field"><label>Courbes de niveau</label><select id="set-fond-courbes" title="Courbes de niveau d’après les altitudes importées ; une courbe sur ${MBV.Carte ? MBV.Carte.MAITRESSE : 5} (maîtresse) est épaissie et cotée">${courbesOptions(st.fond && st.fond.courbes)}</select></div>
+      <div class="small-muted" id="fond-etat">${esc(fondActif() ? fondEtatTexte() : '')}</div>
       <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-cartes" title="Importer un paquet de carte OpenStreetMap (.mbvcarte) ou une carte géoréférencée (image + .pgw / .jgw / .wld, .kml ou .kmz), les supprimer">Gérer les cartes…</button></div></div>
       ${osmSettingsHtml()}
       ${teacherHtml}
       <div class="section"><div class="section-title">Raccourcis clavier</div>
       <div class="small-muted">V sélection · L lier · F flux · P ping · C panne (Diagnostic) · Suppr supprimer · Ctrl+Z / Ctrl+Y annuler / rétablir · Ctrl+S sauvegarder · + / − / 0 zoom · Échap annuler · molette = zoom · glisser le fond = déplacer la vue</div></div>`;
+  }
+  function courbesOptions(v) {
+    const eq = MBV.Carte ? MBV.Carte.EQUIDISTANCES : [];
+    return [['', 'Aucune'], ['auto', 'Automatiques (selon le relief visible)'], ...eq.map((e) => [String(e), `Tous les ${e} m`])].map(([k, t]) => `<option value="${k}" ${(v === true ? 'auto' : v === undefined ? '' : String(v)) === k ? 'selected' : ''}>${t}</option>`).join('');
   }
   function osmSettingsHtml() {
     if (S.examActive) return `<div class="section"><div class="section-title">Fond OpenStreetMap en ligne</div><div class="small-muted">Indisponible pendant un examen.</div></div>`;
@@ -3018,6 +3397,14 @@
     });
     $('#set-mnt').addEventListener('click', openTerrain);
     $('#set-fond-relief').addEventListener('change', (e) => reglerFond('relief', e.target.checked || undefined));
+    $('#set-fond-palette').addEventListener('change', (e) => reglerFond('palette', e.target.value === 'hypsometrique' ? undefined : e.target.value));
+    $('#set-fond-ombrage').addEventListener('input', (e) => ($('#set-fond-ombrage-v').textContent = fmt(Number(e.target.value), 1)));
+    $('#set-fond-ombrage').addEventListener('change', (e) => {
+      const v = Number(e.target.value);
+      reglerFond('ombrage', v === MBV.Carte.OMBRAGE_DEFAUT ? undefined : v);
+    });
+    $('#set-fond-quadrillage').addEventListener('change', (e) => reglerFond('quadrillage', e.target.value || undefined));
+    $('#set-fond-courbes').addEventListener('change', (e) => reglerFond('courbes', e.target.value === '' ? undefined : e.target.value === 'auto' ? true : Number(e.target.value)));
     $('#set-fond-carte').addEventListener('change', (e) => reglerFond('carte', e.target.value || undefined));
     $('#set-fond-opacite').addEventListener('input', (e) => {
       if (!S.topo.settings.fond) return;
@@ -3118,6 +3505,7 @@
       <p>Importez des <b>tuiles d’altitudes</b> de 1° × 1° : <b>SRTM</b> (<code>.hgt</code>, <code>.hgt.gz</code>, <code>.zip</code>) ou <b>Copernicus GLO-30</b> (GeoTIFF <code>.tif</code>). Elles restent <b>sur ce poste</b>, dans le navigateur, sans aucun envoi, et servent hors connexion. <a href="#" id="mnt-aide">Où trouver les tuiles ?</a></p>
       <div class="inline"><button class="btn btn-xs btn-accent" id="mnt-import">Importer des tuiles…</button><input type="file" id="mnt-file" multiple accept=".hgt,.gz,.zip,.tif,.tiff" hidden><span class="small-muted" id="mnt-etat"></span></div>
       <div id="mnt-liste" style="margin:10px 0"></div>
+      ${mntEnLigneHtml()}
       <div class="section-title">Altitude d’un point</div>
       <div class="inline"><label>Lat.</label><input type="number" id="mnt-lat" step="0.0001" value="${num(st.refLat, REF.lat)}" style="width:110px"><span class="unit">° N</span><label>Long.</label><input type="number" id="mnt-lon" step="0.0001" value="${num(st.refLon, REF.lon)}" style="width:110px"><span class="unit">° E</span><button class="btn btn-xs" id="mnt-lire">Lire l’altitude</button></div>
       <div id="mnt-res" class="small-muted" style="margin-top:6px"></div></div>`,
@@ -3135,7 +3523,124 @@
       importerTuiles(files);
     });
     $('#mnt-lire').addEventListener('click', lireAltitude);
+    brancherMntEnLigne();
     terrainListe();
+  }
+  /* --- Téléchargement facultatif des tuiles d'altitudes (carte façon Pathloss, étape 4) ---
+   * Réglage du poste (jamais dans le projet), désactivé par défaut, absent pendant un examen ;
+   * seulement sur demande (bouton), cases des sites du projet et de la zone visible. */
+  const MNT_CLE = 'mbv-mnt-en-ligne';
+  const MNT_URL_CLE = 'mbv-mnt-url';
+  const mntEnLigneActif = () => !!TERRAIN && lsGetE(MNT_CLE) === '1' && !S.examActive;
+  function mntUrl() {
+    try {
+      return TERRAIN.controlerUrlMnt(lsGetE(MNT_URL_CLE) || TERRAIN.URL_MNT_EN_LIGNE);
+    } catch (e) {
+      return TERRAIN.URL_MNT_EN_LIGNE;
+    }
+  }
+  function mntEnLigneHtml() {
+    if (!TERRAIN || !TERRAIN.Stock.disponible()) return '';
+    if (S.examActive) return `<div class="section-title">Téléchargement en ligne</div><p class="small-muted">Indisponible pendant un examen.</p>`;
+    const on = lsGetE(MNT_CLE) === '1';
+    return `<div class="section-title">Téléchargement en ligne (ce poste)</div>
+      <div class="inline"><input type="checkbox" id="mnt-enligne" ${on ? 'checked' : ''}><label for="mnt-enligne">Autoriser le téléchargement des tuiles manquantes</label></div>
+      <p class="hint small-muted"><b>Envoi réseau :</b> chaque case manquante est demandée à un serveur externe (qui voit votre adresse IP et la case demandée), seulement quand vous cliquez sur le bouton ; de 2 à 10 Mo par case. Désactivé par défaut, gardé sur ce poste seulement (jamais dans le projet), absent pendant un examen. Source par défaut : <i>Terrain Tiles</i> (AWS Open Data, d’après SRTM, NASA), 30 m.</p>
+      <div class="field"><label>Adresse des tuiles</label><input type="text" id="mnt-url" value="${esc(lsGetE(MNT_URL_CLE) || TERRAIN.URL_MNT_EN_LIGNE)}" spellcheck="false" ${on ? '' : 'disabled'}></div>
+      <div class="inline"><button class="btn btn-xs" id="mnt-telecharger" ${on ? '' : 'disabled'} title="Télécharger les cases de 1° des sites du projet et de la zone visible qui n’ont pas de tuile sur ce poste (${TERRAIN.MAX_CASES_EN_LIGNE} au plus)">Télécharger les cases manquantes</button><span class="small-muted" id="mnt-cases"></span></div>`;
+  }
+  /** Cases de 1° utiles et absentes du poste : sites du projet, puis zone visible (au plus 9 cases de vue). */
+  async function casesManquantes() {
+    const pts = [];
+    for (const n of S.topo.nodes) if (isSite(n)) pts.push(geoOf(n));
+    const v = visibleWorld();
+    const y0 = Math.max(v.y0, HORIZON_Y);
+    if (v.y1 > y0) {
+      const cs = [];
+      for (let j = 0; j <= 4; j++) for (let i = 0; i <= 4; i++) cs.push(M.geoDuPlan(v.x0 + ((v.x1 - v.x0) * i) / 4, y0 + ((v.y1 - y0) * j) / 4));
+      if (new Set(cs.map((g) => TERRAIN.nomCase(g.lat, g.lon))).size <= 9) pts.push(...cs);
+    }
+    const fiches = await TERRAIN.Stock.liste();
+    const presentes = new Set(fiches.flatMap((f) => f.cases));
+    return [...new Set(pts.filter((g) => Number.isFinite(g.lat) && Math.abs(g.lat) < 60).map((g) => TERRAIN.nomCase(g.lat, g.lon)))].filter((c) => !presentes.has(c) && c !== TERRAIN.EXERCICE.case);
+  }
+  function brancherMntEnLigne() {
+    const cb = $('#mnt-enligne');
+    if (!cb) return;
+    const majCases = async () => {
+      const el = $('#mnt-cases');
+      if (!el || !mntEnLigneActif()) return el && (el.textContent = '');
+      try {
+        const c = await casesManquantes();
+        el.textContent = c.length ? `${c.length} case(s) manquante(s) : ${c.slice(0, 12).join(', ')}${c.length > 12 ? '…' : ''}` : 'Aucune case manquante pour les sites et la zone visible.';
+        $('#mnt-telecharger').disabled = !c.length;
+      } catch (e) {
+        el.textContent = e.message;
+      }
+    };
+    cb.addEventListener('change', () => {
+      lsSetE(MNT_CLE, cb.checked ? '1' : '');
+      $('#mnt-url').disabled = !cb.checked;
+      $('#mnt-telecharger').disabled = !cb.checked;
+      majCases();
+    });
+    $('#mnt-url').addEventListener('change', (e) => {
+      const v = e.target.value.trim();
+      try {
+        if (v && v !== TERRAIN.URL_MNT_EN_LIGNE) TERRAIN.controlerUrlMnt(v);
+        lsSetE(MNT_URL_CLE, v && v !== TERRAIN.URL_MNT_EN_LIGNE ? v : '');
+        $('#mnt-etat').textContent = '';
+      } catch (err) {
+        $('#mnt-etat').textContent = err.message.replace(/^./, (c) => c.toUpperCase()) + '.';
+        e.target.value = mntUrl();
+      }
+    });
+    $('#mnt-telecharger').addEventListener('click', telechargerCases);
+    majCases();
+  }
+  async function telechargerCases() {
+    if (!mntEnLigneActif()) return;
+    const etat = $('#mnt-etat');
+    const dire = (t) => etat && (etat.textContent = t);
+    const bouton = $('#mnt-telecharger');
+    const c = (await casesManquantes()).slice(0, TERRAIN.MAX_CASES_EN_LIGNE);
+    if (!c.length) return dire('Aucune case manquante.');
+    stat('mnt_telecharger');
+    if (bouton) bouton.disabled = true;
+    let n = 0;
+    const erreurs = [];
+    for (const nom of c) {
+      if (!mntEnLigneActif()) break; // examen commencé ou option retirée
+      dire(`Téléchargement de ${nom} (${n + erreurs.length + 1}/${c.length})…`);
+      try {
+        const tuiles = await TERRAIN.telecharger(nom, { url: mntUrl() });
+        for (const t of tuiles) {
+          t.importe = new Date().toISOString();
+          await TERRAIN.Stock.enregistrer(t);
+          TERRAIN.magasin.retirer(t.id);
+          log(`Altitudes : tuile ${t.id} ${t.origine} (${fmt(t.min, 0)} à ${fmt(t.max, 0)} m).`, 'ok');
+        }
+        n++;
+      } catch (e) {
+        erreurs.push(e.message);
+        log('Altitudes : ' + e.message + '.', 'warn');
+      }
+    }
+    dire((n ? `${n} case(s) téléchargée(s).` : '') + (erreurs.length ? ` Non téléchargé : ${erreurs.join(' ; ')}.` : ''));
+    if (n) toast(`${n} case(s) d’altitudes téléchargée(s).`, 'ok');
+    terrainListe();
+    brancherCasesApres();
+    if (n) {
+      terrainEtat.cle = '';
+      fond.cle = '';
+      update({ keepInspector: true });
+    }
+  }
+  function brancherCasesApres() {
+    const b = $('#mnt-telecharger');
+    if (b) b.disabled = false;
+    const cb = $('#mnt-enligne');
+    if (cb) cb.dispatchEvent(new Event('change'));
   }
   async function terrainListe() {
     const box = $('#mnt-liste');
@@ -3159,7 +3664,7 @@
     const mo = (o) => fmt(o / 1048576, 1) + ' Mo';
     box.innerHTML = `<table class="data-table mnt-table"><thead><tr><th>Case</th><th>Source</th><th>Résolution</th><th>Altitudes</th><th>Taille</th><th>Importée le</th><th></th></tr></thead><tbody>${l
       .map(
-        (f) => `<tr data-id="${esc(f.id)}"><td>${esc(f.nom)}</td><td>${esc(f.source)}</td><td class="num">${f.resolutionM} m</td><td class="num">${fmt(f.min, 0)} à ${fmt(f.max, 0)} m${f.vides ? ` <span title="points sans donnée">(${f.vides} vides)</span>` : ''}</td><td class="num">${mo(f.octets)}</td><td>${esc(f.importe ? new Date(f.importe).toLocaleDateString('fr-FR') : '')}</td><td><button class="btn btn-xs btn-ghost mnt-suppr" title="Supprimer cette tuile du poste">Supprimer</button></td></tr>`
+        (f) => `<tr data-id="${esc(f.id)}"><td>${esc(f.nom)}</td><td>${esc(f.source)}${f.origine ? `<div class="small-muted">${esc(f.origine)}</div>` : ''}</td><td class="num">${f.resolutionM} m</td><td class="num">${fmt(f.min, 0)} à ${fmt(f.max, 0)} m${f.vides ? ` <span title="points sans donnée">(${f.vides} vides)</span>` : ''}</td><td class="num">${mo(f.octets)}</td><td>${esc(f.importe ? new Date(f.importe).toLocaleDateString('fr-FR') : '')}</td><td><button class="btn btn-xs btn-ghost mnt-suppr" title="Supprimer cette tuile du poste">Supprimer</button></td></tr>`
       )
       .join('')}</tbody></table><div class="small-muted">Total : ${l.length} tuile(s), ${mo(l.reduce((a, f) => a + f.octets, 0))}. Si plusieurs tuiles couvrent un point, la plus fine est lue, puis Copernicus avant SRTM.</div>`;
     $$('.mnt-suppr', box).forEach((b) =>
@@ -3899,10 +4404,12 @@
     const f = Object.assign({}, S.topo.settings.fond || {});
     if (v === undefined) delete f[k];
     else f[k] = v;
-    if (!f.relief && !f.carte && !f.vecteurs) delete S.topo.settings.fond;
+    // Opacité seule : sans objet ; palette et ombrage gardés (choisis avant de cocher le relief)
+    if (!Object.keys(f).some((c) => c !== 'opacite')) delete S.topo.settings.fond;
     else S.topo.settings.fond = f;
     fond.cle = '';
     update({ keepInspector: true });
+    renderBackground();
   }
   async function remplirChoixCartes() {
     if (!$('#set-fond-carte') || !MBV.Terrain || !MBV.Terrain.Stock.disponible()) return;
@@ -5877,6 +6384,16 @@
   }
 
   /* --- Profil de terrain & Fresnel / pointage VSAT --- */
+  /** Verdict du dégagement de Fresnel d'un profil (RP.buildProfile) : [classe, texte]. */
+  function profilVerdict(pr) {
+    const verdicts = {
+      clear100: ['ok', `1ère zone de Fresnel dégagée à 100 % (minimum ${fmt(pr.minRatio * 100, 0)} %). Visibilité directe parfaite.`],
+      clear60: ['ok', `Dégagement minimum ${fmt(pr.minRatio * 100, 0)} % de F1 : critère des 60 % respecté. Pour 100 % : surélever les deux antennes de ${fmt(pr.requiredRaise100M, 1)} m.`],
+      partial: ['warn', `Dégagement minimum ${fmt(pr.minRatio * 100, 0)} % de F1 (< 60 %) : perte de diffraction ${fmt(pr.diffractionLossDb, 1)} dB. Surélever les antennes de ${fmt(pr.requiredRaise60M, 1)} m (60 %) ou ${fmt(pr.requiredRaise100M, 1)} m (100 %).`],
+      blocked: ['err', `Visibilité directe OBSTRUÉE${pr.worst && pr.worst.obstacleName ? ' par « ' + pr.worst.obstacleName + ' »' : ''} : perte de diffraction ${fmt(pr.diffractionLossDb, 1)} dB. Surélever les antennes de ${fmt(pr.requiredRaise60M, 1)} m (60 %) ou ${fmt(pr.requiredRaise100M, 1)} m (100 %).`],
+    };
+    return verdicts[pr.verdict];
+  }
   function renderProfile(l) {
     if (!l || !l.state) {
       ipaneProfile.innerHTML = '<div class="empty-state"><p>Sélectionnez une liaison FH ou BLR pour afficher le profil de terrain et la 1ère zone de Fresnel, ou une liaison VSAT pour l’aide au pointage.</p></div>';
@@ -5890,13 +6407,7 @@
       const b = st.kind === 'fh' ? st.ends.B.node : st.cpe;
       const nA = siteOf(a) ? siteOf(a).name : a.name;
       const nB = siteOf(b) ? siteOf(b).name : b.name;
-      const verdicts = {
-        clear100: ['ok', `1ère zone de Fresnel dégagée à 100 % (minimum ${fmt(pr.minRatio * 100, 0)} %). Visibilité directe parfaite.`],
-        clear60: ['ok', `Dégagement minimum ${fmt(pr.minRatio * 100, 0)} % de F1 : critère des 60 % respecté. Pour 100 % : surélever les deux antennes de ${fmt(pr.requiredRaise100M, 1)} m.`],
-        partial: ['warn', `Dégagement minimum ${fmt(pr.minRatio * 100, 0)} % de F1 (< 60 %) : perte de diffraction ${fmt(pr.diffractionLossDb, 1)} dB. Surélever les antennes de ${fmt(pr.requiredRaise60M, 1)} m (60 %) ou ${fmt(pr.requiredRaise100M, 1)} m (100 %).`],
-        blocked: ['err', `Visibilité directe OBSTRUÉE${pr.worst && pr.worst.obstacleName ? ' par « ' + pr.worst.obstacleName + ' »' : ''} : perte de diffraction ${fmt(pr.diffractionLossDb, 1)} dB. Surélever les antennes de ${fmt(pr.requiredRaise60M, 1)} m (60 %) ou ${fmt(pr.requiredRaise100M, 1)} m (100 %).`],
-      };
-      const v = verdicts[pr.verdict];
+      const v = profilVerdict(pr);
       const relief = pr.relief
         ? `<div class="small-muted" id="profil-relief">Relief réel : ${pr.relief.points} points (${esc(pr.relief.source)}) · diffraction UIT-R P.526, méthode delta-Bullington sur tout le profil.</div>`
         : M.reliefReel()
@@ -6597,6 +7108,202 @@
     stat('exportSvg');
   }
 
+  /* ------------------------------------------------------------------
+   * Carte façon Pathloss (étape 5) : image PNG de la carte (segment terrestre,
+   * fond, quadrillage, échelle, nord) avec un cartouche (titre, système de
+   * coordonnées, légende des altitudes, sources), pour l'export et le dossier.
+   * ------------------------------------------------------------------ */
+  /** Sources à citer sous la carte : paquet OSM, fond en ligne, tuiles d'altitudes utilisées. */
+  function sourcesCarte() {
+    const f = S.topo.settings.fond || {};
+    const l = [];
+    const p = f.vecteurs && fond.img && fondActif() ? fond.paquets.get(f.vecteurs) : null;
+    if (p) l.push(`Carte « ${p.nom} » : ${p.attribution}${p.dateDonnees ? ', données du ' + p.dateDonnees.slice(0, 10).split('-').reverse().join('/') : ''}`);
+    if (fondActif() && (f.relief || f.courbes) && fond.img && MBV.Terrain) {
+      const cases = new Set(fond.points.map((g) => MBV.Terrain.nomCase(g.lat, g.lon)));
+      const srcs = new Set(MBV.Terrain.magasin.tuiles.filter((t) => (t.cases || []).some((c) => cases.has(c))).map((t) => (t.source === 'Exercice' ? 'terrain d’exercice fictif (île fabriquée par le simulateur)' : t.source === 'Copernicus' ? 'Copernicus DEM © DLR e.V., Airbus Defence and Space GmbH, ESA' : t.origine && /téléchargée/.test(t.origine) ? 'Terrain Tiles (Mapzen / AWS), d’après SRTM, NASA' : 'SRTM, NASA / USGS')));
+      if (srcs.size) l.push('Altitudes : ' + [...srcs].join(' ; '));
+    }
+    if (f.carte && fond.img && fondActif()) l.push('Carte importée sur le poste (droits d’usage à vérifier)');
+    return l;
+  }
+  /** Système de coordonnées du quadrillage affiché. */
+  function systemeCarte() {
+    const q = S.quadrillage;
+    if (!q) return 'WGS 84';
+    return q.genre === 'utm' ? `WGS 84 · quadrillage UTM zone ${q.zone}, pas de ${q.pas >= 1000 ? fmt(q.pas / 1000, 0) + ' km' : fmt(q.pas, 0) + ' m'}` : `WGS 84 · quadrillage latitude / longitude, pas de ${angleCourt(q.pas, 'lat', q.pas).replace(/[NS]$/, '')}`;
+  }
+  /** Charge une image (Promise). */
+  const chargerImage = (src) =>
+    new Promise((ok, ko) => {
+      const im = new Image();
+      im.onload = () => ok(im);
+      im.onerror = () => ko(new Error('image de la carte illisible'));
+      im.src = src;
+    });
+  /**
+   * Image PNG de la carte. o : { ajuster (vue recadrée sur les sites au sol), echelle (pixels par pixel d'écran, 2 par défaut), titre }.
+   * Thème clair le temps du rendu, quadrillage latitude / longitude si aucun n'est choisi ; vue et thème rétablis.
+   * @returns {{ png, largeur, hauteur, systeme, sources, legende, echelleKm }} ou null (pas de segment terrestre visible)
+   */
+  async function imageCarte(o = {}) {
+    const theme = currentTheme();
+    const vue = Object.assign({}, S.view);
+    const ech = o.echelle || 2;
+    carteUi.quadForce = 'geo';
+    carteUi.enImage = true;
+    try {
+      applyTheme('light', { temporary: true });
+      if (o.ajuster) ajusterSol();
+      else applyView();
+      clearTimeout(fond.minuteur);
+      if (fondActif()) {
+        fond.cle = '';
+        await rendreFond();
+      }
+      renderBackground();
+      const r = wrap.getBoundingClientRect();
+      const haut = Math.max(0, Math.min(r.height - 40, S.view.y + HORIZON_Y * S.view.k));
+      const H0 = Math.round(r.height - haut);
+      if (H0 < 40) return null;
+      const svgTxt = svgString();
+      const url = URL.createObjectURL(new Blob([svgTxt], { type: 'image/svg+xml' }));
+      let im;
+      try {
+        im = await chargerImage(url);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      const W = Math.round(r.width);
+      const BANDE = 78;
+      const cv = document.createElement('canvas');
+      cv.width = W * ech;
+      cv.height = (H0 + BANDE) * ech;
+      const cx = cv.getContext('2d');
+      cx.scale(ech, ech);
+      cx.fillStyle = '#ffffff';
+      cx.fillRect(0, 0, W, H0 + BANDE);
+      cx.drawImage(im, 0, haut, W, H0, 0, 0, W, H0);
+      cx.strokeStyle = '#1f2937';
+      cx.lineWidth = 1;
+      cx.strokeRect(0.5, 0.5, W - 1, H0 + BANDE - 1);
+      cx.beginPath();
+      cx.moveTo(0, H0 + 0.5);
+      cx.lineTo(W, H0 + 0.5);
+      cx.stroke();
+      // Cartouche : titre et système à gauche, légende des altitudes au centre, sources à droite
+      const y = H0;
+      const police = (t, g) => `${g ? '600 ' : ''}${t}px Inter, "Segoe UI", system-ui, sans-serif`;
+      cx.fillStyle = '#111827';
+      cx.textBaseline = 'top';
+      cx.textAlign = 'left';
+      cx.font = police(14, true);
+      const titre = o.titre || (S.topo.settings.projet && S.topo.settings.projet.nom) || S.topo.settings.title || 'Carte du réseau';
+      cx.fillText(titre.length > 70 ? titre.slice(0, 69) + '…' : titre, 10, y + 10);
+      cx.font = police(11);
+      cx.fillStyle = '#374151';
+      const systeme = systemeCarte();
+      cx.fillText(systeme, 10, y + 31);
+      cx.fillText(`Carte du réseau · établie le ${new Date().toLocaleDateString('fr-FR')} · MicroWave, BLR & VSAT Lab · nord en haut`, 10, y + 49);
+      const lg = fondActif() && fond.img ? fond.legende : null;
+      const xl = Math.round(W * 0.48);
+      if (lg && W > 760) {
+        const bw = Math.min(200, W * 0.2);
+        cx.font = police(10, true);
+        cx.fillStyle = '#111827';
+        cx.fillText('Altitudes (m)', xl, y + 10);
+        const gr = cx.createLinearGradient(xl, 0, xl + bw, 0);
+        for (const a of lg.arrets) gr.addColorStop(a.t, a.couleur);
+        cx.fillStyle = gr;
+        cx.fillRect(xl, y + 26, bw, 11);
+        cx.strokeStyle = '#6b7280';
+        cx.strokeRect(xl + 0.5, y + 26.5, bw - 1, 10);
+        cx.font = police(9.5);
+        cx.fillStyle = '#374151';
+        cx.textAlign = 'center';
+        for (const g of lg.graduations) {
+          const gx = xl + g.t * bw;
+          cx.beginPath();
+          cx.moveTo(gx, y + 37);
+          cx.lineTo(gx, y + 41);
+          cx.stroke();
+          cx.fillText(fmt(g.z, 0), gx, y + 43);
+        }
+        cx.textAlign = 'left';
+      }
+      const sources = sourcesCarte();
+      cx.font = police(9.5);
+      cx.fillStyle = '#4b5563';
+      cx.textAlign = 'right';
+      const xs = W - 10;
+      const largeurMax = lg && W > 760 ? W - xl - Math.min(200, W * 0.2) - 30 : W * 0.45;
+      const lignes = [];
+      for (const t of sources.length ? sources : ['Fond : plan du simulateur (aucune donnée cartographique importée)']) {
+        let cur = '';
+        for (const m of t.split(' ')) {
+          const essai = cur ? cur + ' ' + m : m;
+          if (cx.measureText(essai).width > largeurMax && cur) {
+            lignes.push(cur);
+            cur = m;
+          } else cur = essai;
+        }
+        if (cur) lignes.push(cur);
+      }
+      lignes.slice(0, 5).forEach((t, i) => cx.fillText(t, xs, y + 10 + i * 12.5));
+      cx.textAlign = 'left';
+      return { png: cv.toDataURL('image/png'), largeur: cv.width, hauteur: cv.height, systeme, sources, legende: lg ? { zMin: lg.zMin, zMax: lg.zMax } : null, echelleKm: S.echelleKm };
+    } finally {
+      carteUi.quadForce = null;
+      carteUi.enImage = false;
+      S.view = vue;
+      applyTheme(theme, { temporary: true });
+      fond.cle = '';
+      applyView();
+    }
+  }
+  /** Vue recadrée sur les sites au sol (le segment spatial n'est pas sur la carte). */
+  function ajusterSol() {
+    const sol = S.topo.nodes.filter((n) => n.y >= HORIZON_Y && n.type !== 'satellite' && n.type !== 'd2dSat');
+    if (!sol.length) return fitView(false);
+    const r = wrap.getBoundingClientRect();
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const n of sol) {
+      const ext = n.type === 'obstacle' ? Math.max(30, num(n.props.widthKm, 2) / 2 / kmPerPx()) : 70;
+      x0 = Math.min(x0, n.x - ext);
+      x1 = Math.max(x1, n.x + ext);
+      y0 = Math.min(y0, n.y - ext - (n.type === 'tower' ? num(n.props.heightM, 40) * MAST_PX_PER_M : 0));
+      y1 = Math.max(y1, n.y + ext);
+    }
+    y0 = Math.max(HORIZON_Y, y0 - 30);
+    const k = U.clamp(Math.min(r.width / (x1 - x0), (r.height - 30) / (y1 - y0)), 0.15, 1.6);
+    S.view.k = k;
+    S.view.x = (r.width - (x1 - x0) * k) / 2 - x0 * k;
+    S.view.y = 30 + (r.height - 30 - (y1 - y0) * k) / 2 - y0 * k;
+    applyView();
+  }
+  /** Bouton « Exporter la carte (PNG) » : vue affichée, cartouche compris. */
+  async function exportCartePng() {
+    if (S.carteTemporaire) return;
+    let r;
+    try {
+      r = await imageCarte({ ajuster: false });
+    } catch (e) {
+      return toast('Export de la carte impossible : ' + e.message, 'error');
+    }
+    if (!r) return toast('Aucun segment terrestre dans la vue : déplacez la vue sur les sites.', 'warn');
+    const a = document.createElement('a');
+    a.href = r.png;
+    a.download = 'carte-' + (S.topo.settings.title || 'reseau').replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 60) + '.png';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => a.remove(), 500);
+    log(`Carte exportée en image PNG (${r.largeur} × ${r.hauteur} px) : ${a.download}`, 'ok');
+    stat('carte_png');
+  }
+
   
   /* --- Modales --- */
   function openModal(id) {
@@ -7110,6 +7817,13 @@
     analysis: () => S.analysis,
     settings: () => S.topo.settings,
     topo: () => S.topo,
+    /** État du fond de carte (contrôles des tests) : message, courbes de niveau tracées. */
+    /** Quadrillage tracé (genre, pas, zone UTM, nombre de lignes) et longueur de l'échelle graphique (contrôles des tests). */
+    quadrillage: () => (S.quadrillage ? Object.assign({}, S.quadrillage) : null),
+    echelleKm: () => S.echelleKm,
+    /** Image PNG de la carte (contrôles des tests) : { png, largeur, hauteur, systeme, sources, legende }. */
+    imageCarte: (o) => imageCarte(o),
+    fondEtat: () => ({ legende: fond.legende && { zMin: fond.legende.zMin, zMax: fond.legende.zMax, graduations: fond.legende.graduations.map((g) => g.z), visible: !$('#fond-legende').hidden }, message: fond.message, courbes: fond.courbes && Object.assign({}, fond.courbes), image: !!fond.img }),
     /** Comparaisons des mesures de terrain du projet (moteur) : parcours en roulant et journaux de supervision. */
     parcoursCalc: (id) => {
       const p = ((S.topo.mesures && S.topo.mesures.parcours) || []).find((x) => x.id === id);
@@ -7359,6 +8073,7 @@
     });
     $('#btn-save').addEventListener('click', saveFile);
     $('#btn-export-svg').addEventListener('click', exportSvg);
+    $('#btn-export-png').addEventListener('click', exportCartePng);
     $$('.mode-btn').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
     $('#rain-slider').addEventListener('input', (e) => setRain(e.target.value));
     $('#btn-labs').addEventListener('click', () => openLabs(S.lab ? S.lab.id : undefined));

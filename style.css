@@ -52,6 +52,8 @@
   --console-h: 190px;
   /* Couleurs de texte d'état et habillage (redéfinies par le thème clair) */
   --t-ok: #86efac;
+  --quadrillage: rgba(186, 230, 253, 0.5);
+  --quadrillage-texte: #bae6fd;
   --t-warn: #fcd34d;
   --t-err: #fca5a5;
   --t-info: #93c5fd;
@@ -116,6 +118,8 @@
   --grid-major: rgba(30, 64, 120, 0.16);
   --shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
   --t-ok: #15803d;
+  --quadrillage: rgba(15, 23, 42, 0.45);
+  --quadrillage-texte: #0f172a;
   --t-warn: #a16207;
   --t-err: #b91c1c;
   --t-info: #1d4ed8;
@@ -768,7 +772,8 @@ body:not([data-mode='diag']) .diag-only {
 }
 #canvas.tool-link,
 #canvas.tool-flow,
-#canvas.tool-ping {
+#canvas.tool-ping,
+#canvas.tool-regle {
   cursor: crosshair;
 }
 #canvas.tool-cut {
@@ -960,8 +965,46 @@ body:not([data-mode='diag']) .diag-only {
 }
 .scale-bar text {
   fill: var(--text-2);
-  font-size: 11px;
   font-family: var(--mono);
+}
+.scale-bar .scale-noir {
+  fill: var(--text-2);
+}
+.scale-bar .scale-blanc {
+  fill: var(--bg);
+}
+.scale-bar .scale-cadre {
+  fill: none;
+  stroke: var(--text-2);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+.fleche-nord polygon {
+  fill: var(--text-2);
+}
+.fleche-nord text {
+  font-weight: 700;
+}
+/* Quadrillage gradué (latitude / longitude ou UTM) */
+.quadrillage-ligne {
+  fill: none;
+  stroke: var(--quadrillage);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.quadrillage-utm .quadrillage-ligne {
+  stroke-dasharray: 6 3;
+}
+.quadrillage-texte {
+  fill: var(--quadrillage-texte);
+  stroke: var(--bg);
+  paint-order: stroke;
+  font-family: var(--mono);
+  pointer-events: none;
+}
+.quadrillage-zone {
+  font-weight: 700;
 }
 
 /* Nœuds */
@@ -2552,7 +2595,7 @@ body:not([data-mode='weather']) .weather-only {
   .statusbar {
     gap: 12px;
   }
-  #st-coords {
+  #st-mode {
     display: none;
   }
 }
@@ -3777,6 +3820,60 @@ figure.f-fig figcaption {
 .dt-legende[hidden] {
   display: none;
 }
+/* Légende des altitudes du relief ombré (carte façon Pathloss) */
+.fond-legende {
+  position: absolute;
+  left: 10px;
+  bottom: 56px;
+  padding: 6px 9px 5px;
+  background: var(--overlay);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 10.5px;
+  color: var(--text-2);
+  pointer-events: none;
+}
+.fond-legende[hidden] {
+  display: none;
+}
+.fond-legende .fl-titre {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.fond-legende .fl-corps {
+  display: flex;
+  gap: 6px;
+  height: 84px;
+}
+.fond-legende .fl-barre {
+  width: 12px;
+  border: 1px solid var(--border-2);
+  border-radius: 2px;
+}
+.fond-legende .fl-grad {
+  position: relative;
+  width: 40px;
+  font-family: var(--mono);
+}
+.fond-legende .fl-grad span {
+  position: absolute;
+  left: 0;
+  transform: translateY(50%);
+  white-space: nowrap;
+}
+.fond-legende .fl-grad span::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: 50%;
+  width: 4px;
+  border-top: 1px solid currentColor;
+}
+.fond-legende .fl-pied {
+  margin-top: 5px;
+  font-size: 10px;
+  color: var(--muted);
+}
 .dt-cle {
   display: inline-block;
   width: 9px;
@@ -3844,3 +3941,75 @@ figure.f-fig figcaption {
 /* Vérification d'un projet reçu (phase 6, étape 5) */
 .verif-indice { border-left: 3px solid var(--border-2); padding: 4px 0 6px 10px; margin: 8px 0; }
 .verif-indice .data-table { margin: 4px 0; }
+
+/* Carte façon Pathloss : coordonnées sous la souris, règle */
+#st-coords {
+  cursor: pointer;
+  flex: 0 1 auto;
+}
+/* Les coordonnées passent avant le fichier, les compteurs et le mode */
+#st-file,
+#st-counts,
+#st-health {
+  flex-shrink: 4;
+}
+@media (max-width: 1700px) {
+  #st-mode {
+    display: none;
+  }
+}
+#st-coords:hover,
+#st-coords:focus-visible {
+  color: var(--text);
+  outline: none;
+}
+.regle-ligne {
+  stroke: #facc15;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+  stroke-width: 2px;
+  fill: none;
+  pointer-events: none;
+}
+.regle-point {
+  fill: #facc15;
+  stroke: #0b1220;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.regle-texte {
+  fill: #fef9c3;
+  paint-order: stroke;
+  stroke: #0b1220;
+  font-family: var(--mono);
+  font-weight: 600;
+  pointer-events: none;
+}
+.profil-rapide .pr-champs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0 6px;
+}
+.profil-rapide .pr-champs label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.profil-rapide .pr-champs span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text);
+}
+.profil-rapide .pr-champs input,
+.profil-rapide .pr-champs select {
+  width: 100%;
+  min-width: 0;
+}
+.profil-rapide .chart-box {
+  margin-top: 6px;
+}

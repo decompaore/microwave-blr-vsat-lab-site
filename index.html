@@ -59,6 +59,7 @@
       <symbol id="ico-link" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M7 16 17 8"/></g></symbol>
       <symbol id="ico-cut" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m7.8 16.2 10-12M16.2 16.2l-10-12"/></g></symbol>
       <symbol id="ico-delete" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/></g></symbol>
+      <symbol id="ico-regle" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17 17 3l4 4L7 21z"/><path d="m7 13 2 2M10 10l2 2M13 7l2 2"/></g></symbol>
       <symbol id="ico-ping" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-5 4 10 2-5h6"/></g></symbol>
       <symbol id="ico-flow" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h14M14 5l3 3-3 3M21 16H7M10 13l-3 3 3 3"/></g></symbol>
       <symbol id="ico-zoomin" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8M8 10.5h5M10.5 8v5"/></g></symbol>
@@ -70,6 +71,7 @@
       <symbol id="ico-new" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M12 11v6M9 14h6"/></g></symbol>
       <symbol id="ico-open" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 6.5V19h16l2-8H7l-2 8M3 6.5V5h6l2 2h7v4"/></g></symbol>
       <symbol id="ico-save" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 4h13l3 3v13H4z"/><path d="M8 4v5h7V4M7 20v-6h10v6"/></g></symbol>
+      <symbol id="ico-carte" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></g></symbol>
       <symbol id="ico-image" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="1.5"/><circle cx="9" cy="9.5" r="1.8"/><path d="m21 16-5-5-9 9"/></g></symbol>
       <symbol id="ico-close" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></symbol>
       <symbol id="ico-play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5v14l11-7z"/></symbol>
@@ -230,6 +232,7 @@
           <button class="tool" data-tool="ping" title="Ping / traceroute entre deux terminaux (P)"><svg><use href="#ico-ping"/></svg></button>
           <button class="tool diag-only" data-tool="cut" title="Couper / rétablir un lien (C)"><svg><use href="#ico-cut"/></svg></button>
           <button class="tool" data-tool="delete" title="Supprimer un élément (Suppr)"><svg><use href="#ico-delete"/></svg></button>
+          <button class="tool" data-tool="regle" title="Règle : distance, azimut et profil rapide entre deux points de la carte (R)"><svg><use href="#ico-regle"/></svg></button>
         </div>
         <div class="tool-group">
           <button class="btn btn-xs weather-only" id="btn-storm" title="Faire passer un orage : la pluie monte de 0 à 100 mm/h puis redescend"><svg class="i"><use href="#ico-rain"/></svg><span>Simuler un orage</span></button>
@@ -255,6 +258,7 @@
           <span id="zoom-value" class="zoom-value">100 %</span>
           <button class="tool" id="btn-zoom-in" title="Zoom avant (+)"><svg><use href="#ico-zoomin"/></svg></button>
           <button class="tool" id="btn-zoom-fit" title="Tout afficher (0)"><svg><use href="#ico-fit"/></svg></button>
+          <button class="tool" id="btn-export-png" title="Exporter la carte en image PNG (vue affichée : fond, quadrillage, échelle, nord, cartouche avec légende et sources)"><svg><use href="#ico-carte"/></svg></button>
         </div>
       </div>
 
@@ -269,6 +273,7 @@
             <g id="layer-nodes"></g>
             <g id="layer-packets"></g>
             <g id="layer-overlay"></g>
+            <g id="layer-regle"></g>
           </g>
         </svg>
         <div class="canvas-legend" id="canvas-legend">
@@ -281,6 +286,7 @@
         </div>
         <div class="carte-attribution" id="carte-attribution" hidden></div>
         <div class="dt-legende" id="dt-legende" hidden></div>
+        <div class="fond-legende" id="fond-legende" hidden></div>
         <div class="canvas-hint" id="canvas-hint">Glissez des équipements depuis la boîte à outils, ou chargez un TP.</div>
         <div class="toast-zone" id="toast-zone" aria-live="polite"></div>
       </div>
@@ -347,7 +353,7 @@ Utilisez l’outil Ping (P) puis cliquez sur deux terminaux.
     <span id="st-counts">0 équipement · 0 lien</span>
     <span id="st-health"></span>
     <span class="st-spacer"></span>
-    <span id="st-coords">x = — km · y = — km</span>
+    <span id="st-coords" role="button" tabindex="0" title="Coordonnées sous la souris : cliquez pour changer de format">Coordonnées : survolez la carte</span>
     <span id="st-file">Topologie sans titre</span>
     <span id="st-edition" class="edition-badge"></span>
     

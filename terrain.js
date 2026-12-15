@@ -549,6 +549,11 @@
         const z = this.dans(t, lat, lon);
         if (z !== null) return { altitudeM: z, tuile: t.id, source: t.source, resolutionM: t.resolutionM };
       }
+      // Terrain d'exercice (île fictive, en mer) : toujours disponible, fabriqué à la première demande
+      if (dansExercice(lat, lon) && !this.a(ID_EXERCICE)) {
+        this.ajouter(exercice());
+        return this.interroger(lat, lon);
+      }
       return null;
     },
     altitude(lat, lon) {
@@ -608,7 +613,7 @@
   /** Description d'une tuile sans ses données (pour la liste et le stockage). */
   function fiche(t) {
     const f = {};
-    for (const k of ['id', 'nom', 'source', 'lat0', 'lon0', 'pasLat', 'pasLon', 'nx', 'ny', 'vide', 'nord', 'sud', 'ouest', 'est', 'resolutionM', 'cases', 'type', 'min', 'max', 'vides', 'importe', 'fichier']) f[k] = t[k];
+    for (const k of ['id', 'nom', 'source', 'lat0', 'lon0', 'pasLat', 'pasLon', 'nx', 'ny', 'vide', 'nord', 'sud', 'ouest', 'est', 'resolutionM', 'cases', 'type', 'min', 'max', 'vides', 'importe', 'fichier', 'origine']) f[k] = t[k];
     f.octets = t.donnees ? t.donnees.byteLength : t.octets;
     return f;
   }
@@ -745,7 +750,7 @@
     let chargees = 0;
     for (const c of cases) {
       const ici = fiches.filter((f) => f.cases.includes(c));
-      if (!ici.length) manquantes.push(c);
+      if (!ici.length && c !== EXERCICE.case) manquantes.push(c);
       for (const f of ici) {
         utiles.add(f.id);
         if (magasin.a(f.id)) continue;
@@ -757,14 +762,123 @@
       }
     }
     // Mémoire bornée : on libère les tuiles inutiles ici, les plus anciennes d'abord
-    const libres = magasin.tuiles.filter((t) => !utiles.has(t.id)).sort((a, b) => a.ordre - b.ordre);
+    const libres = magasin.tuiles.filter((t) => !utiles.has(t.id) && t.id !== ID_EXERCICE).sort((a, b) => a.ordre - b.ordre);
     while (magasin.tuiles.length > EN_MEMOIRE && libres.length) magasin.retirer(libres.shift().id);
     return { chargees, manquantes };
+  }
+
+  /* ------------------------------------------------------------------
+   * Téléchargement facultatif des tuiles (carte façon Pathloss, étape 4).
+   * Désactivé par défaut ; l'application ne le propose que sur demande de
+   * l'utilisateur (réglage du poste), jamais pendant un examen. Source par
+   * défaut : « Terrain Tiles » (AWS Open Data, format SRTM .hgt.gz, cases
+   * de 1°, d'après SRTM / NASA), qui autorise les requêtes d'une page web.
+   * ------------------------------------------------------------------ */
+  const URL_MNT_EN_LIGNE = 'https://s3.amazonaws.com/elevation-tiles-prod/skadi/{lat}/{case}.hgt.gz';
+  const MAX_OCTETS_EN_LIGNE = 60 * 1048576; // une case de 1° pèse de 2 à 10 Mo compressée
+  const MAX_CASES_EN_LIGNE = 9; // cases téléchargées par demande
+  /** Adresse contrôlée : https (ou http local pour les essais), {case} obligatoire ({lat} facultatif). */
+  function controlerUrlMnt(u) {
+    const s = String(u || '').trim();
+    if (!/^https:\/\/[^\s/]+\/\S*$/i.test(s) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/\S*$/i.test(s)) throw new Error('adresse des altitudes : https://… attendue');
+    if (!s.includes('{case}')) throw new Error('adresse des altitudes : {case} attendu (ex. ' + URL_MNT_EN_LIGNE + ')');
+    if (/[<>"'`\s]/.test(s)) throw new Error('adresse des altitudes : caractère interdit');
+    return s;
+  }
+  /** Adresse d'une case : {case} = N12W002, {lat} = N12. */
+  const urlCase = (modele, nom) => modele.split('{case}').join(nom).split('{lat}').join(nom.slice(0, 3));
+  /**
+   * Télécharge et lit la tuile d'une case. o : { url (modèle), fetch?, signal? }.
+   * @returns tuiles lues (au moins une couvrant la case), source « en ligne » notée dans `origine`
+   */
+  async function telecharger(nom, o = {}) {
+    const modele = controlerUrlMnt(o.url || URL_MNT_EN_LIGNE);
+    const f = o.fetch || root.fetch;
+    if (typeof f !== 'function') throw new Error('téléchargement impossible dans ce navigateur');
+    const adresse = urlCase(modele, nom);
+    let r;
+    try {
+      r = await f(adresse, { signal: o.signal, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' });
+    } catch (e) {
+      throw new Error(`${nom} : serveur injoignable (connexion, adresse ou autorisation du serveur)`);
+    }
+    if (r.status === 404 || r.status === 403) throw new Error(`${nom} : case absente du serveur (mer, ou hors de la couverture)`);
+    if (!r.ok) throw new Error(`${nom} : réponse ${r.status} du serveur`);
+    const taille = Number(r.headers && r.headers.get ? r.headers.get('content-length') : 0);
+    if (taille > MAX_OCTETS_EN_LIGNE) throw new Error(`${nom} : fichier trop gros (${Math.round(taille / 1048576)} Mo)`);
+    const octets = await r.arrayBuffer();
+    if (octets.byteLength > MAX_OCTETS_EN_LIGNE) throw new Error(`${nom} : fichier trop gros`);
+    const fichier = adresse.replace(/[?#].*$/, '').replace(/^.*\//, '') || nom + '.hgt';
+    const tuiles = await lire(fichier, octets);
+    if (!tuiles.some((t) => t.cases.includes(nom))) throw new Error(`${nom} : le fichier reçu ne couvre pas cette case`);
+    const hote = /^https?:\/\/([^/]+)/i.exec(adresse)[1];
+    for (const t of tuiles) {
+      t.fichier = fichier;
+      t.origine = 'téléchargée (' + hote + ')';
+    }
+    return tuiles;
+  }
+
+  /* ------------------------------------------------------------------
+   * Terrain d'exercice (carte façon Pathloss, étape 6 : tutoriel T6, TP 26).
+   * Île FICTIVE placée en plein Atlantique (case N05W025, aucune terre réelle :
+   * pas de conflit avec les tuiles importées), fabriquée par le code (aucun
+   * fichier) : présente dans tous les paquets, hors ligne, identique partout.
+   * Plateau côtier, chaîne centrale nord-sud (Pic central, 640 m environ),
+   * colline de l'Ouest et colline du Nord-Est ; mer à 0 m.
+   * ------------------------------------------------------------------ */
+  const EXERCICE = { case: 'N05W025', nom: 'Île d’exercice (fictive)', source: 'Exercice', n: 1201 };
+  const ID_EXERCICE = 'Exercice N05W025 93 m';
+  const dansExercice = (lat, lon) => lat >= 5 && lat <= 6 && lon >= -25 && lon <= -24;
+  const cloche = (la, lo, la0, lo0, sla, slo) => Math.exp(-(((la - la0) / sla) ** 2 + ((lo - lo0) / slo) ** 2));
+  /** Altitude (m) du terrain d'exercice, avant arrondi au mètre (fonction connue : vérifiable). */
+  function altitudeExercice(la, lo) {
+    const u = (lo + 24.5) / 0.22;
+    const v = (la - 5.5) / 0.14;
+    const r2 = u * u + v * v;
+    if (r2 >= 1) return 0;
+    const cote = 1 - r2; // 0 sur le rivage, 1 au centre
+    let z = 120 * cote;
+    z += 520 * cloche(la, lo, 5.5, -24.5, 0.1, 0.025); // chaîne centrale (Pic central)
+    z += 200 * cloche(la, lo, 5.47, -24.62, 0.015, 0.015); // colline de l'Ouest
+    z += 230 * cloche(la, lo, 5.58, -24.4, 0.016, 0.016); // colline du Nord-Est
+    z += 6 * Math.sin(la * 157) * Math.cos(lo * 131); // modelé du terrain
+    return Math.max(1, z * Math.min(1, cote * 8)); // côte en pente douce, île au-dessus de la mer
+  }
+  let tuileExercice = null;
+  /** Tuile du terrain d'exercice (3″, 1201 × 1201 points, mètres entiers), fabriquée une fois. */
+  function exercice() {
+    if (tuileExercice) return tuileExercice;
+    const n = EXERCICE.n;
+    const d = new Int16Array(n * n);
+    for (let j = 0; j < n; j++) {
+      const la = 6 - j / (n - 1);
+      if (la < 5.3 || la > 5.7) continue;
+      for (let i = 0; i < n; i++) {
+        const lo = -25 + i / (n - 1);
+        if (lo < -24.75 || lo > -24.25) continue;
+        d[j * n + i] = Math.round(altitudeExercice(la, lo));
+      }
+    }
+    tuileExercice = tuile({ nom: EXERCICE.case, source: EXERCICE.source, lat0: 6, lon0: -25, pasLat: 1 / (n - 1), pasLon: 1 / (n - 1), nx: n, ny: n, donnees: d, vide: -32768 });
+    tuileExercice.origine = 'terrain d’exercice fictif (fabriqué par l’application)';
+    tuileExercice.fichier = '';
+    return tuileExercice;
   }
 
   const magasin = new Magasin();
 
   MBV.Terrain = {
+    EXERCICE,
+    ID_EXERCICE,
+    altitudeExercice,
+    exercice,
+    URL_MNT_EN_LIGNE,
+    MAX_OCTETS_EN_LIGNE,
+    MAX_CASES_EN_LIGNE,
+    controlerUrlMnt,
+    urlCase,
+    telecharger,
     SOURCES,
     MAX_POINTS,
     nomCase,

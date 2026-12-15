@@ -1526,6 +1526,37 @@
       return rows;
     }
     /**
+     * Profil rapide entre deux points du plan (outil Règle de la carte) : rien n'est créé ni modifié.
+     * pa, pb : positions { x, y } ; o : { hA, hB (m au-dessus du sol), fGHz, k, solA, solB (m, sans tuile d'altitudes) }.
+     * Relief : tuiles d'altitudes en mémoire si elles couvrent tout le trajet (collines dessinées alors écartées,
+     * immeubles et forêts gardés), sinon sol plat entre solA et solB avec les obstacles dessinés.
+     * @returns {{ ga, gb, geo, distanceKm, profil, source, manquantes }}
+     */
+    function profilRapide(pa, pb, o = {}) {
+      const ga = modele.geoDuPlan(pa.x, pa.y);
+      const gb = modele.geoDuPlan(pb.x, pb.y);
+      const geo = MBV.Projet.geodesique(ga, gb);
+      const d = Math.max(0.05, geo.km);
+      const T = MBV.Terrain;
+      let relief = null;
+      let manquantes = [];
+      if (T) {
+        const n = Math.min(2000, Math.max(100, Math.ceil(d / 0.03)));
+        const p = T.magasin.profil(ga, gb, n);
+        if (p.manquantes) manquantes = p.manquantes;
+        else relief = { d: p.h.map((_, i) => (d * i) / n), h: p.h, source: `MNT ${p.sources.join(' + ')}, ${p.resolutionM} m` };
+      }
+      const point = (q, id) => ({ id, type: 'point', name: '', x: q.x, y: q.y, props: {} });
+      const dPlan = Math.max(1e-9, Math.hypot(pb.x - pa.x, pb.y - pa.y) * kmPerPx());
+      const obstacles = obstaclesOnPath(point(pa, 'regle-a'), point(pb, 'regle-b'))
+        .filter((x) => !relief || x.type !== 'hill')
+        .map((x) => Object.assign({}, x, { dKm: (x.dKm * d) / Math.max(dPlan, 0.05) }));
+      const gA = relief ? relief.h[0] : num(o.solA, 0);
+      const gB = relief ? relief.h[relief.h.length - 1] : num(o.solB, 0);
+      const profil = RP.buildProfile({ distanceKm: d, fGHz: num(o.fGHz, 8), k: num(o.k, RP.K_FACTOR_DEFAULT), siteA: { groundM: gA, antennaM: num(o.hA, 30) }, siteB: { groundM: gB, antennaM: num(o.hB, 30) }, obstacles, relief });
+      return { ga, gb, geo, distanceKm: d, profil, source: relief ? relief.source : null, manquantes };
+    }
+    /**
      * Bonds FH auxquels un relevé de terrain peut être rattaché : [{ id, nom, a, b }]
      * (a, b : noms des sites des extrémités A et B du calcul ; sens 'ab' = reçu en b).
      */
@@ -1796,7 +1827,7 @@
       return '';
     }
 
-    return { worst, rain, climate, interferenceOn, angDiff, HALF_TXT, oppHalf, resolveHalves, endName, interferenceAt, failed, PN, hw, deadHw, cableCut, isDead, faultOf, isHidden, revealedIssue, ifCablesOf, endDead, hiddenPointDb, downState, lowerMod, fhEnd, computeFh, computeBlr, recetteCfg, recetteOn, hash32, recU, recetteDelta, recetteVsat, linkName, vsatChain, satGeometryFor, computeSatellite, constellationOf, satHist, trackServing, clockTxt, isD2dTerm, d2dProfileOf, d2dDefaultSats, d2dConstellation, d2dMoving, d2dTermParams, ntnChip, reachUp, coreFrom, d2dCut, dirCap, computeFeeders, d2dSatGeometry, d2dBudget, computeD2d, coreThreshold, rateTxt, fhRadioEnd, fhLinkOfNode, faultCtx, healthSignature, worse, tirerPannes, recetteRows, recetteVerdict, recetteTol, bondsMesurables, calculReleve, comparaisonMesures, emetteursMesurables, predirePoint, comparaisonParcours, recalageDe, recalagesEmetteur, journalCalc, comparaisonJournal, computeWired, computeAll, logLinkChanges, modOf };
+    return { worst, rain, climate, interferenceOn, angDiff, HALF_TXT, oppHalf, resolveHalves, endName, interferenceAt, failed, PN, hw, deadHw, cableCut, isDead, faultOf, isHidden, revealedIssue, ifCablesOf, endDead, hiddenPointDb, downState, lowerMod, fhEnd, computeFh, computeBlr, recetteCfg, recetteOn, hash32, recU, recetteDelta, recetteVsat, linkName, vsatChain, satGeometryFor, computeSatellite, constellationOf, satHist, trackServing, clockTxt, isD2dTerm, d2dProfileOf, d2dDefaultSats, d2dConstellation, d2dMoving, d2dTermParams, ntnChip, reachUp, coreFrom, d2dCut, dirCap, computeFeeders, d2dSatGeometry, d2dBudget, computeD2d, coreThreshold, rateTxt, fhRadioEnd, fhLinkOfNode, faultCtx, healthSignature, worse, tirerPannes, recetteRows, recetteVerdict, recetteTol, bondsMesurables, calculReleve, comparaisonMesures, emetteursMesurables, predirePoint, comparaisonParcours, recalageDe, recalagesEmetteur, journalCalc, comparaisonJournal, computeWired, computeAll, logLinkChanges, modOf, profilRapide };
   }
 
   /** État minimal d'un projet, pour un calcul sans interface. */

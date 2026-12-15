@@ -496,5 +496,80 @@
     },
   });
 
+  /* =================== T6 =================== */
+  /* Terrain d'exercice : île fictive fabriquée par terrain.js (case N05W025), comme le TP 26. */
+  const planIle = (lat, lon) => ({ x: Math.round(((lon + 24.76) * 111.32 * Math.cos((lat * Math.PI) / 180)) / 0.04), y: Math.round(260 + ((5.66 - lat) * 111.32) / 0.04) });
+  TUTORIALS.push({
+    id: 't6',
+    num: 'T6',
+    title: 'Lire la carte',
+    subtitle: 'Relief, courbes de niveau, coordonnées, quadrillage, règle et profil rapide, export',
+    duration: '15 min',
+    tags: ['fh'],
+    mode: 'design',
+    context: '<p>Deux pylônes sont placés sur une <b>île d’exercice</b> (fictive, fabriquée par le simulateur : aucune tuile à importer). Vous allez afficher un fond de carte comme dans un logiciel de planification, lire des coordonnées et une altitude, mesurer à la règle et exporter la carte.</p>',
+    objectives: ['Afficher le relief ombré et les courbes de niveau', 'Lire des coordonnées en DMS et en UTM, et une altitude', 'Afficher un quadrillage gradué', 'Mesurer une distance et voir un profil avec la règle', 'Exporter la carte avec son cartouche'],
+    steps: [
+      {
+        title: 'Afficher le relief',
+        html: '<p>Cliquez sur le <b>fond du canevas</b> : l’inspecteur affiche les réglages du projet. Rubrique <b>Fond de carte</b> : cochez <b>Relief ombré</b>. La légende des altitudes apparaît en bas à gauche du plan.</p>',
+        check: (api) => {
+          const fd = api.settings().fond || {};
+          return { ok: !!fd.relief, msg: fd.relief ? 'Relief ombré affiché ✔' : 'Cochez « Relief ombré » dans la rubrique Fond de carte.' };
+        },
+      },
+      {
+        title: 'Ajouter les courbes de niveau',
+        html: '<p>Dans la même rubrique, choisissez <b>Courbes de niveau : Automatiques</b>. Une courbe sur cinq (maîtresse) est plus épaisse et porte son altitude. Les courbes serrées signalent une pente forte.</p>',
+        check: (api) => {
+          const fd = api.settings().fond || {};
+          return { ok: !!fd.courbes, msg: fd.courbes ? 'Courbes de niveau affichées ✔' : 'Choisissez des courbes de niveau.' };
+        },
+      },
+      {
+        title: 'Lire des coordonnées en UTM',
+        html: '<p>Survolez la carte : la <b>barre d’état</b> (en bas) donne les coordonnées du pointeur et l’altitude du sol. <b>Cliquez sur ces coordonnées</b> pour passer en décimal, puis en <b>UTM</b>.</p>',
+        check: (api) => {
+          const s = api.stats();
+          return { ok: !!s.coord_utm, msg: s.coord_utm ? 'Coordonnées en UTM ✔' : 'Cliquez sur les coordonnées de la barre d’état jusqu’au format UTM.' };
+        },
+      },
+      {
+        title: 'Afficher le quadrillage UTM',
+        html: '<p>Rubrique Fond de carte : choisissez <b>Quadrillage : UTM (km)</b>. Les lignes sont cotées en mètres ; la zone UTM et le pas sont indiqués en haut à gauche. Zoomez : le pas devient plus fin.</p>',
+        check: (api) => {
+          const q = (api.settings().fond || {}).quadrillage;
+          return { ok: q === 'utm', msg: q === 'utm' ? 'Quadrillage UTM affiché ✔' : 'Choisissez le quadrillage UTM.' };
+        },
+      },
+      {
+        title: 'Mesurer à la règle',
+        html: '<p>Choisissez l’outil <b>Règle</b> (touche <b>R</b>), cliquez sur <b>Phare Ouest</b> puis sur <b>Phare Est</b> : distance et azimut s’affichent. Cliquez sur <b>Profil rapide</b> : la chaîne de montagnes masque la vue entre les deux phares.</p>',
+        check: (api) => {
+          const r = api.stats().regle || 0;
+          return { ok: r >= 1, msg: r ? 'Mesure à la règle faite ✔' : 'Tracez une mesure avec la règle.' };
+        },
+      },
+      {
+        title: 'Exporter la carte',
+        html: '<p>Cliquez sur le bouton <b>carte</b> de la barre du canevas (à droite de « Tout afficher ») : une image PNG est téléchargée, avec un cartouche (titre, système de coordonnées, légende des altitudes, sources). Bravo, vous savez lire une carte dans le simulateur !</p>',
+        check: (api) => {
+          const n = api.stats().carte_png || 0;
+          return { ok: n >= 1, msg: n ? 'Carte exportée ✔' : 'Exportez la carte (bouton carte).' };
+        },
+      },
+    ],
+    build: () => {
+      const a = planIle(5.5, -24.7);
+      const b = planIle(5.5, -24.3);
+      return {
+        settings: { scaleKm: 2, rainMmH: 0, refLat: 5.66, refLon: -24.76, relief: 'reel' },
+        nodes: [N('tower', 'Phare Ouest', a.x, a.y, { heightM: 30, groundM: 30 }), N('tower', 'Phare Est', b.x, b.y, { heightM: 30, groundM: 30 })],
+        links: [],
+        flows: [],
+      };
+    },
+  });
+
   MBV.Tutorials = { list: TUTORIALS };
 })(typeof window !== 'undefined' ? window : globalThis);

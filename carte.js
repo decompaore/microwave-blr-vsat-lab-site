@@ -8,6 +8,9 @@
  *       relief ombré (teintes selon l'altitude + ombrage des pentes) calculé
  *       avec les tuiles d'altitudes (terrain.js), et / ou carte importée
  *       (image géoréférencée en degrés, WGS 84) ;
+ *   - courbesNiveau(z, nx, ny, equidistance) : courbes de niveau d'une grille
+ *     d'altitudes (méthode des carrés), dessinerCourbes(ctx, courbes, o) :
+ *     courbes maîtresses épaissies et cotées ;
  *   - lireWorldFile(texte, largeur, hauteur) : emprise d'une image d'après son
  *     fichier de géoréférencement (.pgw, .jgw, .wld, .tfw), en degrés ;
  *   - lireKml(texte) : emprise et image d'une superposition Google Earth
@@ -97,7 +100,26 @@
     [2000, [150, 120, 108]],
     [3500, [236, 236, 236]],
   ];
-  function couleurAltitude(z) {
+  /**
+   * Palettes du relief (carte façon Pathloss, étape 4) : 'hypsometrique' (teintes fixes selon l'altitude,
+   * par défaut), 'etiree' (mêmes teintes réparties de l'altitude la plus basse à la plus haute de la vue),
+   * 'gris' (du gris foncé au blanc sur la plage de la vue).
+   */
+  const PALETTES = ['hypsometrique', 'etiree', 'gris'];
+  const PALETTE_LIBELLE = { hypsometrique: 'Hypsométrique (teintes fixes)', etiree: 'Hypsométrique étirée sur la vue', gris: 'Niveaux de gris (étirés sur la vue)' };
+  const OMBRAGE_DEFAUT = 3; // exagération verticale de l'ombrage du fond
+  const OMBRAGE_MAX = 10;
+  /** Couleur d'une altitude. palette absente = hypsométrique ; plage { zMin, zMax } : celle de la vue (palettes étirées). */
+  function couleurAltitude(z, palette, plage) {
+    if (palette === 'etiree' || palette === 'gris') {
+      const d = plage && plage.zMax - plage.zMin > 0.5 ? plage.zMax - plage.zMin : 0;
+      const t = d ? Math.max(0, Math.min(1, (z - plage.zMin) / d)) : 0.5;
+      if (palette === 'gris') {
+        const g = 45 + 200 * t;
+        return [g, g, g];
+      }
+      return couleurAltitude(t * TEINTES[TEINTES.length - 1][0]);
+    }
     if (z <= TEINTES[0][0]) return TEINTES[0][1].slice();
     for (let i = 1; i < TEINTES.length; i++) {
       if (z <= TEINTES[i][0]) {
@@ -120,6 +142,31 @@
     return Math.max(0, Math.min(1, v));
   }
 
+  /** Altitude « ronde » pour une graduation (pas de 1, 2 ou 5 × 10ⁿ m). */
+  function pasRond(x) {
+    const p = Math.pow(10, Math.floor(Math.log10(Math.max(x, 1e-9))));
+    return [1, 2, 5, 10].map((m) => m * p).find((v) => v >= x - 1e-9);
+  }
+  /**
+   * Légende des altitudes de la vue : dégradé (arrêts { z, t (0 à 1), couleur 'rgb(…)' }) et graduations rondes
+   * (3 à 7) entre zMin et zMax. null sans plage utilisable.
+   */
+  function legende(palette, plage) {
+    if (!plage || !(plage.zMax >= plage.zMin)) return null;
+    const zMin = plage.zMin;
+    const zMax = plage.zMax > zMin + 0.5 ? plage.zMax : zMin + 1;
+    const arrets = [];
+    for (let i = 0; i <= 16; i++) {
+      const z = zMin + ((zMax - zMin) * i) / 16;
+      const c = couleurAltitude(z, palette, { zMin, zMax });
+      arrets.push({ z, t: i / 16, couleur: `rgb(${c.map((x) => Math.round(x)).join(',')})` });
+    }
+    const pas = pasRond((zMax - zMin) / 6);
+    const graduations = [];
+    for (let z = Math.ceil(zMin / pas) * pas; z <= zMax + 1e-9; z += pas) graduations.push({ z, t: (z - zMin) / (zMax - zMin) });
+    return { zMin, zMax, arrets, graduations, pas };
+  }
+
   /* ------------------------------------------------------------------
    * 3. RENDU
    * ------------------------------------------------------------------ */
@@ -131,8 +178,13 @@
    *   altitude(lat, lon)      altitude (m) ou null (sans relief : null partout)
    *   relief                  true : teintes et ombrage du relief
    *   carte                   { emprise, largeur, hauteur, pixels (RGBA) } ou null
-   *   exageration             exagération verticale de l'ombrage (1 par défaut)
-   * @returns {{ pixels: Uint8ClampedArray, couverts: number }} pixels RGBA (transparent hors données)
+   *   exageration             exagération verticale de l'ombrage (1 par défaut ; 0 : teintes sans ombrage)
+   *   palette                 'hypsometrique' (défaut), 'etiree' ou 'gris' (étirées sur la plage de l'image)
+   *   garderAltitudes         true : altitudes lues même sans relief ombré, rendues dans « altitudes »
+   *                           (courbes de niveau)
+   * @returns {{ pixels: Uint8ClampedArray, couverts: number, plage?, altitudes? }} pixels RGBA (transparent hors
+   *   données) ; plage : { zMin, zMax } des altitudes de l'image (si des altitudes ont été lues) ; altitudes : { z (Float64Array, NaN sans donnée), nx: largeur + 2, ny: hauteur + 2 } avec
+   *   une bordure d'un pixel (le pixel (i, j) est en (i + 1, j + 1))
    */
   function rendre(o) {
     const W = o.largeur;
@@ -143,7 +195,7 @@
     let couverts = 0;
     // Altitudes des pixels, avec une bordure d'un pixel pour les pentes
     let Z = null;
-    if (avecRelief) {
+    if (avecRelief || (o.garderAltitudes && typeof o.altitude === 'function')) {
       Z = new Float64Array((W + 2) * (H + 2));
       for (let j = -1; j <= H; j++) {
         for (let i = -1; i <= W; i++) {
@@ -153,8 +205,23 @@
         }
       }
     }
+    // Plage des altitudes de l'image (bordure exclue) : palettes étirées et légende
+    let plage = null;
+    if (Z) {
+      let zMin = Infinity;
+      let zMax = -Infinity;
+      for (let j = 1; j <= H; j++) {
+        for (let i = 1; i <= W; i++) {
+          const z = Z[j * (W + 2) + i];
+          if (z < zMin) zMin = z;
+          if (z > zMax) zMax = z;
+        }
+      }
+      if (zMax >= zMin) plage = { zMin, zMax };
+    }
+    const palette = PALETTES.includes(o.palette) ? o.palette : 'hypsometrique';
     const mpp = Math.max(1e-3, o.metresParPixel || 30);
-    const ex = o.exageration || 1;
+    const ex = o.exageration === undefined || o.exageration === null ? 1 : o.exageration;
     for (let j = 0; j < H; j++) {
       for (let i = 0; i < W; i++) {
         const k = (j * W + i) * 4;
@@ -173,14 +240,14 @@
             }
           }
         }
-        if (Z) {
+        if (Z && avecRelief) {
           const c = (j + 1) * (W + 2) + (i + 1);
           const z = Z[c];
           if (z === z) {
             const zx = (val(Z[c + 1], z) - val(Z[c - 1], z)) / (2 * mpp);
             const zy = (val(Z[c + W + 2], z) - val(Z[c - W - 2], z)) / (2 * mpp);
-            const l = 0.35 + 0.65 * eclairage(zx * ex, zy * ex);
-            const base = rgb || couleurAltitude(z);
+            const l = ex > 0 ? 0.35 + 0.65 * eclairage(zx * ex, zy * ex) : 1;
+            const base = rgb || couleurAltitude(z, palette, plage);
             rgb = base.map((x) => x * l);
             a = rgb && a ? a : 255;
           }
@@ -194,9 +261,247 @@
         }
       }
     }
-    return { pixels: px, couverts };
+    const r = { pixels: px, couverts };
+    if (plage) r.plage = plage;
+    if (Z && o.garderAltitudes) r.altitudes = { z: Z, nx: W + 2, ny: H + 2 };
+    return r;
   }
   const val = (v, d) => (v === v ? v : d);
+
+  /* ------------------------------------------------------------------
+   * 3 bis. COURBES DE NIVEAU (carte façon Pathloss, étape 2)
+   * ------------------------------------------------------------------ */
+  /** Équidistances proposées (m) ; une courbe sur MAITRESSE est une courbe maîtresse, épaissie et cotée. */
+  const EQUIDISTANCES = [5, 10, 20, 25, 50, 100, 200, 250, 500];
+  const MAITRESSE = 5;
+  const LONGUEUR_MIN = 2; // longueur minimale d'une courbe tracée (mailles)
+  const MAX_NIVEAUX = 250; // au-delà, l'équidistance est trop fine pour la zone : elle est augmentée
+  /**
+   * Équidistance automatique : la plus fine donnant au plus 15 courbes sur le dénivelé de la zone
+   * (5 m au moins : précision verticale des MNT SRTM et Copernicus, quelques mètres).
+   */
+  function equidistanceAuto(zMin, zMax) {
+    const d = Math.max(0, zMax - zMin);
+    return EQUIDISTANCES.find((e) => d / e <= 15) || EQUIDISTANCES[EQUIDISTANCES.length - 1];
+  }
+  /**
+   * Courbes de niveau d'une grille d'altitudes (méthode des carrés, « marching squares », interpolation
+   * linéaire sur les arêtes ; point-selle tranché par la moyenne des quatre coins). Une maille dont un coin
+   * n'a pas d'altitude (NaN) n'est pas tracée ; une ligne de moins de 2 mailles (bruit du MNT) est écartée.
+   * @param z           altitudes (m), ligne par ligne : z[j * nx + i]
+   * @param nx, ny      dimensions de la grille
+   * @param equidistance (m) ; 'auto' ou absent : equidistanceAuto
+   * @returns {{ equidistance, zMin, zMax, niveaux: [{ niveau, maitresse, lignes: [[x0, y0, x1, y1, …]] }] }}
+   *   coordonnées en unités de grille (colonne i, ligne j) ; ligne fermée : premier point = dernier point
+   */
+  function courbesNiveau(z, nx, ny, equidistance) {
+    let zMin = Infinity;
+    let zMax = -Infinity;
+    for (let k = 0; k < nx * ny; k++) {
+      const v = z[k];
+      if (v === v) {
+        if (v < zMin) zMin = v;
+        if (v > zMax) zMax = v;
+      }
+    }
+    if (!(zMax >= zMin)) return { equidistance: null, zMin: null, zMax: null, niveaux: [] };
+    let e = Number(equidistance) > 0 ? Number(equidistance) : equidistanceAuto(zMin, zMax);
+    while ((zMax - zMin) / e > MAX_NIVEAUX) e *= 2;
+    const n0 = Math.ceil(zMin / e);
+    const n1 = Math.floor(zMax / e);
+    // Segments par niveau, reliés par leurs arêtes : arête horizontale (i, j)-(i+1, j) = 2·(j·nx + i), verticale = 2·(j·nx + i) + 1
+    const parNiveau = new Map();
+    // Seuil un rien au-dessus du niveau : un sol plat exactement au niveau (MNT en mètres entiers, interpolé)
+    // ne dessine pas une poussière de boucles
+    const niveauSeuil = (v) => v + 1e-6 * Math.max(1, Math.abs(v));
+    const pointArete = (id, v) => {
+      const k = id >> 1;
+      const i = k % nx;
+      const j = (k - i) / nx;
+      const a = z[k];
+      const b = id & 1 ? z[k + nx] : z[k + 1];
+      const t = (v - a) / (b - a);
+      return id & 1 ? [i, j + t] : [i + t, j];
+    };
+    for (let j = 0; j < ny - 1; j++) {
+      for (let i = 0; i < nx - 1; i++) {
+        const k = j * nx + i;
+        const a = z[k]; // haut gauche
+        const b = z[k + 1]; // haut droite
+        const c = z[k + nx + 1]; // bas droite
+        const d = z[k + nx]; // bas gauche
+        if (!(a === a && b === b && c === c && d === d)) continue;
+        const lo = Math.max(n0, Math.ceil(Math.min(a, b, c, d) / e));
+        const hi = Math.min(n1, Math.floor(Math.max(a, b, c, d) / e));
+        const haut = 2 * k;
+        const bas = 2 * (k + nx);
+        const gauche = 2 * k + 1;
+        const droite = 2 * (k + 1) + 1;
+        for (let m = lo; m <= hi; m++) {
+          const v = niveauSeuil(m * e);
+          const cas = (a >= v ? 8 : 0) | (b >= v ? 4 : 0) | (c >= v ? 2 : 0) | (d >= v ? 1 : 0);
+          if (cas === 0 || cas === 15) continue;
+          let segs;
+          switch (cas) {
+            case 1:
+            case 14:
+              segs = [[gauche, bas]];
+              break;
+            case 2:
+            case 13:
+              segs = [[bas, droite]];
+              break;
+            case 3:
+            case 12:
+              segs = [[gauche, droite]];
+              break;
+            case 4:
+            case 11:
+              segs = [[haut, droite]];
+              break;
+            case 6:
+            case 9:
+              segs = [[haut, bas]];
+              break;
+            case 7:
+            case 8:
+              segs = [[gauche, haut]];
+              break;
+            default: {
+              // Point-selle (5 : b et d hauts ; 10 : a et c hauts) : le centre tranche
+              const centreHaut = (a + b + c + d) / 4 >= v;
+              segs = (cas === 5) === centreHaut ? [[gauche, haut], [bas, droite]] : [[gauche, bas], [haut, droite]];
+            }
+          }
+          let L = parNiveau.get(m);
+          if (!L) parNiveau.set(m, (L = []));
+          for (const s of segs) L.push(s[0], s[1]);
+        }
+      }
+    }
+    const niveaux = [];
+    for (const m of [...parNiveau.keys()].sort((x, y) => x - y)) {
+      const v = m * e;
+      const S = parNiveau.get(m);
+      // Chaînage : chaque arête porte au plus deux segments
+      const parArete = new Map();
+      for (let s = 0; s < S.length; s += 2) {
+        for (const id of [S[s], S[s + 1]]) {
+          const l = parArete.get(id);
+          if (l) l.push(s);
+          else parArete.set(id, [s]);
+        }
+      }
+      const vu = new Uint8Array(S.length / 2);
+      const lignes = [];
+      const suivant = (s, id) => (parArete.get(id) || []).find((x) => x !== s && !vu[x / 2]);
+      for (let s0 = 0; s0 < S.length; s0 += 2) {
+        if (vu[s0 / 2]) continue;
+        // Remonter au début de la ligne (bord de la grille ou boucle)
+        let s = s0;
+        let entree = S[s0];
+        for (let garde = 0; garde < S.length; garde++) {
+          const p = (parArete.get(entree) || []).find((x) => x !== s);
+          if (p === undefined || p === s0) break;
+          entree = S[p] === entree ? S[p + 1] : S[p];
+          s = p;
+        }
+        const ids = [entree];
+        let id = entree;
+        while (s !== undefined && !vu[s / 2]) {
+          vu[s / 2] = 1;
+          id = S[s] === id ? S[s + 1] : S[s];
+          ids.push(id);
+          s = suivant(s, id);
+        }
+        const pts = [];
+        for (const q of ids) pts.push(...pointArete(q, niveauSeuil(v)));
+        // Lignes de moins de 2 mailles écartées (bruit du MNT)
+        let long = 0;
+        for (let k = 2; k < pts.length; k += 2) long += Math.hypot(pts[k] - pts[k - 2], pts[k + 1] - pts[k - 1]);
+        if (pts.length >= 4 && long >= LONGUEUR_MIN) lignes.push(pts);
+      }
+      if (lignes.length) niveaux.push({ niveau: v, maitresse: Math.round(v / e) % MAITRESSE === 0, lignes });
+    }
+    return { equidistance: e, zMin, zMax, niveaux };
+  }
+  /**
+   * Dessine des courbes de niveau dans un contexte 2D. o :
+   *   versPixel(x, y)  point de grille → { x, y } en pixels
+   *   couleur          couleur des courbes (CSS) ; halo : couleur du halo des cotes
+   *   echelle          pixels par unité de grille (épaisseurs, longueur minimale cotée)
+   * Courbes maîtresses épaissies et cotées (altitude en m, texte dans le sens de la courbe, sans chevauchement).
+   * @returns {{ courbes: number, cotes: number }}
+   */
+  function dessinerCourbes(ctx, C, o) {
+    const P = o.versPixel;
+    let courbes = 0;
+    const cotes = [];
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = o.couleur;
+    for (const N of C.niveaux) {
+      ctx.lineWidth = N.maitresse ? 1.6 : 0.7;
+      ctx.globalAlpha = N.maitresse ? 0.95 : 0.7;
+      for (const L of N.lignes) {
+        ctx.beginPath();
+        for (let k = 0; k < L.length; k += 2) {
+          const p = P(L[k], L[k + 1]);
+          if (k) ctx.lineTo(p.x, p.y);
+          else ctx.moveTo(p.x, p.y);
+        }
+        ctx.stroke();
+        courbes++;
+      }
+    }
+    // Cotes des maîtresses : au milieu des lignes assez longues, 140 px au moins entre deux cotes
+    ctx.globalAlpha = 1;
+    ctx.font = '600 11px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const N of C.niveaux) {
+      if (!N.maitresse) continue;
+      for (const L of N.lignes) {
+        const pts = [];
+        let long = 0;
+        for (let k = 0; k < L.length; k += 2) {
+          const p = P(L[k], L[k + 1]);
+          if (pts.length) long += Math.hypot(p.x - pts[pts.length - 1].x, p.y - pts[pts.length - 1].y);
+          pts.push(p);
+        }
+        if (long < 90) continue;
+        // Point au milieu de la longueur
+        let reste = long / 2;
+        let q = 1;
+        for (; q < pts.length - 1; q++) {
+          const l = Math.hypot(pts[q].x - pts[q - 1].x, pts[q].y - pts[q - 1].y);
+          if (reste <= l) break;
+          reste -= l;
+        }
+        const a = pts[q - 1];
+        const b = pts[Math.min(q + 1, pts.length - 1)];
+        const m = pts[q];
+        if (cotes.some((c) => Math.hypot(c.x - m.x, c.y - m.y) < 140)) continue;
+        let ang = Math.atan2(b.y - a.y, b.x - a.x);
+        if (ang > Math.PI / 2) ang -= Math.PI;
+        if (ang < -Math.PI / 2) ang += Math.PI;
+        const t = String(Math.round(N.niveau));
+        ctx.save();
+        ctx.translate(m.x, m.y);
+        ctx.rotate(ang);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = o.halo;
+        ctx.strokeText(t, 0, 0);
+        ctx.fillStyle = o.couleur;
+        ctx.fillText(t, 0, 0);
+        ctx.restore();
+        cotes.push(m);
+      }
+    }
+    ctx.restore();
+    return { courbes, cotes: cotes.length };
+  }
 
   /* ------------------------------------------------------------------
    * 4. PAQUET DE CARTE VECTORIEL (.mbvcarte, tools/carte-region.js)
@@ -456,6 +761,6 @@
     return out;
   }
 
-  MBV.Carte = { MAX_PIXELS_CARTE, controlerEmprise, lireWorldFile, lireKml, couleurAltitude, eclairage, rendre, PAQUET_FORMAT, PAQUET_VERSION, ATTRIBUTION_OSM, CLASSES_LIGNE, CLASSES_SURFACE, CLASSES_LIEU, STYLES, lirePaquet, ouvrirPaquet, dessinerVecteurs, URL_TUILES_OSM, ZOOM_MAX_TUILES, MAX_TUILES_VUE, PARALLELE_TUILES, controlerUrlTuiles, urlTuile, coinTuile, tuileDe, zoomPour, tuilesDe };
+  MBV.Carte = { MAX_PIXELS_CARTE, controlerEmprise, lireWorldFile, lireKml, couleurAltitude, eclairage, PALETTES, PALETTE_LIBELLE, OMBRAGE_DEFAUT, OMBRAGE_MAX, pasRond, legende, rendre, EQUIDISTANCES, MAITRESSE, equidistanceAuto, courbesNiveau, dessinerCourbes, PAQUET_FORMAT, PAQUET_VERSION, ATTRIBUTION_OSM, CLASSES_LIGNE, CLASSES_SURFACE, CLASSES_LIEU, STYLES, lirePaquet, ouvrirPaquet, dessinerVecteurs, URL_TUILES_OSM, ZOOM_MAX_TUILES, MAX_TUILES_VUE, PARALLELE_TUILES, controlerUrlTuiles, urlTuile, coinTuile, tuileDe, zoomPour, tuilesDe };
   if (typeof module !== 'undefined' && module.exports) module.exports = MBV.Carte;
 })(typeof window !== 'undefined' ? window : globalThis);

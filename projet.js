@@ -199,6 +199,114 @@
     return `${d}°${String(m).padStart(2, '0')}'${sec.toFixed(1).padStart(4, '0').replace('.', ',')}" ${h}`;
   }
 
+  /**
+   * Coordonnées UTM (WGS 84) d'un point : projection de Mercator transverse par la série de
+   * Krüger à l'ordre 6 en n (Karney, 2011 : précision meilleure que 1 mm dans la zone).
+   * Zones de 6° (exceptions de la Norvège et du Svalbard), bande de latitude de 8°.
+   * zoneImposee : calcul dans cette zone (quadrillage d'une vue à cheval sur deux zones).
+   * @returns {{ zone, bande, hemisphere: 'N'|'S', est, nord }} en mètres, ou null hors de −80° à 84°
+   */
+  function utm(lat, lon, zoneImposee) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -80 || lat > 84) return null;
+    lon = ((((lon + 180) % 360) + 360) % 360) - 180;
+    let zone = Math.min(60, Math.floor((lon + 180) / 6) + 1);
+    if (lat >= 56 && lat < 64 && lon >= 3 && lon < 12) zone = 32;
+    if (lat >= 72) {
+      if (lon >= 0 && lon < 9) zone = 31;
+      else if (lon >= 9 && lon < 21) zone = 33;
+      else if (lon >= 21 && lon < 33) zone = 35;
+      else if (lon >= 33 && lon < 42) zone = 37;
+    }
+    if (zoneImposee >= 1 && zoneImposee <= 60) zone = zoneImposee;
+    const rad = Math.PI / 180;
+    const { a, f } = WGS84;
+    const k0 = 0.9996;
+    const n = f / (2 - f);
+    const n2 = n * n;
+    const n3 = n2 * n;
+    const n4 = n3 * n;
+    const n5 = n4 * n;
+    const n6 = n5 * n;
+    const A = (a / (1 + n)) * (1 + n2 / 4 + n4 / 64 + n6 / 256);
+    const al = [
+      n / 2 - (2 * n2) / 3 + (5 * n3) / 16 + (41 * n4) / 180 - (127 * n5) / 288 + (7891 * n6) / 37800,
+      (13 * n2) / 48 - (3 * n3) / 5 + (557 * n4) / 1440 + (281 * n5) / 630 - (1983433 * n6) / 1935360,
+      (61 * n3) / 240 - (103 * n4) / 140 + (15061 * n5) / 26880 + (167603 * n6) / 181440,
+      (49561 * n4) / 161280 - (179 * n5) / 168 + (6601661 * n6) / 7257600,
+      (34729 * n5) / 80640 - (3418889 * n6) / 1995840,
+      (212378941 * n6) / 319334400,
+    ];
+    const e = Math.sqrt(f * (2 - f));
+    const phi = lat * rad;
+    const lam = (((((lon - ((zone - 1) * 6 - 180 + 3)) % 360) + 540) % 360) - 180) * rad;
+    const tau = Math.tan(phi);
+    const sig = Math.sinh(e * Math.atanh((e * tau) / Math.sqrt(1 + tau * tau)));
+    const tp = tau * Math.sqrt(1 + sig * sig) - sig * Math.sqrt(1 + tau * tau);
+    const xip = Math.atan2(tp, Math.cos(lam));
+    const etap = Math.asinh(Math.sin(lam) / Math.sqrt(tp * tp + Math.cos(lam) ** 2));
+    let xi = xip;
+    let eta = etap;
+    for (let j = 1; j <= 6; j++) {
+      xi += al[j - 1] * Math.sin(2 * j * xip) * Math.cosh(2 * j * etap);
+      eta += al[j - 1] * Math.cos(2 * j * xip) * Math.sinh(2 * j * etap);
+    }
+    return { zone, bande: 'CDEFGHJKLMNPQRSTUVWXX'[Math.floor((lat + 80) / 8)], hemisphere: lat < 0 ? 'S' : 'N', est: 500000 + k0 * A * eta, nord: k0 * A * xi + (lat < 0 ? 10000000 : 0) };
+  }
+  /**
+   * Point géographique d'une coordonnée UTM (inverse de utm : série de Krüger à l'ordre 6, puis
+   * latitude conforme → géodésique par la méthode de Newton ; Karney, 2011).
+   * @returns {{ lat, lon }} en degrés
+   */
+  function utmVersGeo(zone, hemisphere, est, nord) {
+    const { a, f } = WGS84;
+    const k0 = 0.9996;
+    const n = f / (2 - f);
+    const n2 = n * n;
+    const n3 = n2 * n;
+    const n4 = n3 * n;
+    const n5 = n4 * n;
+    const n6 = n5 * n;
+    const A = (a / (1 + n)) * (1 + n2 / 4 + n4 / 64 + n6 / 256);
+    const be = [
+      n / 2 - (2 * n2) / 3 + (37 * n3) / 96 - n4 / 360 - (81 * n5) / 512 + (96199 * n6) / 604800,
+      n2 / 48 + n3 / 15 - (437 * n4) / 1440 + (46 * n5) / 105 - (1118711 * n6) / 3870720,
+      (17 * n3) / 480 - (37 * n4) / 840 - (209 * n5) / 4480 + (5569 * n6) / 90720,
+      (4397 * n4) / 161280 - (11 * n5) / 504 - (830251 * n6) / 7257600,
+      (4583 * n5) / 161280 - (108847 * n6) / 3991680,
+      (20648693 * n6) / 638668800,
+    ];
+    const e = Math.sqrt(f * (2 - f));
+    const xi = (nord - (hemisphere === 'S' ? 10000000 : 0)) / (k0 * A);
+    const eta = (est - 500000) / (k0 * A);
+    let xip = xi;
+    let etap = eta;
+    for (let j = 1; j <= 6; j++) {
+      xip -= be[j - 1] * Math.sin(2 * j * xi) * Math.cosh(2 * j * eta);
+      etap -= be[j - 1] * Math.cos(2 * j * xi) * Math.sinh(2 * j * eta);
+    }
+    const tp = Math.sin(xip) / Math.sqrt(Math.sinh(etap) ** 2 + Math.cos(xip) ** 2);
+    let tau = tp;
+    for (let it = 0; it < 10; it++) {
+      const sig = Math.sinh(e * Math.atanh((e * tau) / Math.sqrt(1 + tau * tau)));
+      const ti = tau * Math.sqrt(1 + sig * sig) - sig * Math.sqrt(1 + tau * tau);
+      const d = ((tp - ti) / Math.sqrt(1 + ti * ti)) * ((1 + (1 - e * e) * tau * tau) / ((1 - e * e) * Math.sqrt(1 + tau * tau)));
+      tau += d;
+      if (Math.abs(d) < 1e-14) break;
+    }
+    const deg = 180 / Math.PI;
+    return { lat: Math.atan(tau) * deg, lon: (zone - 1) * 6 - 180 + 3 + Math.atan2(Math.sinh(etap), Math.cos(xip)) * deg };
+  }
+  /** Nombre entier de mètres, groupé par 3 chiffres (espace insécable fine). */
+  const metresGroupes = (v) => String(Math.round(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  /** UTM lisible : « 30P 662 497 E 1 368 042 N ». */
+  const texteUtm = (u) => (u ? `${u.zone}${u.bande} ${metresGroupes(u.est)} E ${metresGroupes(u.nord)} N` : 'hors UTM');
+  /** Coordonnées d'un point dans un format d'affichage : 'dms' (12°21'54,3" N · 1°31'12,0" W), 'dec' (12,36500° N · 1,52000° W) ou 'utm'. */
+  function texteCoord(lat, lon, format) {
+    if (format === 'utm') return 'UTM ' + texteUtm(utm(lat, lon));
+    if (format === 'dec') return `${Math.abs(lat).toFixed(5).replace('.', ',')}° ${lat < 0 ? 'S' : 'N'} · ${Math.abs(lon).toFixed(5).replace('.', ',')}° ${lon < 0 ? 'W' : 'E'}`;
+    return `${angleDms(lat, 'lat')} · ${angleDms(lon, 'lon')}`;
+  }
+
   /** En-têtes reconnus dans un fichier de sites (minuscules, sans accents). */
   const CSV_COLONNES = { nom: ['nom', 'name', 'site', 'id', 'identifiant'], lat: ['lat', 'latitude'], lon: ['lon', 'long', 'lng', 'longitude'], sol: ['altitude', 'alt', 'sol', 'altitude du sol', 'elevation', 'ground'], hauteur: ['hauteur', 'height', 'pylone', 'hauteur du pylone', 'mat'], type: ['type', 'nature'] };
   const sansAccent = (x) => String(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
@@ -563,7 +671,7 @@
       avertissements.push('Échelle du plan illisible : 2 km par carreau rétablis.');
     }
     const fd = topo.settings.fond;
-    if (fd !== undefined && (!estObjet(fd) || (fd.carte !== undefined && typeof fd.carte !== 'string') || (fd.vecteurs !== undefined && typeof fd.vecteurs !== 'string') || (fd.opacite !== undefined && !(Number(fd.opacite) >= 0.1 && Number(fd.opacite) <= 1)))) {
+    if (fd !== undefined && (!estObjet(fd) || (fd.carte !== undefined && typeof fd.carte !== 'string') || (fd.vecteurs !== undefined && typeof fd.vecteurs !== 'string') || (fd.quadrillage !== undefined && !['geo', 'utm'].includes(fd.quadrillage)) || (fd.palette !== undefined && !['etiree', 'gris'].includes(fd.palette)) || (fd.ombrage !== undefined && !(typeof fd.ombrage === 'number' && fd.ombrage >= 0 && fd.ombrage <= 10)) || (fd.courbes !== undefined && fd.courbes !== true && !(MBV.Carte ? MBV.Carte.EQUIDISTANCES : [5, 10, 20, 25, 50, 100, 200, 250, 500]).includes(fd.courbes)) || (fd.opacite !== undefined && !(Number(fd.opacite) >= 0.1 && Number(fd.opacite) <= 1)))) {
       delete topo.settings.fond;
       avertissements.push('Fond de carte illisible : retiré.');
     }
@@ -1300,5 +1408,5 @@
     return lignes.length > max ? lignes.slice(0, max).concat(`… et ${lignes.length - max} autre(s) modification(s).`) : lignes;
   }
 
-  MBV.Projet = { lireClePublique, memeNomPersonne, lireEmpreinteSaisie, ALG_SIGNATURE, enBase64, deBase64, clePublique, idCle, signatureLisible, messageVisa, signerDernierVisa, verifierVisa, verifierRevision, sha256, canonique, CHAMPS_SCELLES, empreinteRevision, empreinteVisee, revisionIntacte, empreinteTxt, ROLES, ROLE_LIBELLE, STATUT_LIBELLE, statutRevision, roleSuivant, viserRevision, REVISIONS_MAX, indiceSuivant, lireRevisions, differences, texteDifferences, GRID, HORIZON_Y, GROUND_MIN_Y, ORBIT_Y, REF, TOWER_MIN_M, TOWER_MAX_M, SITE_TYPES, MOUNTABLE, D2D_TERMINALS, ENDPOINT_TYPES, RADIO_MEDIA, CATALOG, MEDIUM_LABEL, CLS_LABEL, RELIEFS, MODELES, WGS84, geodesique, lireAngle, angleDms, lireSitesCsv, lireSitesTableau, lireSitesKml, lireSitesXlsx, lireTableauCsv, lireTableauXlsx, num, FORMAT, VERSION, emptyTopology, lire, ecrire, enregistrer, ouvrir, migrer, modele };
+  MBV.Projet = { lireClePublique, memeNomPersonne, lireEmpreinteSaisie, ALG_SIGNATURE, enBase64, deBase64, clePublique, idCle, signatureLisible, messageVisa, signerDernierVisa, verifierVisa, verifierRevision, sha256, canonique, CHAMPS_SCELLES, empreinteRevision, empreinteVisee, revisionIntacte, empreinteTxt, ROLES, ROLE_LIBELLE, STATUT_LIBELLE, statutRevision, roleSuivant, viserRevision, REVISIONS_MAX, indiceSuivant, lireRevisions, differences, texteDifferences, GRID, HORIZON_Y, GROUND_MIN_Y, ORBIT_Y, REF, TOWER_MIN_M, TOWER_MAX_M, SITE_TYPES, MOUNTABLE, D2D_TERMINALS, ENDPOINT_TYPES, RADIO_MEDIA, CATALOG, MEDIUM_LABEL, CLS_LABEL, RELIEFS, MODELES, WGS84, geodesique, utm, utmVersGeo, texteUtm, texteCoord, lireAngle, angleDms, lireSitesCsv, lireSitesTableau, lireSitesKml, lireSitesXlsx, lireTableauCsv, lireTableauXlsx, num, FORMAT, VERSION, emptyTopology, lire, ecrire, enregistrer, ouvrir, migrer, modele };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -11,14 +11,14 @@
  *   intercepté ni mis en cache.
  * ===================================================================== */
 'use strict';
-const VERSION = '1a568ed13b6b';
+const VERSION = '1aaafc91bbfc';
 const FICHIERS = {
- "app.js": "05e31be81a012da6ca3d4c0c8b3c6dda19f803fd129127fe87ca8d2ae6d7921f",
- "carte.js": "651ceb020d8e0043203669960e22f9e6a85027cc477dc904cd6b4c8541497d23",
+ "app.js": "a43f9d5e0f97940ae6c36450c6ef6bf21ef0e9872896760ccaa835da9a67dea4",
+ "carte.js": "0000698dc0fa94545f1e2c64a59a3082a64191a6035af86a35a068665b310b11",
  "cartes-uit.js": "3c36fbdb163818cf305e5bd0e684d33a83f5dcdb5089bf19022e4ff54af29839",
  "catalogue.js": "529f7531ccaa95bf1315b6386b075d5336d98ce02cd4a1d817057b45364552bc",
  "d2d_physics.js": "02d36df7d883fa35e7fec015e07442254ae763f32f324985c09ad7ef149bcc1a",
- "docs.js": "396364815a425319f59e08a250bc7501f5a2c0fc07e2fbd914805427e432646a",
+ "docs.js": "c40e3b3e6bd77d7dd93a3e4e18ccd79302813c5775f4170114fbeb36691f6eae",
  "docs/captures/activites-tp.png": "376948e2098e8790ddf7945f034322dc249ff484b3a319572224500f36dbd50c",
  "docs/captures/anneau-flux.png": "6001340885786b520d48ba5c778c8bce6e1fb8e4b523c5390cdc4f73459b318a",
  "docs/captures/barre-superieure.png": "2b8b5e43fcd14bad8abea370dc40e837f6b2e9e2a3ce872dbfd9d1087752d4ef",
@@ -43,21 +43,21 @@ const FICHIERS = {
  "icone-512.png": "68598855e5d1bdc64f32f0c3db02e4cce9e3eabaa10818166ae92060f363a492",
  "icone-apple-180.png": "c440fb582869b7076b286c01b419381365f9f43ad984160b39044055bb442817",
  "icone-masque-512.png": "f0f32c5de511d66e85914844e3a2c8819baa29fef4c60c0d2f0b955d173ed8a3",
- "index.html": "080ccf09d6553f5f3351d4db052e524a869442e00c48acba3094ab68bfffb16c",
+ "index.html": "97253220c1288c6c92431f0e159e6cf81772c8438fd8e2d655d271265075ddf3",
  "ip_network.js": "4e1bc9e253d11f46152fae9518d410727e9c7fbb20699d7237870c45fa88d668",
- "labs.js": "909e58e75fb20cb414e96bccac0fe8577621fba655926e07268d509971d581dd",
+ "labs.js": "1a504aed5d44fed28b4560b60e8a73b7a7ccfcdd575c03e6152ea14bbd0e80ff",
  "manifest.webmanifest": "0161c5001c3577b18abfd245ba6ed9bc1ae40e04bfb4d99c1ddb0d618fd77bd6",
  "mesures.js": "514c69963140b9b4fede29c4edd3417b2d9392f7a1d04902f188c0f4b2266b14",
- "moteur.js": "d602b82230eed4d32b033d16420c063f250bac6e44d0c2b785749a0d767f2b0e",
+ "moteur.js": "c9d375aec3acfea4ed1150d807182236978dce79fd405d5545713c85e1eaae5b",
  "pannes.js": "4b08dec033f9a9972f40594d13876db760b1d91b2c9882b3de5a53fd8d7edb73",
- "projet.js": "9e88cc191f8b246cb2b8ce455e97a2cadcf04724bb79a5a273276903039ae044",
+ "projet.js": "7bf1401f68ef002b3b7bdc67b9520a95a80586c90119e5f128bdfd810f6c3993",
  "pwa.js": "d3385b263b8d9dab45e5736232089e531454bb99d020daac64045f253f4138ef",
  "radio_physics.js": "0dd794230907df6a705d6089a4c15abab0b3d78915d8837a6bb4919e29da53f3",
  "sat_physics.js": "e5bb6da1c77584d579bc43f7ce953520eb8ff176b9315a92a2798f984575ad6d",
- "style.css": "26d84fc48de4761976e62944728d2e6fe4b6c34134c246ebc22eb6eaade6f7f7",
- "terrain.js": "cda70a7108d1a002b9a8720823ea93eb2848a9d0cb86585784101e7642703fbd",
+ "style.css": "43db282741358e2d763bf41d59319e156da6fa28242917514e4f28ddffef9e27",
+ "terrain.js": "56ef253f5904dd546e752da05389f9ecb5074389549ad0c437f3e144693a4833",
  "tp-complementaires-imprimables.html": "08f1d071073ee8e615fc1b2a426c9792b5f278ad84e89ffa2da6dc4d03eeef20",
- "tutorials.js": "10d5e9e31995baff2eb1a38a212b21d6f860e182d1833279831e7fca37c73116",
+ "tutorials.js": "a85860e7c79bf33ff42c02b96c18d226895af4e0ef8af2b5964432b51184eb6d",
  "tutoriels-imprimables.html": "511431bad7131a24111eae9eb431023b0c0fff2ad8d0bb39c621c0ef55a3d6be"
 };
 const PREFIXE = 'mbv-eleve-';

@@ -3196,6 +3196,153 @@
     build: build25,
   });
 
+  /* ------------------------------------------------------------------
+   * TP 26 : lire la carte et choisir l'emplacement d'un relais (carte façon
+   * Pathloss, étape 6). Terrain d'exercice : île FICTIVE fabriquée par
+   * terrain.js (case N05W025, en plein Atlantique), relief réel.
+   * ------------------------------------------------------------------ */
+  const EXO = { refLat: 5.66, refLon: -24.76, scaleKm: 2 };
+  /** Position sur le plan d'un point de l'île d'exercice (même formule que projet.js : planDe). */
+  const planExo = (lat, lon) => {
+    const k = EXO.scaleKm / 50;
+    return { x: Math.round(((lon - EXO.refLon) * 111.32 * Math.cos((lat * Math.PI) / 180)) / k), y: Math.round(260 + ((EXO.refLat - lat) * 111.32) / k) };
+  };
+  const SITES26 = { ouest: { lat: 5.5, lon: -24.68 }, est: { lat: 5.49, lon: -24.33 } };
+  const CANDIDATS26 = [
+    { nom: 'R1 — Pic central', lat: 5.5, lon: -24.5 },
+    { nom: 'R2 — Colline de l’Ouest', lat: 5.47, lon: -24.62 },
+    { nom: 'R3 — Colline du Nord-Est', lat: 5.58, lon: -24.4 },
+  ];
+  const coordTxt = (c, fmt) => (MBV.Projet && MBV.Projet.texteCoord ? MBV.Projet.texteCoord(c.lat, c.lon, fmt) : `${c.lat}° ; ${c.lon}°`);
+  /** Relais construit par l'élève : pylône autre que Port-Ouest et Bourg-Est, et ses deux bonds. */
+  function relais26(api) {
+    const r = api.nodes('tower').find((t) => t.name !== 'Port-Ouest' && t.name !== 'Bourg-Est');
+    if (!r) return null;
+    const so = api.link('Port-Ouest', r.name);
+    const se = api.link(r.name, 'Bourg-Est');
+    return { r, o: so && so.medium === 'fh' ? so.state : null, e: se && se.medium === 'fh' ? se.state : null };
+  }
+  const bondTxt26 = (s) => (s && s.profile ? `dégagement ${f(s.profile.minRatio * 100, 0)} % de F1 · ${statusTxt(s)}` : 'pas de bond');
+  function build26() {
+    const nodes = [];
+    const links = [];
+    const po = planExo(SITES26.ouest.lat, SITES26.ouest.lon);
+    const pe = planExo(SITES26.est.lat, SITES26.est.lon);
+    nodes.push(N('tower', 'Port-Ouest', po.x, po.y, { heightM: 40, groundM: 37 }), N('tower', 'Bourg-Est', pe.x, pe.y, { heightM: 40, groundM: 47 }));
+    const odu = { band: '8', txPowerDbm: 26, channelMHz: 28, lossDb: 0.5 };
+    fhSite(nodes, links, 'Port-Ouest', 'OUEST', po.x, po.y, 'left', odu, { diameterM: 1.2, polarization: 'V', heightM: 38 }, { maxMod: '256QAM' });
+    fhSite(nodes, links, 'Bourg-Est', 'EST', pe.x, pe.y, 'right', Object.assign({}, odu), { diameterM: 1.2, polarization: 'V', heightM: 38 }, { maxMod: '256QAM' });
+    links.push(Lk('ANT-OUEST', 'ANT-EST', { protection: '1+0' }));
+    nodes.push(N('router', 'Routeur Port-Ouest', po.x + 130, po.y + 130, { loopback: '10.255.0.1' }), N('router', 'Routeur Bourg-Est', pe.x - 130, pe.y + 130, { loopback: '10.255.0.2' }));
+    links.push(Lk('IDU-OUEST', 'Routeur Port-Ouest'), Lk('IDU-EST', 'Routeur Bourg-Est'));
+    nodes.push(N('server', 'Cœur réseau', po.x + 250, po.y + 130, { ip: '10.0.0.1' }), N('pc', 'Agence Bourg-Est', pe.x - 250, pe.y + 130, { ip: '10.0.0.40' }));
+    links.push(Lk('Routeur Port-Ouest', 'Cœur réseau'), Lk('Routeur Bourg-Est', 'Agence Bourg-Est'));
+    return {
+      settings: { scaleKm: EXO.scaleKm, refLat: EXO.refLat, refLon: EXO.refLon, relief: 'reel', rainMmH: 0, climate: 'cotier', availObjective: 99.99 },
+      nodes,
+      links,
+      flows: [Fl('Agence Bourg-Est', 'Cœur réseau', 100, 'data', 'Trafic de l’agence')],
+    };
+  }
+  LABS.push({
+    id: 'tp26',
+    
+    num: 'TP 26',
+    title: 'Lire la carte et choisir l’emplacement d’un relais',
+    subtitle: 'Île d’exercice : relief, courbes de niveau, coordonnées UTM, règle et profil rapide, carte du dossier',
+    duration: '2 h 30',
+    tags: ['fh'],
+    mode: 'design',
+    level: 'Licence / Master',
+    context:
+      '<p>Un opérateur veut relier son <b>cœur de réseau de Port-Ouest</b> à une <b>agence de Bourg-Est</b>, de l’autre côté d’une île, par un faisceau hertzien à <b>8 GHz</b> (pylônes de 40 m, paraboles de 1,2 m). Une <b>chaîne de montagnes</b> traverse l’île du nord au sud. Comme dans un logiciel de planification (Pathloss, par exemple), vous allez <b>lire la carte</b> : relief, courbes de niveau, coordonnées, mesures à la règle et profils, pour choisir l’emplacement d’un <b>relais</b>.</p><p class="small-muted">L’île est <b>fictive</b> : son relief est fabriqué par le simulateur (case N05W025, en plein océan Atlantique), toujours disponible, sans tuile d’altitudes à importer. Les calculs suivent ce relief (« Relief du terrain : réel »).</p>',
+    objectives: [
+      'Afficher un fond de carte utile à l’ingénieur : relief ombré, courbes de niveau, quadrillage UTM.',
+      'Lire des coordonnées géographiques (DMS) et UTM, une altitude, une distance et un azimut sur la carte.',
+      'Juger la visibilité d’un trajet par un profil rapide avant de construire une liaison.',
+      'Choisir l’emplacement d’un relais parmi plusieurs candidats et le justifier.',
+      'Produire une carte du réseau avec sa légende et ses sources pour un dossier.',
+    ],
+    releves: [
+      ['Coordonnées UTM de Port-Ouest et de Bourg-Est', 'm'],
+      ['Distance et azimut Port-Ouest → Bourg-Est (règle)', 'km / °'],
+      ['Altitude du point le plus haut de la chaîne centrale', 'm'],
+      ['Dégagement de la liaison directe', '% de F1'],
+      ['Candidats : trajets dégagés vers Port-Ouest et vers Bourg-Est', 'oui / non'],
+      ['Dégagement, marge et disponibilité des deux bonds du relais', '% / dB / %'],
+    ],
+    steps: [
+      {
+        title: 'Un fond de carte d’ingénieur',
+        html: '<p>Cliquez sur le <b>fond du canevas</b> pour afficher les réglages du projet. Rubrique <b>Fond de carte</b> : cochez <b>Relief ombré</b>, choisissez <b>Courbes de niveau : Automatiques</b> et <b>Quadrillage : UTM (km)</b>. Observez la légende des altitudes (en bas à gauche) et l’équidistance des courbes, indiquée sous les réglages.</p>',
+        question: 'Quelle équidistance a été retenue ? Où se trouve le relief le plus marqué ? Pourquoi les courbes sont-elles serrées sur les flancs de la chaîne centrale ?',
+        check: (api) => {
+          const fd = api.settings().fond || {};
+          const ok = !!fd.relief && !!fd.courbes && fd.quadrillage === 'utm';
+          return { ok, msg: ok ? 'Relief ombré, courbes de niveau et quadrillage UTM affichés ✔' : `À afficher : ${[!fd.relief && 'relief ombré', !fd.courbes && 'courbes de niveau', fd.quadrillage !== 'utm' && 'quadrillage UTM'].filter(Boolean).join(', ')}.` };
+        },
+      },
+      {
+        title: 'Lire les coordonnées',
+        html: '<p>Survolez les pylônes : la <b>barre d’état</b> (en bas) affiche les coordonnées du pointeur et l’altitude du sol. <b>Cliquez sur ces coordonnées</b> pour changer de format : degrés, minutes, secondes, puis décimal, puis <b>UTM</b>. Sélectionnez Port-Ouest puis survolez Bourg-Est : la barre d’état ajoute la distance et l’azimut depuis le site sélectionné.</p>',
+        question: 'Relevez les coordonnées UTM (zone, E, N) des deux sites. Comparez l’écart des abscisses E à la distance lue : pourquoi sont-ils presque égaux ? Quel est l’azimut de Port-Ouest vers Bourg-Est ?',
+        check: (api) => {
+          const s = api.stats();
+          return { ok: !!s.coord_utm, msg: s.coord_utm ? 'Coordonnées lues en UTM ✔' : 'Cliquez sur les coordonnées de la barre d’état jusqu’au format UTM.' };
+        },
+      },
+      {
+        title: 'La liaison directe est-elle possible ?',
+        html: '<p>Choisissez l’outil <b>Règle</b> (touche <b>R</b>) et cliquez sur Port-Ouest puis sur Bourg-Est : la règle s’accroche aux sites et affiche distance et azimut. Cliquez sur <b>Profil rapide</b> pour voir le terrain entre les deux points (relief de l’île). Vérifiez ensuite avec le faisceau déjà tracé : onglet <b>Profil &amp; Fresnel</b>.</p>',
+        question: 'Quel obstacle masque la liaison ? De combien dépasse-t-il la ligne de visée ? Peut-on le franchir en rehaussant les pylônes ?',
+        check: (api) => {
+          const s = st(api, 'Port-Ouest', 'Bourg-Est');
+          const r = api.stats().regle || 0;
+          const ok = r >= 1 && !!api.stats().tab_profile;
+          return { ok, msg: `${r ? 'Règle utilisée' : 'Utilisez la règle entre les deux sites'} · ${s && s.profile ? `liaison directe : dégagement ${f(s.profile.minRatio * 100, 0)} % de F1` : 'liaison directe retirée'}${api.stats().tab_profile ? '' : ' · ouvrez l’onglet Profil & Fresnel'}${ok ? ' ✔' : ''}` };
+        },
+      },
+      {
+        title: 'Trois emplacements candidats',
+        get html() {
+          const l = CANDIDATS26.map((c) => `<li><b>${c.nom}</b> : ${coordTxt(c, 'dms')} — ${coordTxt(c, 'utm')}</li>`).join('');
+          return `<p>Un repérage a retenu trois points hauts accessibles :</p><ul>${l}</ul><p>Repérez-les sur la carte (coordonnées de la barre d’état, courbes de niveau). Pour chacun, tracez à la règle les trajets vers <b>Port-Ouest</b> et vers <b>Bourg-Est</b> (pointez le candidat, cliquez sur le site) et regardez le <b>profil rapide</b> (hauteurs : 40 m sur le site, 30 m sur le relais). Notez si chaque trajet est dégagé.</p>`;
+        },
+        question: 'Remplissez un tableau candidat / trajet vers Port-Ouest / trajet vers Bourg-Est (dégagé ou masqué, distance). Quel emplacement retenez-vous, et pourquoi ?',
+        check: (api) => {
+          const r = api.stats().regle || 0;
+          return { ok: r >= 4, msg: `${r} mesure(s) à la règle ${r >= 4 ? '✔' : '(au moins 4 : deux candidats vers les deux sites)'}` };
+        },
+      },
+      {
+        title: 'Construire le relais',
+        html: '<p>Placez un <b>pylône de 30 m</b> sur l’emplacement choisi (guidez-vous avec les coordonnées de la barre d’état ; le sol suit le relief réel). Fixez-y <b>deux antennes de 1,2 m</b> avec leurs <b>ODU 8 GHz</b> et un ou deux <b>IDU</b> reliés entre eux. Tracez les bonds <b>Port-Ouest ↔ relais</b> et <b>relais ↔ Bourg-Est</b>, puis supprimez la liaison directe. Vérifiez chaque bond dans les onglets Profil &amp; Fresnel et Bilan de liaison.</p>',
+        question: 'Donnez pour chaque bond la longueur, le dégagement, la marge et la disponibilité. L’objectif de 99,99 % est-il atteint sur chaque bond ? Sur la liaison de bout en bout ?',
+        check: (api) => {
+          const x = relais26(api);
+          if (!x) return { ok: false, msg: 'Placez un pylône pour le relais.' };
+          const okO = !!x.o && x.o.profile && x.o.profile.minRatio >= 0.6 && x.o.status !== 'down';
+          const okE = !!x.e && x.e.profile && x.e.profile.minRatio >= 0.6 && x.e.status !== 'down';
+          return { ok: okO && okE, msg: `${x.r.name} : vers Port-Ouest ${bondTxt26(x.o)} · vers Bourg-Est ${bondTxt26(x.e)}` };
+        },
+      },
+      {
+        title: 'Le service de bout en bout et la carte du dossier',
+        html: '<p>Vérifiez que le flux <b>Trafic de l’agence</b> passe (onglet Réseau, ou flux en vert). Exportez enfin la <b>carte du réseau</b> : bouton <b>carte</b> de la barre du canevas (à droite de « Tout afficher »). L’image PNG garde le fond, le quadrillage, l’échelle, le nord et un cartouche avec la légende et les sources.</p>',
+        question: 'Que doit contenir une carte jointe à un dossier technique pour être exploitable par un autre bureau d’études ou par une équipe de terrain ?',
+        check: (api) => {
+          const fl = allFlows(api);
+          const okF = fl.length > 0 && fl.every((x) => x.status === 'ok');
+          const png = !!api.stats().carte_png;
+          return { ok: okF && png, msg: `Trafic de l’agence : ${okF ? 'OK' : 'interrompu'} · carte ${png ? 'exportée' : 'à exporter (bouton carte)'}${okF && png ? ' ✔' : ''}` };
+        },
+      },
+    ],
+    conclusion:
+      '<p>Lire une carte est la première compétence du planificateur : le relief et les courbes de niveau montrent les obstacles et les points hauts, les coordonnées (DMS, UTM) situent les sites sans ambiguïté, la règle et le profil rapide permettent d’éliminer en quelques minutes les emplacements qui ne voient pas les deux extrémités. Le calcul détaillé (Fresnel, bilan, disponibilité) vient ensuite, sur les seuls candidats retenus. Enfin, une carte jointe à un dossier doit porter son système de coordonnées, son échelle, son nord, sa légende et ses sources.</p>',
+    build: build26,
+  });
+
   /* --- Direct-to-Device : scénarios d'usage opérateur mobile --- */
   /**
    * Cœur d'un opérateur mobile : cœur EPC/5GC, serveur, station sol NTN (fibre) et,
