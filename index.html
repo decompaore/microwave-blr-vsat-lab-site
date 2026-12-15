@@ -71,6 +71,8 @@
       <symbol id="ico-new" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4M12 11v6M9 14h6"/></g></symbol>
       <symbol id="ico-open" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 6.5V19h16l2-8H7l-2 8M3 6.5V5h6l2 2h7v4"/></g></symbol>
       <symbol id="ico-save" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 4h13l3 3v13H4z"/><path d="M8 4v5h7V4M7 20v-6h10v6"/></g></symbol>
+      <symbol id="ico-3d" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="m2 19 6-9 4 5 3-4 7 8z"/><path d="M12 2.5 18 6v5M12 2.5 6 6"/></g></symbol>
+      <symbol id="ico-terre" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.7 3.9 5.7 3.9 9s-1.3 6.3-3.9 9c-2.6-2.7-3.9-5.7-3.9-9s1.3-6.3 3.9-9z"/></g></symbol>
       <symbol id="ico-carte" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></g></symbol>
       <symbol id="ico-image" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="1.5"/><circle cx="9" cy="9.5" r="1.8"/><path d="m21 16-5-5-9 9"/></g></symbol>
       <symbol id="ico-close" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></symbol>
@@ -259,6 +261,8 @@
           <button class="tool" id="btn-zoom-in" title="Zoom avant (+)"><svg><use href="#ico-zoomin"/></svg></button>
           <button class="tool" id="btn-zoom-fit" title="Tout afficher (0)"><svg><use href="#ico-fit"/></svg></button>
           <button class="tool" id="btn-export-png" title="Exporter la carte en image PNG (vue affichée : fond, quadrillage, échelle, nord, cartouche avec légende et sources)"><svg><use href="#ico-carte"/></svg></button>
+          <button class="tool" id="btn-google-earth" title="Exporter le réseau pour Google Earth (fichier KMZ : sites, bonds en 3D, zones de Fresnel, secteurs BLR, pointage VSAT)"><svg><use href="#ico-terre"/></svg></button>
+          <button class="tool" id="btn-vue3d" title="Vue 3D du relief (altitudes importées ou terrain d’exercice ; sans Internet)"><svg><use href="#ico-3d"/></svg></button>
         </div>
       </div>
 
@@ -392,6 +396,33 @@ Utilisez l’outil Ping (P) puis cliquez sur deux terminaux.
   </div>
 
   
+  <!-- Vue 3D du relief (vue3d.js) -->
+  <div class="modal" id="modal-3d" role="dialog" aria-modal="true" aria-labelledby="v3d-title" hidden>
+    <div class="modal-box modal-wide">
+      <div class="modal-head">
+        <h2 id="v3d-title">Vue 3D du relief</h2>
+        <div class="v3d-outils">
+          <label>Exagération <select id="v3d-exag"></select></label>
+          <label><input type="checkbox" id="v3d-courbure" checked> Courbure de la Terre</label>
+          <label><input type="checkbox" id="v3d-reseau" checked> Réseau</label>
+          <label><input type="checkbox" id="v3d-fresnel" checked> Fresnel, secteurs, pointage</label>
+          <label><input type="checkbox" id="v3d-noms" checked> Noms</label>
+          <button class="btn btn-xs" id="v3d-reinit" title="Revenir à la vue d’ensemble">Vue d’ensemble</button>
+          <button class="btn btn-xs" id="v3d-dessus" title="Vue de dessus, nord en haut">Vue de dessus</button>
+          <button class="btn btn-xs" id="v3d-image" title="Enregistrer la vue en image PNG, avec un cartouche (titre, zone, exagération, sources des altitudes)">Image PNG</button>
+        </div>
+        <button class="btn btn-icon btn-ghost modal-close" data-close="modal-3d" title="Fermer"><svg class="i"><use href="#ico-close"/></svg></button>
+      </div>
+      <div class="v3d-zone" id="v3d-zone">
+        <canvas id="v3d-canvas" tabindex="0" aria-label="Relief en trois dimensions : glisser pour tourner, molette pour zoomer"></canvas>
+        <svg class="v3d-nord" id="v3d-nord" viewBox="-20 -20 40 40" aria-hidden="true"><circle r="18"/><path d="M0-14 6 6 0 2-6 6z"/><text y="-6" text-anchor="middle">N</text></svg>
+        <div class="v3d-etiquettes" id="v3d-etiquettes" aria-hidden="true"></div>
+        <div class="v3d-info" id="v3d-info"></div>
+        <div class="v3d-bulle" id="v3d-bulle" hidden></div>
+        <div class="v3d-aide">Glisser : tourner · Maj + glisser ou clic droit : déplacer · Molette : zoomer · Flèches, + et − au clavier · Clic sur un bond ou un site : résultats</div>
+      </div>
+    </div>
+  </div>
   <!-- Boîte de dialogue générique (flux, confirmation…) -->
   <div class="modal" id="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" hidden>
     <div class="modal-box modal-small">
@@ -434,6 +465,8 @@ Utilisez l’outil Ping (P) puis cliquez sur deux terminaux.
   <script src="cartes-uit.js"></script>
   <script src="catalogue.js"></script>
   <script src="mesures.js"></script>
+  <script src="kml.js"></script>
+  <script src="vue3d.js"></script>
   <script src="projet.js"></script>
   <script src="moteur.js"></script>
   <script src="tutorials.js"></script>

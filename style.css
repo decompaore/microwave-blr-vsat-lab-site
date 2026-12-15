@@ -3986,6 +3986,13 @@ figure.f-fig figcaption {
   font-weight: 600;
   pointer-events: none;
 }
+.google-earth .ge-opt {
+  display: block;
+  margin: 8px 0;
+}
+.google-earth .ge-opt select {
+  margin-left: 6px;
+}
 .profil-rapide .pr-champs {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -4012,4 +4019,161 @@ figure.f-fig figcaption {
 }
 .profil-rapide .chart-box {
   margin-top: 6px;
+}
+
+/* --- Vue 3D du relief (vue3d.js) : instrument, sombre dans les deux thèmes --- */
+.v3d-outils {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+  margin-right: 12px;
+  font-size: 12px;
+}
+.v3d-outils label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.v3d-zone {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #0b1220;
+  border-radius: 0 0 12px 12px;
+  overflow: hidden;
+}
+.v3d-zone canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+  outline: none;
+  touch-action: none;
+}
+.v3d-zone canvas:active {
+  cursor: grabbing;
+}
+.v3d-info {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  max-width: 70%;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(8, 14, 26, 0.78);
+  color: #dfe7f3;
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: none;
+}
+.v3d-info:empty {
+  display: none;
+}
+.v3d-alerte {
+  color: #ffc66b;
+}
+.v3d-erreur {
+  color: #ff8f8f;
+}
+.v3d-aide {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(8, 14, 26, 0.65);
+  color: #b8c4d6;
+  font-size: 11px;
+  pointer-events: none;
+}
+.v3d-nord {
+  position: absolute;
+  right: 14px;
+  top: 12px;
+  width: 44px;
+  height: 44px;
+  pointer-events: none;
+}
+.v3d-nord circle {
+  fill: rgba(8, 14, 26, 0.7);
+  stroke: #b8c4d6;
+  stroke-width: 1.2;
+}
+.v3d-nord path {
+  fill: #ff6b6b;
+}
+.v3d-nord text {
+  fill: #fff;
+  font-size: 8px;
+  font-weight: 700;
+}
+.v3d-etiquettes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.v3d-etiquettes span {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(8, 14, 26, 0.72);
+  color: #fff;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.v3d-bulle {
+  position: absolute;
+  right: 14px;
+  top: 64px;
+  width: 300px;
+  max-height: calc(100% - 110px);
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(8, 14, 26, 0.9);
+  border: 1px solid #33415a;
+  color: #dfe7f3;
+  font-size: 12px;
+}
+.v3d-bulle[hidden] {
+  display: none;
+}
+.v3d-bulle-titre {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.v3d-bulle table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 4px 0 8px;
+}
+.v3d-bulle th {
+  text-align: left;
+  font-weight: 400;
+  color: #9fb0c8;
+  padding: 2px 8px 2px 0;
+  vertical-align: top;
+}
+.v3d-bulle td {
+  padding: 2px 0;
+}
+.v3d-etat {
+  font-weight: 600;
+}
+.v3d-optimal {
+  color: #4ade80;
+}
+.v3d-degraded {
+  color: #fbbf24;
+}
+.v3d-down {
+  color: #f87171;
 }

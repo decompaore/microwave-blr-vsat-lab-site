@@ -571,5 +571,88 @@
     },
   });
 
+  TUTORIALS.push({
+    id: 't7',
+    num: 'T7',
+    title: 'Le réseau en 3D',
+    subtitle: 'Vue 3D du relief, bond et zone de Fresnel en perspective, point critique, survol, image',
+    duration: '15 min',
+    tags: ['fh'],
+    mode: 'design',
+    context: '<p>Un bond hertzien relie le <b>Phare Ouest</b> au <b>relais du Pic central</b> sur l’île d’exercice (fictive, fabriquée par le simulateur : aucune tuile à importer). Vous allez le regarder en trois dimensions, comme dans Google Earth, sans quitter le simulateur et sans Internet.</p>',
+    objectives: ['Ouvrir la vue 3D et s’y déplacer', 'Exagérer le relief pour lire crêtes et vallées', 'Lire les résultats d’un bond et sa zone de Fresnel en perspective', 'Repérer le point critique', 'Survoler un bond et enregistrer une image'],
+    steps: [
+      {
+        title: 'Ouvrir la vue 3D',
+        html: '<p>Cliquez sur le bouton <b>Vue 3D</b> (montagne) de la barre du canevas, à droite du globe Google Earth. Le relief de l’île apparaît avec la mer en bleu, les pylônes et le rayon du bond.</p>',
+        check: (api) => {
+          const n = api.stats().vue3d || 0;
+          return { ok: n >= 1, msg: n ? 'Vue 3D ouverte ✔' : 'Ouvrez la vue 3D (bouton montagne).' };
+        },
+      },
+      {
+        title: 'Se déplacer et exagérer le relief',
+        html: '<p><b>Glissez</b> pour tourner autour de l’île, utilisez la <b>molette</b> pour zoomer (ou les flèches et + / − après un clic sur la vue). Choisissez ensuite une <b>exagération × 3</b> : la chaîne centrale ressort nettement. La rose en haut à droite indique le nord.</p>',
+        check: (api) => {
+          const s = api.stats();
+          const ok = !!s.vue3d_geste && !!s.vue3d_exag;
+          return { ok, msg: ok ? 'Vue tournée et relief exagéré ✔' : `${s.vue3d_geste ? 'Vue déplacée ✔' : 'Tournez ou zoomez dans la vue.'} ${s.vue3d_exag ? 'Exagération changée ✔' : 'Changez l’exagération.'}` };
+        },
+      },
+      {
+        title: 'Lire les résultats du bond',
+        html: '<p>Cliquez sur le <b>rayon</b> du bond (trait vert entre les deux pylônes). Une bulle donne son état, sa distance, sa fréquence, son dégagement, le RSL et la modulation de chaque sens, sa marge et sa disponibilité.</p>',
+        check: (api) => {
+          const n = api.stats().vue3d_clic || 0;
+          return { ok: n >= 1, msg: n ? 'Résultats du bond affichés ✔' : 'Cliquez sur le rayon du bond dans la vue 3D.' };
+        },
+      },
+      {
+        title: 'Trouver le point critique',
+        html: '<p>Avec <b>Centrer ici</b>, rapprochez-vous du bond. Le voile bleu clair est la <b>1ère zone de Fresnel</b>, le trait violet la <b>limite des 60 %</b> à garder dégagée. Cliquez sur le <b>trait rouge</b> vertical : c’est le <b>point critique</b>, où le dégagement est le plus faible. Comparez son dégagement à celui de l’onglet Profil &amp; Fresnel (bouton <b>Voir le profil</b>).</p>',
+        check: (api) => {
+          const n = api.stats().vue3d_clic_critique || 0;
+          return { ok: n >= 1, msg: n ? 'Point critique trouvé ✔' : 'Cliquez sur le trait rouge du point critique.' };
+        },
+      },
+      {
+        title: 'Survoler le bond',
+        html: '<p>Cliquez de nouveau sur le rayon, puis sur <b>Survoler le bond</b> : la caméra suit le faisceau du Phare Ouest vers le relais. Un clic ou un geste dans la vue arrête le survol.</p>',
+        check: (api) => {
+          const n = api.stats().vue3d_survol || 0;
+          return { ok: n >= 1, msg: n ? 'Bond survolé ✔' : 'Lancez le survol depuis la bulle du bond.' };
+        },
+      },
+      {
+        title: 'Enregistrer une image',
+        html: '<p>Cliquez sur <b>Image PNG</b> (en haut de la vue 3D) : l’image téléchargée porte un cartouche (titre, taille de la zone, exagération, sources des altitudes). Elle illustre un compte rendu ; le dossier technique peut aussi contenir une vue 3D.</p>',
+        check: (api) => {
+          const n = api.stats().vue3d_png || 0;
+          return { ok: n >= 1, msg: n ? 'Image enregistrée ✔' : 'Enregistrez l’image (bouton Image PNG).' };
+        },
+      },
+    ],
+    build: () => {
+      const a = planIle(5.5, -24.66);
+      const b = planIle(5.5, -24.5);
+      const odu = { band: '8', txPowerDbm: 26, channelMHz: 28, lossDb: 0.5 };
+      return {
+        settings: { scaleKm: 2, rainMmH: 0, refLat: 5.66, refLon: -24.76, relief: 'reel', climate: 'cotier' },
+        nodes: [
+          N('tower', 'Phare Ouest', a.x, a.y, { heightM: 40, groundM: 30 }),
+          N('tower', 'Relais Pic central', b.x, b.y, { heightM: 30, groundM: 641 }),
+          N('antenna', 'ANT-PHARE', a.x + 60, a.y - 50, { siteId: 'Phare Ouest', diameterM: 1.2, polarization: 'V', heightM: 38 }),
+          N('odu', 'ODU-PHARE', a.x + 60, a.y - 120, Object.assign({ siteId: 'Phare Ouest' }, odu)),
+          N('idu', 'IDU-PHARE', a.x - 70, a.y + 60, { maxMod: '256QAM' }),
+          N('antenna', 'ANT-RELAIS', b.x - 60, b.y - 50, { siteId: 'Relais Pic central', diameterM: 1.2, polarization: 'V', heightM: 28 }),
+          N('odu', 'ODU-RELAIS', b.x - 60, b.y - 120, Object.assign({ siteId: 'Relais Pic central' }, odu)),
+          N('idu', 'IDU-RELAIS', b.x + 70, b.y + 60, { maxMod: '256QAM' }),
+        ],
+        links: [Lk('ANT-PHARE', 'ODU-PHARE'), Lk('ODU-PHARE', 'IDU-PHARE'), Lk('ANT-RELAIS', 'ODU-RELAIS'), Lk('ODU-RELAIS', 'IDU-RELAIS'), Lk('ANT-PHARE', 'ANT-RELAIS', { protection: '1+0' })],
+        flows: [],
+      };
+    },
+  });
+
   MBV.Tutorials = { list: TUTORIALS };
 })(typeof window !== 'undefined' ? window : globalThis);

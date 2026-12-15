@@ -1557,6 +1557,226 @@
       return { ga, gb, geo, distanceKm: d, profil, source: relief ? relief.source : null, manquantes };
     }
     /**
+     * Données de l'export Google Earth (kml.js) d'après le dernier calcul (computeAll) : sites (pylônes,
+     * immeubles, extrémités radio hors site), bonds FH et BLR avec leur rayon radio et leurs principaux
+     * résultats. Rayon : profil du calcul, altitude au-dessus de la mer = visée − renflement (courbure k),
+     * le long de l'arc de grand cercle entre les deux extrémités. Seuls les symptômes d'une panne cachée
+     * apparaissent (état, RSL reçu), jamais la panne. Ne modifie rien.
+     * Étape 2 (option fresnel, par défaut) : enveloppe de la 1ère zone de Fresnel (dessus, dessous, côtés,
+     * sections), limite des 60 %, point critique ; secteurs des stations BLR ; pointage des antennes VSAT
+     * (géostationnaire : direction réglée, et direction du satellite si l'élève s'en écarte ; un dépointage
+     * caché n'est pas dessiné).
+     */
+    function donneesKml(opts = {}) {
+      const K = MBV.Kml;
+      const avecFresnel = opts.fresnel !== false && !!K;
+      const fresnel = [];
+      const T = MBV.Terrain;
+      const topo = etat.topo;
+      const sites = [];
+      const vus = new Set();
+      const typeDe = (n) => (n.type === 'tower' ? 'pylone' : n.type === 'building' ? 'immeuble' : 'equipement');
+      const ajouterSite = (n) => {
+        if (!n || vus.has(n.id)) return;
+        vus.add(n.id);
+        const g = geoOf(n);
+        const site = n.type === 'tower' || n.type === 'building';
+        sites.push({ id: n.id, nom: n.name, type: typeDe(n), lat: g.lat, lon: g.lon, solM: groundOf(n), hauteurM: site ? modele.siteHeightM(n) : heightOf(n) });
+      };
+      for (const n of topo.nodes) if (n.type === 'tower' || n.type === 'building') ajouterSite(n);
+      const pct = (v) => fmt(v, 4) + ' %';
+      const db = (v) => (Number.isFinite(v) ? fmt(v, 1) : '—');
+      const liaisons = [];
+      for (const l of topo.links) {
+        const st = l.state;
+        if (!st || (l.medium !== 'fh' && l.medium !== 'blr') || !st.profile) continue;
+        const nA = l.medium === 'fh' ? st.ends.A.node : st.bts;
+        const nB = l.medium === 'fh' ? st.ends.B.node : st.cpe;
+        ajouterSite(siteOf(nA) || nA);
+        ajouterSite(siteOf(nB) || nB);
+        const ga = geoOf(nA);
+        const gb = geoOf(nB);
+        const pr = st.profile;
+        const d = Math.max(1e-9, pr.points[pr.points.length - 1].x);
+        const arc = (t) => (T && T.pointSurArc ? T.pointSurArc(ga, gb, t) : { lat: ga.lat + (gb.lat - ga.lat) * t, lon: ga.lon + (gb.lon - ga.lon) * t });
+        const points = pr.points.map((p) => {
+          const g = arc(p.x / d);
+          return [g.lat, g.lon, p.los - p.bulge];
+        });
+        const infos = [
+          ['Distance', fmt(st.distanceKm, 2) + ' km'],
+          ['Fréquence', fmt(st.fGHz, 2) + ' GHz · canal ' + fmt(st.channelMHz, 0) + ' MHz'],
+          ['Dégagement minimal', fmt(pr.minRatio * 100, 0) + ' % de la 1ère zone de Fresnel (k = ' + fmt(pr.k, 2) + ')'],
+        ];
+        if (l.medium === 'fh') {
+          const nomA = endName(nA);
+          const nomB = endName(nB);
+          for (const [sens, de, vers] of [
+            ['ab', nomA, nomB],
+            ['ba', nomB, nomA],
+          ]) {
+            const b = st.budgets[sens];
+            infos.push([`${de} → ${vers}`, `RSL ${db(b.rsl)} dBm · ${(b.activeModulation || {}).id || 'aucune modulation'} · ${fmt(st.capacityDir[sens], 0)} Mbit/s`]);
+          }
+          infos.push(['Marge au fading', `${db(Math.min(st.budgets.ab.fadeMarginRef, st.budgets.ba.fadeMarginRef))} dB`]);
+          if (st.availability) infos.push(['Disponibilité annuelle', pct(st.availWorst)]);
+        } else {
+          infos.push(['Descendant (BTS → CPE)', `RSL ${db(st.budgets.dl.rsl)} dBm · ${(st.budgets.dl.activeModulation || {}).id || 'aucune modulation'} · ${fmt(st.dlCap, 1)} Mbit/s`]);
+          infos.push(['Montant (CPE → BTS)', `RSL ${db(st.budgets.ul.rsl)} dBm · ${(st.budgets.ul.activeModulation || {}).id || 'aucune modulation'} · ${fmt(st.ulCap, 1)} Mbit/s`]);
+        }
+        liaisons.push({ id: l.id, nom: linkName(l), medium: l.medium, statut: st.status, etat: st.label, points, infos });
+        if (avecFresnel) fresnel.push(Object.assign({ id: l.id }, enveloppeFresnel(linkName(l), ga, gb, pr, arc)));
+      }
+      const secteurs = avecFresnel && K ? secteursBlr() : [];
+      const pointages = avecFresnel && K ? pointagesVsat() : [];
+      for (const p of pointages) for (const n of p.sites) ajouterSite(siteOf(n) || n);
+      const avertissements = [];
+      const st = topo.settings;
+      const auPlan = sites.some((s) => {
+        const n = topo.nodes.find((x) => x.name === s.nom);
+        return n && n.props.coordMode !== 'manual';
+      });
+      if (auPlan && num(st.refLat, REF.lat) === REF.lat && num(st.refLon, REF.lon) === REF.lon)
+        avertissements.push('Sites placés sur le plan à partir de l’origine par défaut (Ouagadougou) : si le réseau est ailleurs, réglez l’origine du plan ou les coordonnées des sites.');
+      if (st.relief !== 'reel') avertissements.push('Relief dessiné : les altitudes viennent des réglages des sites et les collines du plan ne sont pas reprises ; Google Earth montre le vrai relief, qui peut en différer.');
+      return { titre: st.title || 'Réseau', sites, liaisons, fresnel, secteurs, pointages: pointages.map((p) => ({ nom: p.nom, statut: p.statut, points: p.points, ideal: p.ideal, infos: p.infos })), avertissements };
+    }
+    /** Enveloppe de la 1ère zone de Fresnel autour du rayon (altitude = visée − renflement), limite des 60 %, point critique. */
+    function enveloppeFresnel(nom, ga, gb, pr, arc) {
+      const K = MBV.Kml;
+      const d = Math.max(1e-9, pr.points[pr.points.length - 1].x);
+      const az = MBV.Projet.geodesique(ga, gb).azimutDeg;
+      const z = { nom, haut: [], bas: [], gauche: [], droite: [], bas60: [], anneaux: [] };
+      const pas = Math.max(1, Math.ceil(pr.points.length / 120));
+      const centre = (p) => {
+        const g = arc(p.x / d);
+        return { lat: g.lat, lon: g.lon, alt: p.los - p.bulge };
+      };
+      for (let i = 0; i < pr.points.length; i += pas) {
+        const p = pr.points[i];
+        const c = centre(p);
+        z.haut.push([c.lat, c.lon, c.alt + p.r1]);
+        z.bas.push([c.lat, c.lon, c.alt - p.r1]);
+        z.bas60.push([c.lat, c.lon, c.alt - 0.6 * p.r1]);
+        const g = K.deplacer(c.lat, c.lon, az - 90, p.r1);
+        const dr = K.deplacer(c.lat, c.lon, az + 90, p.r1);
+        z.gauche.push([g.lat, g.lon, c.alt]);
+        z.droite.push([dr.lat, dr.lon, c.alt]);
+      }
+      // Dernier point toujours repris (extrémité B)
+      const fin = pr.points[pr.points.length - 1];
+      if ((pr.points.length - 1) % pas) {
+        const c = centre(fin);
+        for (const k of ['haut', 'bas', 'bas60']) z[k].push([c.lat, c.lon, c.alt]);
+        z.gauche.push([c.lat, c.lon, c.alt]);
+        z.droite.push([c.lat, c.lon, c.alt]);
+      }
+      // Sections circulaires (plan vertical perpendiculaire au trajet) aux huitièmes du bond
+      for (let k = 1; k < 8; k++) {
+        const cible = (d * k) / 8;
+        const p = pr.points.reduce((a, b) => (Math.abs(b.x - cible) < Math.abs(a.x - cible) ? b : a));
+        const c = centre(p);
+        const anneau = [];
+        for (let j = 0; j <= 24; j++) {
+          const t = (2 * Math.PI * j) / 24;
+          const lat = p.r1 * Math.cos(t);
+          const q = K.deplacer(c.lat, c.lon, az + 90, lat);
+          anneau.push([q.lat, q.lon, c.alt + p.r1 * Math.sin(t)]);
+        }
+        z.anneaux.push(anneau);
+      }
+      const w = pr.worst;
+      if (w && Number.isFinite(w.ratio)) {
+        const c = centre(w);
+        z.critique = {
+          lat: c.lat,
+          lon: c.lon,
+          solM: w.ground,
+          rayonM: c.alt,
+          infos: [
+            ['Distance depuis l’extrémité A', fmt(w.x, 2) + ' km'],
+            ['Dégagement', fmt(w.ratio * 100, 0) + ' % de F1 (rayon de F1 : ' + fmt(w.r1, 1) + ' m)'],
+            ['Sol', fmt(w.ground, 0) + ' m' + (w.obstacleName ? ' (' + w.obstacleName + ')' : '')],
+            ['Rayon radio', fmt(c.alt, 0) + ' m (courbure k = ' + fmt(pr.k, 2) + ')'],
+          ],
+        };
+      }
+      return z;
+    }
+    /** Secteurs des stations de base BLR : éventail à la hauteur de l'antenne, rayon = CPE la plus lointaine + 15 % (3 km sans CPE). */
+    function secteursBlr() {
+      const K = MBV.Kml;
+      const out = [];
+      for (const bts of etat.topo.nodes.filter((n) => n.type === 'blrBts')) {
+        const liens = etat.topo.links.filter((l) => l.medium === 'blr' && (l.a === bts.id || l.b === bts.id) && l.state);
+        const dMax = liens.reduce((m, l) => Math.max(m, num(l.state.distanceKm, 0)), 0);
+        const r = (dMax > 0 ? dMax * 1.15 : 3) * 1000;
+        const g = geoOf(bts);
+        const alt = groundOf(bts) + heightOf(bts);
+        const az = num(bts.props.azimuthDeg, 90);
+        const ouv = Math.min(360, Math.max(1, num(bts.props.sectorDeg, 90)));
+        const poly = ouv < 360 ? [[g.lat, g.lon, alt]] : [];
+        const n = Math.max(4, Math.ceil(ouv / 3));
+        for (let i = 0; i <= n; i++) {
+          const q = K.deplacer(g.lat, g.lon, az - ouv / 2 + (ouv * i) / n, r);
+          poly.push([q.lat, q.lon, alt]);
+        }
+        const statut = liens.length ? liens.map((l) => l.state.status).reduce((a, b) => worst(a, b), 'optimal') : 'optimal';
+        const band = RP.getBlrBand(bts.props.band);
+        out.push({ id: bts.id, nom: `Secteur ${bts.name}`, statut, polygone: poly, infos: [['Bande', band ? band.label || bts.props.band + ' GHz' : bts.props.band], ['Azimut', fmt(az, 0) + '°'], ['Ouverture', fmt(ouv, 0) + '°'], ['Terminaux (CPE)', String(liens.length)]] });
+      }
+      return out;
+    }
+    /** Pointage des antennes VSAT et des hubs vers un satellite géostationnaire (30 km de rayon tracés). */
+    function pointagesVsat() {
+      const K = MBV.Kml;
+      const out = [];
+      const L = 30000;
+      const rayon = (g, alt, az, el) => {
+        const pts = [];
+        for (let i = 0; i <= 10; i++) {
+          const s = (L * i) / 10;
+          const q = K.deplacer(g.lat, g.lon, az, s * Math.cos((el * Math.PI) / 180));
+          pts.push([q.lat, q.lon, alt + s * Math.sin((el * Math.PI) / 180)]);
+        }
+        return pts;
+      };
+      const vus = new Set();
+      for (const l of etat.topo.links) {
+        const st = l.state;
+        if (l.medium !== 'vsat' || !st || !st.sat) continue;
+        const gs = satGeometryFor(st.sat);
+        if (gs.orbit !== 'GEO') continue;
+        const stations = st.role === 'hub' ? [st.hub] : [nodeById(l.a === st.sat.id ? l.b : l.a)];
+        for (const n of stations) {
+          if (!n || vus.has(n.id)) continue;
+          vus.add(n.id);
+          const g = geoOf(n);
+          const ideal = SP.geoLookAngles(g.lat, g.lon, gs.lon);
+          if (!ideal || ideal.elevation <= 0) continue;
+          const err = st.role === 'remote' && st.errors ? st.errors : { azErr: 0, elErr: 0 };
+          const az = ideal.azimuth + err.azErr;
+          const el = Math.max(0, ideal.elevation + err.elErr);
+          const alt = groundOf(n) + Math.max(2, heightOf(n));
+          const ecart = Math.abs(err.azErr) > 0.05 || Math.abs(err.elErr) > 0.05;
+          out.push({
+            nom: `Pointage ${n.name}`,
+            statut: st.status,
+            sites: [n],
+            points: rayon(g, alt, az, el),
+            ideal: ecart ? rayon(g, alt, ideal.azimuth, ideal.elevation) : null,
+            infos: [
+              ['Satellite', `${st.sat.name} (${fmt(Math.abs(gs.lon), 1)}° ${gs.lon < 0 ? 'W' : 'E'}, bande ${gs.band})`],
+              ['Azimut réglé', fmt(az, 1) + '°' + (ecart ? ` (satellite : ${fmt(ideal.azimuth, 1)}°)` : '')],
+              ['Élévation réglée', fmt(el, 1) + '°' + (ecart ? ` (satellite : ${fmt(ideal.elevation, 1)}°)` : '')],
+              ['Polarisation (skew)', fmt(ideal.skew, 1) + '°'],
+            ],
+          });
+        }
+      }
+      return out;
+    }
+    /**
      * Bonds FH auxquels un relevé de terrain peut être rattaché : [{ id, nom, a, b }]
      * (a, b : noms des sites des extrémités A et B du calcul ; sens 'ab' = reçu en b).
      */
@@ -1827,7 +2047,7 @@
       return '';
     }
 
-    return { worst, rain, climate, interferenceOn, angDiff, HALF_TXT, oppHalf, resolveHalves, endName, interferenceAt, failed, PN, hw, deadHw, cableCut, isDead, faultOf, isHidden, revealedIssue, ifCablesOf, endDead, hiddenPointDb, downState, lowerMod, fhEnd, computeFh, computeBlr, recetteCfg, recetteOn, hash32, recU, recetteDelta, recetteVsat, linkName, vsatChain, satGeometryFor, computeSatellite, constellationOf, satHist, trackServing, clockTxt, isD2dTerm, d2dProfileOf, d2dDefaultSats, d2dConstellation, d2dMoving, d2dTermParams, ntnChip, reachUp, coreFrom, d2dCut, dirCap, computeFeeders, d2dSatGeometry, d2dBudget, computeD2d, coreThreshold, rateTxt, fhRadioEnd, fhLinkOfNode, faultCtx, healthSignature, worse, tirerPannes, recetteRows, recetteVerdict, recetteTol, bondsMesurables, calculReleve, comparaisonMesures, emetteursMesurables, predirePoint, comparaisonParcours, recalageDe, recalagesEmetteur, journalCalc, comparaisonJournal, computeWired, computeAll, logLinkChanges, modOf, profilRapide };
+    return { worst, rain, climate, interferenceOn, angDiff, HALF_TXT, oppHalf, resolveHalves, endName, interferenceAt, failed, PN, hw, deadHw, cableCut, isDead, faultOf, isHidden, revealedIssue, ifCablesOf, endDead, hiddenPointDb, downState, lowerMod, fhEnd, computeFh, computeBlr, recetteCfg, recetteOn, hash32, recU, recetteDelta, recetteVsat, linkName, vsatChain, satGeometryFor, computeSatellite, constellationOf, satHist, trackServing, clockTxt, isD2dTerm, d2dProfileOf, d2dDefaultSats, d2dConstellation, d2dMoving, d2dTermParams, ntnChip, reachUp, coreFrom, d2dCut, dirCap, computeFeeders, d2dSatGeometry, d2dBudget, computeD2d, coreThreshold, rateTxt, fhRadioEnd, fhLinkOfNode, faultCtx, healthSignature, worse, tirerPannes, recetteRows, recetteVerdict, recetteTol, bondsMesurables, calculReleve, comparaisonMesures, emetteursMesurables, predirePoint, comparaisonParcours, recalageDe, recalagesEmetteur, journalCalc, comparaisonJournal, computeWired, computeAll, logLinkChanges, modOf, profilRapide, donneesKml };
   }
 
   /** État minimal d'un projet, pour un calcul sans interface. */
@@ -1859,6 +2079,24 @@
     const mot = creer(etat, MBV.Projet.modele(etat));
     mot.computeAll();
     return { topo, liaisons: topo.links.map((l) => ({ id: l.id, nom: mot.linkName(l), medium: l.medium, etat: l.state })), reseau: etat.analyse, recette: mot.recetteRows(), mesures: mot.comparaisonMesures(), parcours: ((topo.mesures && topo.mesures.parcours) || []).map((p) => ({ parcours: p, comparaison: mot.comparaisonParcours(p) })), journaux: ((topo.mesures && topo.mesures.journaux) || []).map((j) => ({ journal: j, analyse: mot.comparaisonJournal(j) })), bonds: mot.bondsMesurables(), emetteurs: mot.emetteursMesurables(), recalages: mot.emetteursMesurables().filter((e) => ((topo.mesures && topo.mesures.parcours) || []).some((p) => p.emetteur === e.id)).map((e) => ({ emetteur: e, possibles: mot.recalagesEmetteur(e.id), retenu: ((topo.mesures && topo.mesures.recalages) || []).find((r) => r.emetteur === e.id) || null })), evenements: etat.evenements, ignores, avertissements };
+  }
+
+  /**
+   * Export Google Earth d'un projet complet, sans interface (le projet reçu n'est pas modifié).
+   * opts : telQueConcu (pannes réparées, coupures et dépointages retirés, ciel clair), pluieMmH, t,
+   * fresnel (éléments 3D, par défaut), etiquettes (noms des sites, par défaut), date.
+   * @returns {{ donnees: object, texte: string }} données de kml.js et fichier KML
+   */
+  function exporterKml(projet, opts = {}) {
+    const j = opts.telQueConcu ? telQueConcu(projet) : JSON.parse(JSON.stringify(projet));
+    const { topo } = MBV.Projet.lire(j);
+    if (Number.isFinite(opts.pluieMmH) && !opts.telQueConcu) topo.settings.rainMmH = opts.pluieMmH;
+    const etat = nouvelEtat(topo, opts);
+    const mot = creer(etat, MBV.Projet.modele(etat));
+    mot.computeAll();
+    const donnees = Object.assign(mot.donneesKml({ fresnel: opts.fresnel }), { etiquettes: opts.etiquettes !== false, date: opts.date || '' });
+    if (opts.telQueConcu) donnees.description = 'Réseau tel que conçu (sans panne, coupure ni dépointage, ciel clair).';
+    return { donnees, texte: MBV.Kml.ecrire(donnees) };
   }
 
   /* ------------------------------------------------------------------
@@ -2055,5 +2293,5 @@
     return out;
   }
 
-  MBV.Moteur = { TOLERANCE_VERIF, comparerResultats, verifierProjet, chercherEmpreinte, VERSION, METHODES, METHODES_UIT, methodes, rhoP836, C_KM_MS, STATUS_RANK, RECETTE_TOL, RECETTE_ECART_MAX, D2D_MEDIA, creer, nouvelEtat, calculer, telQueConcu, normaliser, resultatsRevision, figerRevision, etatRevisions, empreinteProjet, verdictRecette: recetteVerdict };
+  MBV.Moteur = { TOLERANCE_VERIF, comparerResultats, verifierProjet, chercherEmpreinte, VERSION, METHODES, METHODES_UIT, methodes, rhoP836, C_KM_MS, STATUS_RANK, RECETTE_TOL, RECETTE_ECART_MAX, D2D_MEDIA, creer, nouvelEtat, calculer, exporterKml, telQueConcu, normaliser, resultatsRevision, figerRevision, etatRevisions, empreinteProjet, verdictRecette: recetteVerdict };
 })(typeof window !== 'undefined' ? window : globalThis);

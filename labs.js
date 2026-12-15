@@ -3262,6 +3262,7 @@
       'Juger la visibilité d’un trajet par un profil rapide avant de construire une liaison.',
       'Choisir l’emplacement d’un relais parmi plusieurs candidats et le justifier.',
       'Produire une carte du réseau avec sa légende et ses sources pour un dossier.',
+      'Contrôler le réseau en 3D dans Google Earth (facultatif).',
     ],
     releves: [
       ['Coordonnées UTM de Port-Ouest et de Bourg-Est', 'm'],
@@ -3335,6 +3336,15 @@
           const okF = fl.length > 0 && fl.every((x) => x.status === 'ok');
           const png = !!api.stats().carte_png;
           return { ok: okF && png, msg: `Trafic de l’agence : ${okF ? 'OK' : 'interrompu'} · carte ${png ? 'exportée' : 'à exporter (bouton carte)'}${okF && png ? ' ✔' : ''}` };
+        },
+      },
+      {
+        title: 'Facultatif : le réseau dans Google Earth',
+        html: '<p>Cliquez sur le bouton <b>Google Earth</b> (globe, à droite du bouton carte), gardez les zones de Fresnel cochées et exportez. Ouvrez le fichier KMZ dans Google Earth (web : Projets → Ouvrir → Importer un fichier KML ; ou Google Earth Pro), puis cochez le dossier <b>Zones de Fresnel</b>. Cliquez sur un bond et sur le <b>point critique</b>.</p><p class="small-muted">Cette étape demande Google Earth sur un poste connecté. Le simulateur vérifie seulement que le fichier a été exporté.</p>',
+        question: 'Que voit-on à l’emplacement de l’île dans Google Earth ? Quels éléments du fichier permettraient de vérifier un vrai projet sur le terrain ?',
+        check: (api) => {
+          const n = api.stats().google_earth || 0;
+          return { ok: n >= 1, msg: n ? 'Fichier Google Earth exporté ✔' : 'Exportez le réseau pour Google Earth (bouton globe).' };
         },
       },
     ],

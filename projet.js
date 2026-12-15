@@ -423,6 +423,11 @@
       const nomM = /<name>([\s\S]*?)<\/name>/i.exec(p);
       const nom = nomM ? texteXml(nomM[1]).trim() : '';
       const pt = /<Point\b[^>]*>([\s\S]*?)<\/Point>/i.exec(p);
+      // Élément d'un export du simulateur qui n'est pas un site (liaison, zone de Fresnel, point critique…) : ignoré sans message
+      if (/<Data\b[^>]*name\s*=\s*["']mbv["'][^>]*>/i.test(p)) {
+        n--;
+        continue;
+      }
       if (!pt) {
         ignores.push(`Repère ${n} (« ${nom || 'sans nom'} ») : ligne ou polygone, ignoré (un site est un point).`);
         lignes.push(null);
