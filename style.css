@@ -1107,6 +1107,13 @@ body:not([data-mode='diag']) .diag-only {
   stroke: rgba(251, 191, 36, 0.55);
   stroke-width: 1.2;
 }
+.mimo-faisceau { stroke-width: 1; pointer-events: none; }
+.mimo-faisceau.g0 { fill: rgba(37, 140, 242, 0.16); stroke: rgba(37, 140, 242, 0.7); }
+.mimo-faisceau.g1 { fill: rgba(237, 115, 25, 0.16); stroke: rgba(237, 115, 25, 0.7); }
+.mimo-faisceau.g2 { fill: rgba(153, 77, 217, 0.16); stroke: rgba(153, 77, 217, 0.7); }
+.mimo-faisceau.g3 { fill: rgba(25, 179, 140, 0.16); stroke: rgba(25, 179, 140, 0.7); }
+.mimo-faisceau.gx { fill: rgba(148, 163, 184, 0.14); stroke: rgba(148, 163, 184, 0.6); }
+.sector-wedge.panneau-actif { stroke-dasharray: 4 4; }
 .sector-wedge {
   fill: rgba(52, 211, 153, 0.08);
   stroke: rgba(52, 211, 153, 0.35);
@@ -4176,4 +4183,64 @@ figure.f-fig figcaption {
 }
 .v3d-down {
   color: #f87171;
+}
+
+/* Antennes actives Massive MIMO : fenêtre de consultation du diagramme */
+.modal-box.modal-small:has(.mnt.mimo) {
+  max-width: 980px;
+}
+.mimo .mimo-ligne {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: flex-end;
+  margin: 4px 0;
+}
+.mimo .mimo-ligne .field {
+  margin: 0;
+}
+.mimo .mimo-ligne input[type='number'] {
+  width: 6em;
+}
+.mimo .mimo-ligne input[type='range'] {
+  width: 160px;
+  vertical-align: middle;
+}
+.mimo .t-ok { color: var(--t-ok); }
+.mimo .t-warn { color: var(--t-warn); }
+.mimo .t-err { color: var(--t-err); }
+.mimo-graphes {
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 8px 0;
+}
+.mimo-graphe .mimo-titre { font-size: 10px; font-weight: 600; fill: #334155; }
+.mimo-graphe .mimo-diag { stroke: #0e7490; stroke-width: 1.6; }
+.mimo-graphe .mimo-ssb { stroke: #d97706; stroke-width: 1.2; stroke-dasharray: 5 3; }
+.mimo-graphe .mimo-code { stroke: #7c3aed; stroke-width: 1.2; stroke-dasharray: 2 2; }
+.mimo-graphe .mimo-vise { stroke: #16a34a; stroke-width: 1.2; stroke-dasharray: 4 3; }
+.mimo-graphe .mimo-maxi { stroke: #dc2626; stroke-width: 1.2; }
+.emf .emf-public { fill: rgba(234, 88, 12, 0.18); stroke: #ea580c; stroke-width: 1.4; }
+.emf .emf-trav { fill: rgba(220, 38, 38, 0.3); stroke: #dc2626; stroke-width: 1.4; }
+.emf .emf-boite { fill: none; stroke: #ea580c; stroke-width: 1; stroke-dasharray: 4 3; }
+.emf .emf-panneau { fill: #334155; }
+.emf .emf-l-pub { fill: #ea580c; font-weight: 600; }
+.emf .emf-l-trav { fill: #dc2626; font-weight: 600; }
+.mimo-legende .mimo-l {
+  display: inline-block;
+  width: 22px;
+  border-top: 2px solid;
+  vertical-align: middle;
+}
+.mimo-l-diag { border-color: #0e7490; }
+.mimo-l-ssb { border-top-style: dashed !important; border-color: #d97706; }
+.mimo-l-code { border-top-style: dotted !important; border-color: #7c3aed; }
+.mimo-l-vise { border-top-style: dashed !important; border-color: #16a34a; }
+.mimo-l-maxi { border-color: #dc2626; }
+.mimo-table td:first-child {
+  white-space: nowrap;
+}
+.mimo .level-switch .small-muted {
+  display: none;
 }

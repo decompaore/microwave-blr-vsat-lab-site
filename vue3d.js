@@ -466,6 +466,8 @@
    * @returns {{ opaques: [géométrie], transparents: [{ geo, alpha }], etiquettes: [{ texte, p }],
    *   cliquables: [{ genre, id, nom, statut, etat, infos, points }], rayonM }}
    */
+  /** Couleurs des groupes MU-MIMO (vue 3D ; les mêmes que le canevas). */
+  const COULEURS_GROUPE = [[0.15, 0.55, 0.95], [0.93, 0.45, 0.1], [0.6, 0.3, 0.85], [0.1, 0.7, 0.55]];
   function scene(d, m, o = {}) {
     const vs = (q) => m.versScene(q[0], q[1], q[2]);
     const L = m.coteM;
@@ -516,6 +518,14 @@
         voiles.push({ lots: V, alpha: 0.28 });
         cliquables.push({ genre: 'secteur', id: x.id, nom: x.nom, statut: x.statut, infos: x.infos, points: poly });
       }
+      // Faisceaux des antennes actives : couleur du groupe MU-MIMO (gris : un terminal à la fois)
+      for (const x of d.faisceaux || []) {
+        const poly = x.polygone.map(vs);
+        const V = new Lots();
+        eventail(V, poly[0], poly.slice(1), x.groupe === null || x.groupe === undefined ? [0.75, 0.78, 0.82] : COULEURS_GROUPE[x.groupe % COULEURS_GROUPE.length]);
+        voiles.push({ lots: V, alpha: 0.35 });
+        cliquables.push({ genre: 'faisceau', id: x.id, nom: x.nom, statut: x.statut, infos: x.infos, points: poly });
+      }
       for (const p of d.pointages || []) {
         const pts = p.points.map(vs);
         tube(opaques, pts, 0.8 * rLien, couleurEtat(p.statut), 6);
@@ -556,7 +566,7 @@
   function choisir(cliquables, mvp, W, H, x, y, tol = 8) {
     let meilleur = null;
     let dMin = tol;
-    const priorite = { site: 0, critique: 0, liaison: 1, pointage: 1, secteur: 2 };
+    const priorite = { site: 0, critique: 0, liaison: 1, pointage: 1, secteur: 2, faisceau: 2 };
     for (const c of cliquables) {
       const pr = c.points.map((p) => projeter(mvp, p, W, H));
       let d = Infinity;

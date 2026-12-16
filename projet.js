@@ -536,7 +536,7 @@
   }
 
   const FORMAT = 'mbv-lab';
-  const VERSION = 8; // version du format de fichier (augmentée quand une migration devient nécessaire)
+  const VERSION = 9; // version du format de fichier (augmentée quand une migration devient nécessaire)
 
   /** Projet → objet enregistrable en JSON (historique, session, examen). */
   function ecrire(topo) {
@@ -622,6 +622,8 @@
     6: (j) => j,
     // Version 8 : révisions figées du projet (« revisions ») ; absentes = aucune, résultats inchangés
     7: (j) => j,
+    // Version 9 : antennes actives Massive MIMO des gNodeB et BTS BLR (props.antenne…) ; absentes = antenne passive, résultats inchangés
+    8: (j) => j,
   };
   const RELIEFS = ['dessine', 'reel'];
   const MODELES = ['pedagogique', 'uit'];
@@ -630,6 +632,32 @@
     let j = json;
     for (let v = json.version === undefined ? VERSION : json.version; v < VERSION; v++) j = Object.assign({}, MIGRATIONS[v](j), { version: v + 1 });
     return j;
+  }
+
+  /** Antennes actives (Massive MIMO) : équipements concernés, identifiants admis et bornes des réglages. */
+  const TYPES_ANTENNE_ACTIVE = ['gnodeb', 'blrBts'];
+  const ANTENNES_ACTIVES = ['passive', '8T8R', '32T32R', '64T64R', 'mmw-384'];
+  const BORNES_ANTENNE = { inclinaisonElecDeg: [-15, 30], inclinaisonMecaDeg: [-15, 30], puissanceW: [0.01, 1000], azimuthDeg: [0, 360], nrCanalMHz: [20, 400], couchesMax: [1, 64], pilotesCellules: [0, 6], pilotesEcartDb: [0, 40], facteurPuissance: [0.05, 1] };
+  const PRECODAGES_ADMIS = ['zf', 'mrt', 'aucun'];
+  /** Contrôle des réglages d'antenne active : valeur illisible retirée (antenne passive ou valeur de la configuration). */
+  function controlerAntenne(n, avertissements) {
+    const p = n.props;
+    const nom = n.name || CATALOG[n.type].label;
+    if (p.antenne !== undefined && (!TYPES_ANTENNE_ACTIVE.includes(n.type) || !ANTENNES_ACTIVES.includes(p.antenne))) {
+      delete p.antenne;
+      avertissements.push(`« ${nom} » : antenne illisible, antenne passive rétablie.`);
+    }
+    if (p.muMimo !== undefined && !PRECODAGES_ADMIS.includes(p.muMimo)) {
+      delete p.muMimo;
+      avertissements.push(`« ${nom} » : précodage MU-MIMO illisible, ZF rétabli.`);
+    }
+    for (const [k, [a, b]] of Object.entries(BORNES_ANTENNE)) {
+      if (p[k] === undefined || (k === 'azimuthDeg' && n.type !== 'gnodeb')) continue;
+      const v = Number(p[k]);
+      if ((typeof p[k] === 'number' || typeof p[k] === 'string') && p[k] !== '' && Number.isFinite(v) && v >= a && v <= b) continue;
+      delete p[k];
+      avertissements.push(`« ${nom} » : réglage d’antenne illisible (${k}), valeur par défaut rétablie.`);
+    }
   }
 
   /** Remet à leur valeur par défaut les nombres illisibles d'un équipement. */
@@ -717,6 +745,7 @@
       if (![raw.x, raw.y].every((v) => v !== null && Number.isFinite(Number(v)))) avertissements.push(`« ${raw.name || CATALOG[raw.type].label} » : position illisible.`);
       const n = M.ensureDefaults({ id: raw.id || U.uid('n'), type: raw.type, name: raw.name, x: num(raw.x), y: num(raw.y), props: JSON.parse(JSON.stringify(raw.props || {})) });
       reparerNombres(n, avertissements);
+      if (TYPES_ANTENNE_ACTIVE.includes(n.type)) controlerAntenne(n, avertissements);
       topo.nodes.push(n);
       byKey.set(n.id, n);
       if (n.name) byKey.set(n.name, n);
@@ -1338,7 +1367,7 @@
   /** Réglages sans effet sur l'étude (affichage, état du moment) : ignorés par la comparaison. */
   const REGLAGES_IGNORES = ['rainMmH', 'fond', 'labId', 'projet']; // « projet » : informations du dossier (nom, client, sections), sans effet sur l'étude
   const LIBELLES = {
-    heightM: 'hauteur (m)', groundM: 'altitude du sol (m)', txPowerDbm: 'puissance d’émission (dBm)', band: 'bande (GHz)', channelMHz: 'canal (MHz)', channelNo: 'n° de canal', diameterM: 'diamètre (m)', polarization: 'polarisation', maxMod: 'modulation maximale', acm: 'modulation adaptative', xpic: 'XPIC', config: 'configuration', azimuthDeg: 'azimut (°)', sectorDeg: 'secteur (°)', catalogueId: 'antenne du catalogue', radioId: 'fiche radio', lat: 'latitude', lon: 'longitude', coordMode: 'position', siteId: 'site', ip: 'adresse IP', vlan: 'VLAN', floors: 'étages', widthKm: 'emprise (km)', kind: 'nature', orbit: 'orbite', bucW: 'BUC (W)', nfDb: 'facteur de bruit (dB)',
+    heightM: 'hauteur (m)', groundM: 'altitude du sol (m)', txPowerDbm: 'puissance d’émission (dBm)', band: 'bande (GHz)', channelMHz: 'canal (MHz)', channelNo: 'n° de canal', diameterM: 'diamètre (m)', polarization: 'polarisation', maxMod: 'modulation maximale', acm: 'modulation adaptative', xpic: 'XPIC', config: 'configuration', azimuthDeg: 'azimut (°)', sectorDeg: 'secteur (°)', catalogueId: 'antenne du catalogue', radioId: 'fiche radio', antenne: 'antenne (passive ou active)', inclinaisonElecDeg: 'inclinaison électrique (°)', inclinaisonMecaDeg: 'inclinaison mécanique (°)', puissanceW: 'puissance totale (W)', nrCanalMHz: 'canal NR (MHz)', muMimo: 'précodage MU-MIMO', couchesMax: 'couches MU-MIMO simultanées', pilotesCellules: 'cellules voisines sur les mêmes pilotes', pilotesEcartDb: 'écart des pilotes voisins (dB)', facteurPuissance: 'facteur de puissance réelle (exposition)', lat: 'latitude', lon: 'longitude', coordMode: 'position', siteId: 'site', ip: 'adresse IP', vlan: 'VLAN', floors: 'étages', widthKm: 'emprise (km)', kind: 'nature', orbit: 'orbite', bucW: 'BUC (W)', nfDb: 'facteur de bruit (dB)',
     title: 'titre', scaleKm: 'échelle (km par carreau)', refLat: 'origine (lat.)', refLon: 'origine (long.)', relief: 'relief du terrain', modeles: 'modèles de propagation', modeleRecale: 'modèles recalés', climate: 'climat', recette: 'recette', projet: 'informations du dossier', sansEquipements: 'fichier sans équipements',
   };
   const valTxt = (v) => {
@@ -1413,5 +1442,5 @@
     return lignes.length > max ? lignes.slice(0, max).concat(`… et ${lignes.length - max} autre(s) modification(s).`) : lignes;
   }
 
-  MBV.Projet = { lireClePublique, memeNomPersonne, lireEmpreinteSaisie, ALG_SIGNATURE, enBase64, deBase64, clePublique, idCle, signatureLisible, messageVisa, signerDernierVisa, verifierVisa, verifierRevision, sha256, canonique, CHAMPS_SCELLES, empreinteRevision, empreinteVisee, revisionIntacte, empreinteTxt, ROLES, ROLE_LIBELLE, STATUT_LIBELLE, statutRevision, roleSuivant, viserRevision, REVISIONS_MAX, indiceSuivant, lireRevisions, differences, texteDifferences, GRID, HORIZON_Y, GROUND_MIN_Y, ORBIT_Y, REF, TOWER_MIN_M, TOWER_MAX_M, SITE_TYPES, MOUNTABLE, D2D_TERMINALS, ENDPOINT_TYPES, RADIO_MEDIA, CATALOG, MEDIUM_LABEL, CLS_LABEL, RELIEFS, MODELES, WGS84, geodesique, utm, utmVersGeo, texteUtm, texteCoord, lireAngle, angleDms, lireSitesCsv, lireSitesTableau, lireSitesKml, lireSitesXlsx, lireTableauCsv, lireTableauXlsx, num, FORMAT, VERSION, emptyTopology, lire, ecrire, enregistrer, ouvrir, migrer, modele };
+  MBV.Projet = { lireClePublique, memeNomPersonne, lireEmpreinteSaisie, ALG_SIGNATURE, enBase64, deBase64, clePublique, idCle, signatureLisible, messageVisa, signerDernierVisa, verifierVisa, verifierRevision, sha256, canonique, CHAMPS_SCELLES, empreinteRevision, empreinteVisee, revisionIntacte, empreinteTxt, ROLES, ROLE_LIBELLE, STATUT_LIBELLE, statutRevision, roleSuivant, viserRevision, REVISIONS_MAX, indiceSuivant, lireRevisions, differences, texteDifferences, GRID, HORIZON_Y, GROUND_MIN_Y, ORBIT_Y, REF, TOWER_MIN_M, TOWER_MAX_M, SITE_TYPES, MOUNTABLE, D2D_TERMINALS, ENDPOINT_TYPES, RADIO_MEDIA, CATALOG, MEDIUM_LABEL, CLS_LABEL, RELIEFS, MODELES, WGS84, geodesique, utm, utmVersGeo, texteUtm, texteCoord, lireAngle, angleDms, lireSitesCsv, lireSitesTableau, lireSitesKml, lireSitesXlsx, lireTableauCsv, lireTableauXlsx, num, TYPES_ANTENNE_ACTIVE, ANTENNES_ACTIVES, BORNES_ANTENNE, FORMAT, VERSION, emptyTopology, lire, ecrire, enregistrer, ouvrir, migrer, modele };
 })(typeof window !== 'undefined' ? window : globalThis);

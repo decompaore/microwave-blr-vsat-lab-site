@@ -54,7 +54,12 @@
     repoint: { label: 'Repointer l’antenne', verb: 'repointé' },
     branch: { label: 'Refaire le branchement (connecteurs, guide d’onde)', verb: 'branchement refait' },
     cable: { label: 'Reprendre le câble (connecteurs, continuité)', verb: 'câble repris' },
+    calibrate: { label: 'Recalibrer le panneau actif (voies d’émission et de réception)', verb: 'panneau recalibré' },
   };
+  /** Interventions ajoutées sur une station à antenne active (Massive MIMO). */
+  const INTERVENTIONS_ACTIVES = ['repoint', 'calibrate'];
+  const ACTIVES = ['gnodeb', 'blrBts'];
+  const estActive = (o) => !!o && ACTIVES.includes(o.type) && !!o.props && !!o.props.antenne && o.props.antenne !== 'passive';
   /** Interventions proposées selon le type d'équipement ou de câble. */
   const INTERVENTIONS_BY_TYPE = {
     odu: ['replace', 'branch'],
@@ -171,6 +176,54 @@
       can: (o, ctx) => ctx.feedersOf(o).length > 0,
       make: (o, ctx, rnd) => ({ meta: { lossDb: Math.round(between(rnd, 14, 20)) } }),
       effect: (f) => ({ extraLossDb: f.meta.lossDb }),
+    },
+    /* ---------- Antennes actives (Massive MIMO) ---------- */
+    'aau-voies-hs': {
+      kind: 'hw',
+      label: 'Carte radio du panneau actif hors service (une partie des voies TRX éteintes)',
+      targets: ACTIVES,
+      fix: 'replace',
+      can: (o, ctx) => estActive(o) && ctx.mimoNumerique(o) && ctx.terminauxDe(o) > 0,
+      // 25 à 40 % des ports (un bloc de ports voisins : une carte radio sert des voies adjacentes)
+      make: (o, ctx, rnd) => {
+        const n = ctx.mimoPorts(o);
+        const k = Math.max(1, Math.round(n * between(rnd, 0.25, 0.4)));
+        const d = Math.floor(rnd() * n);
+        return { meta: { ports: Array.from({ length: k }, (_, i) => (d + i) % n).sort((a, b) => a - b) } };
+      },
+      effect: (f) => ({ trxHs: f.meta.ports.slice() }),
+    },
+    'aau-calibration': {
+      kind: 'hw',
+      label: 'Panneau actif décalibré (phases des voies d’émission dérivées : réciprocité faussée)',
+      targets: ACTIVES,
+      fix: 'calibrate',
+      can: (o, ctx) => estActive(o) && ctx.mimoNumerique(o) && ctx.terminauxDe(o) > 0,
+      // Erreur de phase de chaque voie d'émission, écart-type 35 à 60°
+      make: (o, ctx, rnd) => {
+        const n = ctx.mimoPorts(o);
+        const sigma = between(rnd, 35, 60);
+        const gauss = () => Math.sqrt(-2 * Math.log(Math.max(rnd(), 1e-12))) * Math.cos(2 * Math.PI * rnd());
+        return { meta: { sigmaDeg: +sigma.toFixed(1), phasesDeg: Array.from({ length: n }, () => +(gauss() * sigma).toFixed(1)) } };
+      },
+      effect: (f) => ({ phasesDeg: f.meta.phasesDeg.slice() }),
+    },
+    'aau-inclinaison': {
+      kind: 'hw',
+      label: 'Support du panneau actif desserré (inclinaison mécanique déréglée de 5 à 9°)',
+      targets: ACTIVES,
+      fix: 'repoint',
+      can: (o, ctx) => estActive(o) && ctx.terminauxDe(o) > 0,
+      make: (o, ctx, rnd) => ({ meta: { tiltErrDeg: +(pick(rnd, [-1, 1]) * between(rnd, 5, 9)).toFixed(1) } }),
+      effect: (f) => ({ tiltErrDeg: f.meta.tiltErrDeg }),
+    },
+    'mu-mimo-coupe': {
+      kind: 'cfg',
+      label: 'MU-MIMO désactivé dans la configuration de la station (un terminal à la fois)',
+      targets: ACTIVES,
+      can: (o, ctx) => estActive(o) && ctx.mimoNumerique(o) && ctx.terminauxDe(o) >= 2 && o.props.muMimo !== 'aucun',
+      make: () => ({ patch: { muMimo: 'aucun' } }),
+      fixed: (o) => o.props.muMimo !== 'aucun',
     },
     'terminal-hs': { kind: 'hw', label: 'Terminal mobile hors service (carte radio)', targets: D2D_TERMS, fix: 'replace', effect: { dead: true }, can: (o, ctx) => ctx.accessLinksOf(o).length > 0 },
     'antenne-toit': {
@@ -397,7 +450,9 @@
   }
   /** Interventions proposées sur un objet. */
   function interventionsFor(o) {
-    return (INTERVENTIONS_BY_TYPE[typeKey(o)] || []).map((id) => Object.assign({ id }, INTERVENTIONS[id]));
+    const ids = (INTERVENTIONS_BY_TYPE[typeKey(o)] || []).slice();
+    if (estActive(o)) for (const id of INTERVENTIONS_ACTIVES) if (!ids.includes(id)) ids.push(id);
+    return ids.map((id) => Object.assign({ id }, INTERVENTIONS[id]));
   }
   /**
    * Intervention de l'élève : répare la panne matérielle si l'action est la bonne.

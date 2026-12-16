@@ -591,7 +591,7 @@
         {
           id: 's7e2',
           title: 'Facteur de mérite d’un smartphone (Licence)',
-          statement: '<p>Un smartphone a une antenne de <b>0 dBi</b> qui voit la Terre à <b>290 K</b> et un récepteur de facteur de bruit <b>NF = 7 dB</b>. Calculez la température de bruit du système, le G/T, puis la puissance de bruit sur <b>4,5 MHz</b> (25 blocs de ressources) en dBm.</p><div class="formula">T = T_ant + 290·(10^(NF/10) − 1)      G/T = G − 10·log T      N = k + 10·log T + 10·log B   (k = −228,6 dBW/K/Hz)</div>',
+          statement: '<p>Un smartphone a une antenne de <b>0 dBi</b> qui voit la Terre à <b>290 K</b> et un récepteur de <b>NF = 7 dB</b>. Calculez la température de bruit du système, le G/T, puis le bruit sur <b>4,5 MHz</b> (25 blocs de ressources) en dBm.</p><div class="formula">T = T_ant + 290·(10^(NF/10) − 1)      G/T = G − 10·log T      N = k + 10·log T + 10·log B   (k = −228,6 dBW/K/Hz)</div>',
           fields: [
             { label: 'T système', unit: 'K', answer: t2, tol: 3 },
             { label: 'G/T', unit: 'dB/K', answer: gt2, tol: 0.05 },
@@ -626,7 +626,7 @@
         {
           id: 's7e5',
           title: 'Autonomie d’un capteur IoT par satellite',
-          statement: '<p>À chaque message, un capteur NB-IoT NTN fait un point GNSS de <b>5 s à 25 mA</b>, reçoit pendant <b>1,5 s à 50 mA</b> et émet pendant <b>0,5 s à 230 mA</b>. Il envoie <b>10 messages par jour</b> et consomme <b>3 µA</b> en veille. Calculez la charge par message, le courant moyen et l’autonomie d’une pile de <b>3 600 mAh</b> (on garde 20 % de marge).</p><div class="formula">Q = Σ I·t      I_moy = Q × messages / 86 400 + I_veille      Autonomie = 0,8 × C / I_moy</div>',
+          statement: '<p>Par message, un capteur NB-IoT NTN fait un point GNSS (<b>5 s, 25 mA</b>), reçoit (<b>1,5 s, 50 mA</b>) et émet (<b>0,5 s, 230 mA</b>) ; <b>10 messages par jour</b>, veille <b>3 µA</b>. Calculez la charge par message, le courant moyen et l’autonomie d’une pile de <b>3 600 mAh</b> (marge de 20 %).</p><div class="formula">Q = Σ I·t      I_moy = Q × messages / 86 400 + I_veille      Autonomie = 0,8 × C / I_moy</div>',
           fields: [
             { label: 'Charge par message', unit: 'mA·s', answer: q5, tol: 1 },
             { label: 'Courant moyen', unit: 'µA', answer: i5 * 1000, tol: 0.5 },
@@ -639,7 +639,89 @@
     };
   })();
 
-  const SERIES = [S1, S2, S3, S4, S5, S6, S7];
+  /* ------------------------------------------------------------------
+   * SÉRIE 8 — Antennes actives Massive MIMO
+   * ------------------------------------------------------------------ */
+  const S8 = (() => {
+    // 1 : gain et PIRE d'un panneau 64T64R (96 éléments par polarisation, élément de 8 dBi, pertes 2 dB, 200 W)
+    const g1 = 8 + 10 * log10(96) - 2;
+    const pire1 = 10 * log10(200e3) + g1;
+    // 2 : ouverture horizontale d'un réseau de 8 colonnes au pas λ/2, dans l'axe puis à 40°
+    const o2 = ((0.886 / (8 * 0.5)) * 180) / Math.PI;
+    const o2b = o2 / Math.cos((40 * Math.PI) / 180);
+    // 3 : 16 voies éteintes sur 64
+    const p3 = 20 * log10(64 / 48);
+    // 4 : contamination des pilotes, L = 2, Δ = 10 dB, SNR = 20 dB
+    const c4 = 2 * Math.pow(10, -2);
+    const max4 = -10 * log10(c4);
+    const s4 = -10 * log10(Math.pow(10, -2) + c4);
+    // 5 : périmètre de sécurité (200 W, enveloppe 25,7 dBi, F = 0,7 × 0,25, ICNIRP 2020 à 3,5 GHz)
+    const G5 = Math.pow(10, 2.57);
+    const d5 = Math.sqrt((200 * 0.175 * G5) / (4 * Math.PI * 10));
+    const d5t = Math.sqrt((200 * 0.175 * G5) / (4 * Math.PI * 50));
+    return {
+      id: 's8',
+      num: 'S8',
+      title: 'Antennes actives Massive MIMO',
+      subtitle: 'Gain d’un panneau, ouverture d’un faisceau, voies éteintes, contamination des pilotes, périmètre de sécurité (Licence → Master)',
+      exercises: [
+        {
+          id: 's8e1',
+          title: 'Gain et PIRE d’un panneau 64T64R',
+          statement: '<p>Un panneau actif compte <b>96 éléments</b> par polarisation (12 rangées × 8 colonnes). Chaque élément a un gain de <b>8 dBi</b> ; les pertes d’alimentation et de couplage valent <b>2 dB</b>. Les émetteurs délivrent <b>200 W</b> au total. Calculez le gain du panneau dans l’axe, puis sa PIRE maximale.</p>',
+          fields: [
+            { label: 'Gain', unit: 'dBi', answer: g1, tol: 0.1 },
+            { label: 'PIRE', unit: 'dBm', answer: pire1, tol: 0.15 },
+          ],
+          hint: 'Un réseau de N éléments en phase gagne 10·log N sur un élément. PIRE = P (dBm) + G.',
+          correction: `<p>G = 8 + 10·log 96 − 2 = 8 + ${fmt(10 * log10(96), 2)} − 2 = <b>${fmt(g1, 1)} dBi</b>.</p><p>P = 200 W = 10·log(200 000 mW) = ${fmt(10 * log10(200e3), 1)} dBm → PIRE = ${fmt(10 * log10(200e3), 1)} + ${fmt(g1, 1)} = <b>${fmt(pire1, 1)} dBm</b> (≈ ${fmt(Math.pow(10, pire1 / 10) / 1e6, 0)} kW).</p><p class="small-muted">Les deux polarisations forment chacune le même faisceau : leurs puissances s’ajoutent dans la PIRE, pas dans le gain.</p>`,
+        },
+        {
+          id: 's8e2',
+          title: 'Ouverture d’un faisceau formé',
+          statement: '<p>Le même panneau a <b>8 colonnes</b> d’éléments espacées d’une <b>demi-longueur d’onde</b>. Calculez l’ouverture horizontale à 3 dB d’un faisceau pointé dans l’axe, puis d’un faisceau pointé à <b>40°</b> de l’axe.</p>',
+          fields: [
+            { label: 'Dans l’axe', unit: '°', answer: o2, tol: 0.2 },
+            { label: 'À 40°', unit: '°', answer: o2b, tol: 0.3 },
+          ],
+          hint: 'Réseau linéaire uniforme de N éléments au pas d (en λ) : θ3dB ≈ 0,886 / (N·d) radian ; dépointé de θ, l’ouverture est divisée par cos θ.',
+          correction: `<p>θ3dB = 0,886 / (8 × 0,5) = 0,2215 rad = <b>${fmt(o2, 1)}°</b>.</p><p>À 40° : ${fmt(o2, 1)} / cos 40° = <b>${fmt(o2b, 1)}°</b>. Vu du faisceau, le panneau paraît plus étroit (ouverture apparente N·d·cos θ) : le faisceau s’élargit et le gain baisse sur les bords du secteur.</p>`,
+        },
+        {
+          id: 's8e3',
+          title: 'Une carte radio en panne',
+          statement: '<p>Un panneau de <b>64 voies</b> d’émission perd une carte radio qui en alimente <b>16</b>. Les autres voies gardent leur puissance. De combien de dB baisse la PIRE dans l’axe du faisceau ?</p>',
+          fields: [{ label: 'Baisse', unit: 'dB', answer: p3, tol: 0.1 }],
+          hint: 'La puissance émise baisse dans le rapport N′/N, et le gain du réseau aussi : la PIRE varie comme (N′/N)².',
+          correction: `<p>Puissance : 10·log(64/48) = ${fmt(10 * log10(64 / 48), 2)} dB ; gain du réseau : ${fmt(10 * log10(64 / 48), 2)} dB de plus.</p><p>Baisse totale = 20·log(64/48) = <b>${fmt(p3, 2)} dB</b>. Les lobes secondaires remontent et le faisceau s’élargit. Sur le terrain : alarme matérielle, niveau mesuré inférieur au niveau calculé pour tous les terminaux du panneau.</p>`,
+        },
+        {
+          id: 's8e4',
+          title: 'Contamination des pilotes',
+          statement: '<p>En MU-MIMO avec précodage ZF, un terminal a un SNR de <b>20 dB</b> et aucun brouillage entre faisceaux. <b>Deux</b> cellules voisines réutilisent sa séquence de pilote ; leurs terminaux sont reçus <b>10 dB</b> plus faibles. Calculez le plafond de SINR, puis le SINR du terminal.</p>',
+          fields: [
+            { label: 'Plafond', unit: 'dB', answer: max4, tol: 0.1 },
+            { label: 'SINR', unit: 'dB', answer: s4, tol: 0.1 },
+          ],
+          hint: 'c = L·10^(−2Δ/10) ; plafond = 1/c ; 1/SINR = 1/SNR + c (en rapports, pas en dB).',
+          correction: `<p>c = 2 × 10^(−2) = ${fmt(c4, 3)} → plafond = −10·log(${fmt(c4, 3)}) = <b>${fmt(max4, 1)} dB</b>.</p><p>1/SINR = 10^(−2) + ${fmt(c4, 3)} = ${fmt(Math.pow(10, -2) + c4, 3)} → SINR = <b>${fmt(s4, 1)} dB</b>. Augmenter le nombre d’antennes ne change rien : le brouillage des pilotes est formé comme le signal. Il faut un plan de réutilisation des séquences.</p>`,
+        },
+        {
+          id: 's8e5',
+          title: 'Périmètre de sécurité',
+          statement: '<p>Une gNodeB 64T64R émet <b>200 W</b> ; l’enveloppe de ses faisceaux atteint <b>25,7 dBi</b>. Elle est en TDD (70 % du temps en émission) avec un facteur de puissance réelle de <b>0,25</b> (IEC 62232). Les niveaux de référence de l’ICNIRP 2020 à 3,5 GHz sont de <b>10 W/m²</b> pour le public et de <b>50 W/m²</b> pour les travailleurs. Calculez les deux distances de conformité devant le panneau.</p>',
+          fields: [
+            { label: 'Public', unit: 'm', answer: d5, tol: 0.15 },
+            { label: 'Travailleurs', unit: 'm', answer: d5t, tol: 0.1 },
+          ],
+          hint: 'S = P·F·G / (4π r²) ; on cherche r tel que S = S_lim, avec F = 0,7 × 0,25 et G en rapport (10^(25,7/10)).',
+          correction: `<p>F = 0,7 × 0,25 = 0,175 ; G = 10^2,57 = ${fmt(G5, 0)}.</p><p>D = √(200 × 0,175 × ${fmt(G5, 0)} / (4π × 10)) = <b>${fmt(d5, 1)} m</b> pour le public ; avec 50 W/m² : <b>${fmt(d5t, 1)} m</b> (rapport √5).</p><p class="small-muted">En puissance maximale théorique (F = 1), D serait 1/√0,175 ≈ 2,4 fois plus grand. Le facteur réel n’est admis que si la station contrôle sa puissance.</p>`,
+        },
+      ],
+    };
+  })();
+
+  const SERIES = [S1, S2, S3, S4, S5, S6, S7, S8];
 
   /* ------------------------------------------------------------------
    * PROGRESSION (mémorisée dans le navigateur de l'élève)

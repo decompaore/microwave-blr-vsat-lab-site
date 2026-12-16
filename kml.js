@@ -19,6 +19,7 @@
  *     fresnel?: [{ nom, haut, bas, gauche, droite, bas60, anneaux: [[[lat, lon, alt]]],
  *                  critique?: { lat, lon, solM, rayonM, infos } }],
  *     secteurs?: [{ nom, statut, polygone: [[lat, lon, alt]], infos }],
+ *     faisceaux?: [{ nom, statut, groupe, polygone, infos }] (antennes actives, même forme que les secteurs),
  *     pointages?: [{ nom, statut, points, ideal?: points, infos }],
  *     etiquettes?: false (noms des sites masqués sur la carte, gardés dans la liste) }
  * Les altitudes sont au-dessus du niveau de la mer (altitudeMode absolute).
@@ -149,10 +150,10 @@
     return out.length ? `<Folder><name>${echapper(z.nom)}</name>${out.join('')}</Folder>` : '';
   }
   /** Secteur d'une station de base BLR : éventail horizontal à la hauteur de l'antenne. */
-  function secteurKml(x) {
+  function secteurKml(x, genre = 'secteur') {
     if (!x.polygone || x.polygone.length < 3) return '';
     const p = x.polygone.concat([x.polygone[0]]);
-    return `<Placemark><name>${echapper(x.nom)}</name><styleUrl>#secteur-${statutDe(x.statut)}</styleUrl>${bulle(x.infos)}${marque('secteur')}<Polygon><altitudeMode>absolute</altitudeMode><outerBoundaryIs><LinearRing><coordinates>${p.map((q) => coordonnee(q[0], q[1], q[2])).join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`;
+    return `<Placemark><name>${echapper(x.nom)}</name><styleUrl>#secteur-${statutDe(x.statut)}</styleUrl>${bulle(x.infos)}${marque(genre)}<Polygon><altitudeMode>absolute</altitudeMode><outerBoundaryIs><LinearRing><coordinates>${p.map((q) => coordonnee(q[0], q[1], q[2])).join(' ')}</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>`;
   }
   /** Direction de pointage d'une antenne VSAT (et direction idéale du satellite si elle diffère). */
   function pointageKml(x) {
@@ -195,7 +196,8 @@
       dossier('Faisceaux hertziens', parMedium('fh'), true),
       dossier('Boucle locale radio', parMedium('blr'), true),
       dossier('Zones de Fresnel', (d.fresnel || []).map(fresnelKml).filter(Boolean), false),
-      dossier('Secteurs BLR', (d.secteurs || []).map(secteurKml).filter(Boolean), false),
+      dossier('Secteurs BLR', (d.secteurs || []).map((x) => secteurKml(x)).filter(Boolean), false),
+      dossier('Faisceaux des antennes actives', (d.faisceaux || []).map((x) => secteurKml(x, 'faisceau')).filter(Boolean), false),
       dossier('Pointage VSAT', (d.pointages || []).map(pointageKml).filter(Boolean), false),
       '</Document>',
       '</kml>',

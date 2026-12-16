@@ -1718,8 +1718,8 @@
         ciExtDb = rsl - p.interferenceDbm;
         steps.push(
           Util.step(
-            'Brouillage par d’autres liaisons (plan de fréquences)',
-            'I = Σ des brouilleurs (voir tableau des interférences) ; C/I = RSL − I',
+            p.brouillage ? p.brouillage.libelle : 'Brouillage par d’autres liaisons (plan de fréquences)',
+            p.brouillage ? p.brouillage.formule : 'I = Σ des brouilleurs (voir tableau des interférences) ; C/I = RSL − I',
             `C/I = ${f2(rsl)} − (${f2(p.interferenceDbm)})`,
             ciExtDb,
             'dB',
@@ -1729,6 +1729,10 @@
         sinr = RadioPhysics.combineSnrDb(sinr, ciExtDb);
         steps.push(Util.step('Rapport signal/(bruit + interférences)', 'C/(N+I) = −10·log(10^(−C/N/10) + 10^(−C/I/10))', '', sinr, 'dB'));
       }
+      // 8c. Brouillage d'une panne cachée (panneau actif décalibré : zéros du précodage déplacés) : jamais affiché,
+      // seuls ses symptômes (modulation, débit) sont visibles
+      const ciCacheDb = Number.isFinite(p.hiddenCiDb) ? p.hiddenCiDb : null;
+      if (ciCacheDb !== null) sinr = RadioPhysics.combineSnrDb(sinr, ciCacheDb);
 
       // 9. Choix de la modulation (ACM)
       // Fiche radio du constructeur (p.radioRx) : seuils, débits et puissance d'émission par modulation
@@ -1743,7 +1747,7 @@
       );
       const maxMod = thresholds[maxIdx];
       // C/(N+I) d'une modulation émise plus fort (ou moins fort) que la modulation de référence
-      const sinrDe = (t) => (t.deltaTxDb ? RadioPhysics.combineSnrDb(snr + t.deltaTxDb, ciXpolDb, ciExtDb === null ? null : ciExtDb + t.deltaTxDb) : sinr);
+      const sinrDe = (t) => (t.deltaTxDb ? RadioPhysics.combineSnrDb(snr + t.deltaTxDb, ciXpolDb, ciExtDb === null ? null : ciExtDb + t.deltaTxDb, ciCacheDb === null ? null : ciCacheDb + t.deltaTxDb) : sinr);
       if (p.radioRx)
         steps.push(
           Util.step(

@@ -3353,6 +3353,135 @@
     build: build26,
   });
 
+  /* =================== TP 27 : Massive MIMO =================== */
+  /** Quartier d'affaires : BTS BLR 3,5 GHz (4 entreprises, B et C presque alignées) et gNodeB de la gare (6 smartphones). */
+  function build27() {
+    const nodes = [N('building', 'Tour Centre', 500, 380, { floors: 15, groundM: 300 }), N('blrBts', 'BTS BLR', 560, 340, { siteId: 'Tour Centre', band: '3.5', channelMHz: 20, txPowerDbm: 23, sectorDeg: 90, azimuthDeg: 180, heightM: 51, maxMod: '256QAM 5/6' }), N('switch', 'Switch agrégation', 300, 360, { vlans: 'all' })];
+    const links = [Lk('BTS BLR', 'Switch agrégation', { capacityMbps: 1000 }, 'fiber')];
+    const flows = [];
+    const cpes = [['A', 300, 640, 65], ['B', 470, 700, 66], ['C', 525, 705, 67], ['D', 760, 650, 68]];
+    cpes.forEach(([k, x, y, o], i) => {
+      nodes.push(N('building', 'Immeuble ' + k, x + 40, y + 30, { floors: 5, groundM: 300 }), N('blrCpe', 'CPE Ent. ' + k, x, y, { siteId: 'Immeuble ' + k, heightM: 21 }), N('pc', 'PC Ent. ' + k, x, y + 110, { ip: `10.1.${o}.10`, prefix: 24, gateway: `10.1.${o}.1` }), N('server', 'Siège ' + k, 120, 300 + 60 * i, { ip: `10.1.${o}.1`, prefix: 24 }));
+      links.push(Lk('BTS BLR', 'CPE Ent. ' + k), Lk('CPE Ent. ' + k, 'PC Ent. ' + k), Lk('Switch agrégation', 'Siège ' + k));
+      flows.push(Fl('PC Ent. ' + k, 'Siège ' + k, 25, 'data', `Ent. ${k} → Siège ${k} (25 Mbit/s)`));
+    });
+    nodes.push(N('building', 'Immeuble Gare', 1000, 380, { floors: 12, groundM: 300 }), N('gnodeb', 'gNodeB Gare', 1060, 340, { siteId: 'Immeuble Gare', ip: '10.0.0.2', prefix: 24, gateway: '10.0.0.1', cellHeightM: 40, terrain: 'urbain' }), N('mobileCore', 'Cœur mobile', 1300, 200, { loopback: '10.255.0.1' }), N('server', 'Serveur opérateur', 1400, 300, { ip: '10.0.0.10', prefix: 24, gateway: '10.0.0.1' }));
+    links.push(Lk('gNodeB Gare', 'Cœur mobile', { capacityMbps: 10000 }, 'fiber'), Lk('Cœur mobile', 'Serveur opérateur', { capacityMbps: 10000 }, 'fiber'));
+    [[1000, 400], [1030, 430], [1065, 425], [1090, 420], [1120, 395], [1050, 470]].forEach(([x, y], i) => {
+      nodes.push(N('ue', 'Tél. ' + (i + 1), x, y, { ip: '10.45.0.' + (21 + i), prefix: 24, gateway: '10.45.0.1' }));
+      links.push(Lk('Tél. ' + (i + 1), 'gNodeB Gare'));
+    });
+    return { settings: { scaleKm: 0.5, rainMmH: 0 }, nodes, links, flows };
+  }
+  const CPE27 = ['A', 'B', 'C', 'D'];
+  const TEL27 = [1, 2, 3, 4, 5, 6].map((i) => 'Tél. ' + i);
+  const actif27 = (n) => !!n && !!n.props.antenne && n.props.antenne !== 'passive';
+  const blr27 = (api) => CPE27.map((k) => st(api, 'BTS BLR', 'CPE Ent. ' + k));
+  const cell27 = (api) => TEL27.map((t) => st(api, t, 'gNodeB Gare'));
+  const flux27 = (api) => allFlows(api).filter((x) => /^Ent\. /.test(x.name || ''));
+  LABS.push({
+    id: 'tp27',
+    
+    num: 'TP 27',
+    title: 'Massive MIMO : antennes actives, MU-MIMO et périmètre de sécurité',
+    subtitle: 'Équiper une BTS BLR et une gNodeB 5G de panneaux 64T64R, choisir le précodage, mesurer la contamination des pilotes et baliser le périmètre',
+    duration: '3 h',
+    tags: ['blr', 'd2d'],
+    mode: 'design',
+    level: 'Master / Ingénieur',
+    context:
+      '<p>Dans un <b>quartier d’affaires</b>, un opérateur exploite une <b>BTS BLR à 3,5 GHz</b> (antenne de secteur, canal de 20 MHz) sur la Tour Centre. Quatre entreprises y sont raccordées ; chacune envoie désormais <b>25 Mbit/s</b> vers son siège (sauvegardes, visioconférence). Les entreprises B et C sont dans deux immeubles voisins, presque dans la même direction vue de la tour. Sur l’Immeuble Gare, une <b>gNodeB</b> 4G (800 MHz) sert six smartphones à moins d’un kilomètre.</p><p>L’opérateur envisage des <b>antennes actives Massive MIMO</b> (panneaux 64T64R à 3,5 GHz, 5G NR bande n78). Vous allez évaluer le gain, choisir le précodage MU-MIMO, mesurer l’effet de la contamination des pilotes et calculer le périmètre de sécurité à baliser sur les toits.</p>',
+    objectives: [
+      'Lire le diagramme d’un panneau actif : gain dans l’axe, ouvertures, faisceaux de balayage SSB, livre de codes.',
+      'Équiper une BTS BLR d’une antenne active et expliquer le gain de capacité.',
+      'Comparer les précodages MRT et ZF en MU-MIMO, et relier la perte du ZF à la corrélation des canaux.',
+      'Passer une cellule 4G en 5G NR avec une antenne active : SS-RSRP, SNR, débit seul et partagé.',
+      'Calculer le plafond de SINR dû à la contamination des pilotes.',
+      'Calculer le périmètre de sécurité (ICNIRP 2020, IEC 62232) et son balisage.',
+    ],
+    releves: [
+      ['Gain dans l’axe et ouvertures à 3 dB du 64T64R', 'dBi / °'],
+      ['Débits descendant / montant par entreprise : secteur passif, 64T64R sans MU-MIMO', 'Mbit/s'],
+      ['MRT : SIR et débit des entreprises B et C', 'dB / Mbit/s'],
+      ['ZF : perte de gain des entreprises B et C, débit par entreprise', 'dB / Mbit/s'],
+      ['Cellule de la gare : débit total en 4G, en 5G sans MU-MIMO, en ZF', 'Mbit/s'],
+      ['SINR avec 3 cellules voisines sur les mêmes pilotes (Δ = 6 dB)', 'dB'],
+      ['Distances de conformité public / travailleurs du 64T64R de la gare', 'm'],
+    ],
+    steps: [
+      {
+        title: 'Le panneau actif',
+        html: '<p>Cliquez sur le <b>fond du canevas</b>, puis, dans les réglages du projet, sur <b>Antennes actives (Massive MIMO)…</b>. Choisissez le panneau <b>64T64R</b>, puis <b>32T32R</b>. Pour chacun, relevez le gain dans l’axe et les ouvertures à 3 dB. Pointez ensuite le faisceau vers un terminal (azimut 30°, élévation −10°) et affichez les faisceaux SSB et le livre de codes.</p>',
+        question: 'Pourquoi les deux panneaux ont-ils le même gain ? Qu’apporte alors le 64T64R ? Pourquoi la couverture se calcule-t-elle avec les faisceaux SSB et non avec le faisceau de trafic ?',
+        check: (api) => {
+          const s = api.stats();
+          const ok = (s.mimo || 0) >= 1 && (s.mimo_config || 0) >= 1;
+          return { ok, msg: ok ? 'Fenêtre des antennes actives consultée, panneau changé ✔' : 'Ouvrez Antennes actives (Massive MIMO)… et changez de panneau.' };
+        },
+      },
+      {
+        title: 'Équiper la BTS BLR',
+        html: '<p>Onglet <b>Réseau</b> : les quatre flux de 25 Mbit/s (des entreprises vers leur siège, donc en voie <b>montante</b>) sont <b>saturés</b>. Sélectionnez la <b>BTS BLR</b> et relevez les débits descendant et montant de chaque CPE (onglet Bilan). Dans l’inspecteur, choisissez l’<b>Antenne de la station</b> : <b>64T64R</b>, puis <b>Précodage MU-MIMO : Aucun</b>. Comparez les bilans BTS → CPE.</p>',
+        question: 'Comparez le gain d’antenne, le niveau reçu et le débit de chaque entreprise avec le secteur passif et avec le panneau 64T64R sans MU-MIMO. Pourquoi le débit ne change-t-il pas ?',
+        check: (api) => {
+          const b = api.node('BTS BLR');
+          const s = blr27(api);
+          const ok = actif27(b) && s.every((x) => x && x.mimo);
+          return { ok, msg: ok ? `BTS BLR en ${b.props.antenne} : ${s.map((x, i) => `${CPE27[i]} ${f(x.dlCap, 0)} / ${f(x.ulCap, 0)} Mbit/s`).join(' · ')} ✔` : 'Équipez la BTS BLR d’une antenne active (64T64R).' };
+        },
+      },
+      {
+        title: 'MU-MIMO : MRT ou ZF ?',
+        html: '<p>Passez le <b>Précodage MU-MIMO</b> de la BTS BLR sur <b>MRT</b>, puis sur <b>ZF</b>. Pour chaque cas, relevez dans le bilan des entreprises B et C le <b>gain du faisceau formé</b>, le <b>rapport signal sur brouillage (SIR)</b> et le débit ; regardez les flux (onglet Réseau).</p>',
+        question: 'Pourquoi B et C sont-elles pénalisées en MRT et pas A et D ? Que coûte le ZF à B et C ? Quel précodage retenez-vous ?',
+        check: (api) => {
+          const b = api.node('BTS BLR');
+          const n = api.stats().mimo_precodage || 0;
+          const fl = flux27(api);
+          const okF = fl.length === 4 && fl.every((x) => x.status === 'ok');
+          const zf = actif27(b) && (b.props.muMimo || 'zf') === 'zf';
+          return { ok: n >= 2 && zf && okF, msg: `${n} changement(s) de précodage${n >= 2 ? '' : ' (comparez MRT et ZF)'} · ${zf ? 'ZF' : 'précodage : ' + (b.props.muMimo || '—')} · flux des entreprises ${okF ? 'rétablis' : 'saturés'}${n >= 2 && zf && okF ? ' ✔' : ''}` };
+        },
+      },
+      {
+        title: 'Une cellule 5G à la gare',
+        html: '<p>Relevez le débit de chaque smartphone servi par la <b>gNodeB Gare</b> en 4G (onglet Bilan d’une liaison Tél. ↔ gNodeB). Équipez ensuite la gNodeB d’une antenne <b>64T64R</b> : la cellule devient une cellule <b>5G NR n78</b> (100 MHz) à trois panneaux. Comparez <b>Aucun</b>, <b>MRT</b> et <b>ZF</b>, puis gardez <b>ZF</b>.</p>',
+        question: 'Comparez le débit total des six smartphones en 4G, en 5G sans MU-MIMO, en MRT et en ZF. Pourquoi le Tél. 1 a-t-il toujours un débit élevé ? Pourquoi le SS-RSRP est-il plus faible que le niveau du faisceau de trafic ?',
+        check: (api) => {
+          const g = api.node('gNodeB Gare');
+          const c = cell27(api);
+          const ok = actif27(g) && c.every((x) => x && x.up && x.cell && x.cell.nr);
+          const tot = c.reduce((sum, x) => sum + ((x && x.up && x.capacityMbps) || 0), 0);
+          return { ok, msg: ok ? `Cellule 5G : 6 smartphones servis, ${f(tot, 0)} Mbit/s au total ✔` : `${c.filter((x) => x && x.up && x.cell && x.cell.nr).length} / 6 smartphones en 5G : équipez la gNodeB d’une antenne active.` };
+        },
+      },
+      {
+        title: 'Contamination des pilotes',
+        html: '<p>Dans l’inspecteur de la gNodeB Gare (niveau de calcul <b>Master</b>), réglez <b>Cellules voisines sur les mêmes pilotes</b> à <b>3</b> et l’<b>écart des terminaux voisins</b> à <b>6 dB</b>. Relevez le SINR et le débit des smartphones (étape « Contamination des pilotes » du bilan). Remettez ensuite la valeur à <b>0</b>.</p>',
+        question: 'Que devient le SINR de chaque smartphone ? Calculez le plafond. Pourquoi ajouter des antennes ne règle-t-il pas ce problème ? Quels remèdes ?',
+        check: (api) => {
+          const g = api.node('gNodeB Gare');
+          const n = api.stats().mimo_pilotes || 0;
+          const zero = !(Number(g && g.props.pilotesCellules) > 0);
+          return { ok: n >= 1 && zero, msg: n ? (zero ? 'Contamination des pilotes mesurée, pilotes de nouveau orthogonaux ✔' : 'Remettez « Cellules voisines sur les mêmes pilotes » à 0.') : 'Réglez 3 cellules voisines sur les mêmes pilotes (écart 6 dB).' };
+        },
+      },
+      {
+        title: 'Le périmètre de sécurité',
+        html: '<p>Sélectionnez la <b>gNodeB Gare</b> et cliquez sur <b>Périmètre de sécurité…</b>. Relevez les distances de conformité pour le public et les travailleurs, la boîte du périmètre public et l’exposition au sol. Choisissez ensuite <b>Puissance maximale théorique</b>. Comparez avec la BTS BLR.</p>',
+        question: 'Quelle zone faut-il baliser sur le toit de l’Immeuble Gare ? Pourquoi la distance double-t-elle en puissance maximale ? Un riverain au pied de l’immeuble est-il exposé au-delà de la limite ?',
+        check: (api) => {
+          const s = api.stats();
+          const ok = (s.emf || 0) >= 1 && (s.emf_fpr || 0) >= 1;
+          return { ok, msg: ok ? 'Périmètre de sécurité calculé, puissance réelle et maximale comparées ✔' : 'Ouvrez Périmètre de sécurité… sur la gNodeB et comparez la puissance maximale théorique.' };
+        },
+      },
+    ],
+    conclusion:
+      '<p>Une antenne active ne vaut pas seulement par son gain : à couverture égale, c’est le <b>MU-MIMO</b> qui multiplie la capacité, en servant plusieurs terminaux sur les mêmes ressources. Le <b>ZF</b> l’emporte sur le MRT dès que des terminaux sont proches en direction, au prix d’une perte de gain qui grandit avec la corrélation. Deux limites relèvent de l’ingénierie : la <b>contamination des pilotes</b>, qui plafonne le SINR quel que soit le nombre d’antennes, et le <b>périmètre de sécurité</b>, plus grand qu’avec une antenne passive, à baliser et à justifier par le contrôle de puissance de la station.</p>',
+    build: build27,
+  });
+
   /* --- Direct-to-Device : scénarios d'usage opérateur mobile --- */
   /**
    * Cœur d'un opérateur mobile : cœur EPC/5GC, serveur, station sol NTN (fibre) et,

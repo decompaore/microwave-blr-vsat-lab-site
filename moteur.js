@@ -32,7 +32,7 @@
   const { REF, CATALOG, D2D_TERMINALS, RADIO_MEDIA, num } = MBV.Projet;
   const fmt = U.fmt;
   /** Version du moteur : à augmenter à chaque changement VOULU d'un résultat (enregistrée dans les fichiers). */
-  const VERSION = '1.9';
+  const VERSION = '1.10';
   /** Méthodes de calcul (enregistrées dans les fichiers). */
   const METHODES = {
     espaceLibre: 'UIT-R P.525',
@@ -673,6 +673,217 @@
       };
     }
 
+    /* --- Antennes actives Massive MIMO (mimo.js) --- */
+    const MIMO = MBV.Mimo;
+    /**
+     * Antenne active d'une gNodeB ou d'une BTS BLR (props.antenne = identifiant d'une configuration de MIMO.CONFIGS),
+     * ou null : antenne passive (propriété absente ou 'passive' : calcul historique). fGHz : bande de la BTS BLR, à
+     * laquelle la configuration doit correspondre (sinon message et antenne de secteur). Réglages : inclinaisonElecDeg,
+     * inclinaisonMecaDeg, puissanceW (absents : ceux de la configuration ; inclinaison mécanique nulle).
+     */
+    function antenneActive(n, fGHz, issues, opts = {}) {
+      const id = n.props.antenne;
+      if (!MIMO || !id || id === 'passive') return null;
+      const base = MIMO.CONFIGS.find((c) => c.id === id);
+      if (!base) {
+        if (issues) issues.push({ level: 'warn', text: `Antenne « ${id} » inconnue : antenne de secteur utilisée.` });
+        return null;
+      }
+      if (fGHz !== undefined && Math.abs(base.fGHz - fGHz) > 1) {
+        if (issues) issues.push({ level: 'warn', text: `Antenne active ${base.id} prévue pour ${fmt(base.fGHz, 1)} GHz : elle ne convient pas à la bande ${fmt(fGHz, 1)} GHz de la station ; antenne de secteur utilisée.` });
+        return null;
+      }
+      const p = n.props;
+      const o = Object.assign({}, base);
+      const te = Number(p.inclinaisonElecDeg);
+      if (p.inclinaisonElecDeg !== undefined && p.inclinaisonElecDeg !== '' && Number.isFinite(te)) o.inclinaisonElecDeg = U.clamp(te, -15, 30);
+      const pw = Number(p.puissanceW);
+      const puissanceW = p.puissanceW !== undefined && p.puissanceW !== '' && Number.isFinite(pw) && pw > 0 ? U.clamp(pw, 0.01, 1000) : base.puissanceW;
+      const cfg = MIMO.config(o);
+      // MU-MIMO : précodage (ZF par défaut), couches simultanées, contamination des pilotes (cellules voisines L, écart Δ)
+      const mu = {
+        mode: ['zf', 'mrt', 'aucun'].includes(p.muMimo) ? p.muMimo : 'zf',
+        couchesMax: Math.round(U.clamp(num(p.couchesMax, MIMO.couchesDefaut(cfg)), 1, cfg.trxV * cfg.trxH)),
+        L: Math.round(U.clamp(num(p.pilotesCellules, 0), 0, 6)),
+        deltaDb: U.clamp(num(p.pilotesEcartDb, 10), 0, 40),
+      };
+      const reglage = { inclinaisonMecaDeg: U.clamp(num(p.inclinaisonMecaDeg, 0), -15, 30) };
+      // Pannes matérielles du panneau (réseau réel) : voies éteintes, phases dérivées, support desserré.
+      // sansPannes : projet tel que conçu (bilan théorique affiché, prédictions des mesures).
+      const e = opts.sansPannes ? {} : hw(n);
+      let pannes = false;
+      const nPorts = cfg.trxV * cfg.trxH;
+      if (e.trxHs && e.trxHs.length) {
+        reglage.actifs = Array.from({ length: nPorts }, (_, i) => !e.trxHs.includes(i));
+        pannes = true;
+      }
+      if (e.phasesDeg && e.phasesDeg.length) {
+        reglage.phasesDeg = e.phasesDeg.slice(0, nPorts);
+        pannes = true;
+      }
+      if (Number.isFinite(e.tiltErrDeg)) {
+        reglage.inclinaisonMecaDeg += e.tiltErrDeg;
+        pannes = true;
+      }
+      return { cfg, puissanceW, mu, reglage, pannes };
+    }
+    /**
+     * Site tri-sectoriel d'une gNodeB à antennes actives : trois panneaux à az, az + 120° et az + 240° (azimuthDeg,
+     * 0° par défaut) ; le terminal est servi par le panneau le plus proche : azimut relatif ramené dans [−60°, 60°[.
+     */
+    const azimutPanneau = (relDeg) => ((((relDeg + 60) % 120) + 120) % 120) - 60;
+    /** Nombre d'antennes de réception d'un terminal mobile (5G NR à 3,5 GHz : 4 pour un smartphone). */
+    const RX_TERMINAL = { smartphone: 4, smartphoneHpue: 4, vehicle: 2, iot: 1 };
+    /**
+     * Cellule terrestre d'une gNodeB vue d'un terminal : antenne passive (4G LTE, D2.terrestrialCell, calcul historique)
+     * ou antenne active (5G NR, MIMO.celluleNr). o : { dKm, azDeg, dhM, thresholdDbm, hiddenLossDb, recalage, mediane,
+     * recepteur { gainDbi, pertesDb } (antenne de mesure), sansRayon } ; t peut être null si dKm, azDeg et dhM sont donnés.
+     */
+    function celluleDe(bts, t, o = {}) {
+      const bp = bts.props;
+      const tp = t ? d2dTermParams(t, { tech: 'LTE' }) : { terminal: undefined, environment: undefined };
+      const dKm = o.dKm !== undefined ? o.dKm : distKm(t, bts);
+      const aa = antenneActive(bts, undefined, null, { sansPannes: o.sansPannes });
+      if (!aa) {
+        const cp = { band: bp.cellBand || 'B20', txDbm: num(bp.cellTxDbm, 46), gainDbi: num(bp.cellGainDbi, 17), hbM: num(bp.cellHeightM, 30), channelMHz: num(bp.cellChannelMHz, 10), terrain: bp.terrain || 'rural', dKm };
+        if (t) Object.assign(cp, { terminal: tp.terminal, environment: tp.environment });
+        for (const k of ['thresholdDbm', 'recalage', 'mediane', 'recepteur', 'hiddenLossDb']) if (o[k] !== undefined) cp[k] = o[k];
+        return D2.terrestrialCell(cp);
+      }
+      const term = D2.getTerminal(tp.terminal);
+      const env = D2.getEnvironment(tp.environment);
+      const hBS = num(bp.cellHeightM, 30);
+      const terminal = o.recepteur ? { gainDbi: o.recepteur.gainDbi, bodyLossDb: o.recepteur.pertesDb, nfDb: 7, rx: 1 } : { gainDbi: term.gainDbi, bodyLossDb: term.bodyLossDb, nfDb: term.nfDb, rx: RX_TERMINAL[term.id] || 2 };
+      const relAz = o.azDeg !== undefined ? o.azDeg : U.angleDiff(bearingDeg(bts, t), num(bp.azimuthDeg, 0));
+      const cell = MIMO.celluleNr({
+        cfg: aa.cfg,
+        reglage: aa.reglage,
+        puissanceW: aa.puissanceW,
+        canalMHz: num(bp.nrCanalMHz, 0),
+        terrain: bp.terrain || 'rural',
+        hBS,
+        dKm,
+        azDeg: azimutPanneau(relAz),
+        dhM: o.dhM !== undefined ? o.dhM : groundOf(t) + 1.5 - (groundOf(bts) + hBS),
+        terminal,
+        envLossDb: o.recepteur ? 0 : env.lossDb,
+        thresholdDbm: o.thresholdDbm,
+        hiddenLossDb: o.hiddenLossDb,
+        recalage: o.recalage,
+        mediane: o.mediane,
+        sansRayon: o.sansRayon,
+        rsrpSeul: o.rsrpSeul,
+      });
+      // Panneau du site tri-sectoriel qui sert le terminal (0 : azimut, 1 : + 120°, 2 : + 240°)
+      cell.panneau = (((Math.round(relAz / 120) % 3) + 3) % 3);
+      return cell;
+    }
+
+    /**
+     * Applique le MU-MIMO du panneau à la cellule 5G d'un terminal : puissance partagée entre les Kg utilisateurs
+     * du groupe, gain du faisceau formé (ZF / MRT) au lieu du faisceau du livre de codes, brouillage entre faisceaux
+     * (SIR), contamination des pilotes, part du temps du groupe. Sans MU-MIMO : temps partagé entre les K
+     * utilisateurs du panneau. Modifie cell (rate, mu, steps).
+     */
+    /**
+     * Périmètre de sécurité (exposition du public et des travailleurs) d'une gNodeB ou d'une BTS BLR, active ou
+     * passive, telle que conçue (sans panne). fpr : facteur de puissance réelle (props.facteurPuissance, sinon
+     * MIMO.F_PR_DEFAUT pour une antenne active ; 1 = puissance maximale théorique). null pour un autre équipement.
+     */
+    function expositionDe(n, fprImpose) {
+      if (!MIMO || !n || (n.type !== 'gnodeb' && n.type !== 'blrBts')) return null;
+      const p = n.props;
+      const blr = n.type === 'blrBts';
+      const band = blr ? RP.getBlrBand(p.band) : null;
+      const aa = antenneActive(n, blr ? band.f : undefined, null, { sansPannes: true });
+      const hauteurM = blr ? heightOf(n) : num(p.cellHeightM, 30);
+      const fp = Number(p.facteurPuissance);
+      const fpr = fprImpose !== undefined ? fprImpose : p.facteurPuissance !== undefined && Number.isFinite(fp) ? U.clamp(fp, 0.05, 1) : undefined;
+      if (aa) {
+        // BLR : puissance dans le canal (densité spectrale du panneau) ; gNodeB : puissance totale du panneau
+        const part = blr ? Math.min(1, num(p.channelMHz, band.channels[0]) / MIMO.bandeNrDe(aa.cfg).defautMHz) : 1;
+        return Object.assign(MIMO.exposition({ cfg: aa.cfg, reglage: aa.reglage, puissanceW: aa.puissanceW * part, hauteurM, fpr }), { active: true, nom: n.name });
+      }
+      if (blr) {
+        const sec = num(p.sectorDeg, 90);
+        return Object.assign(MIMO.exposition({ passive: { gainDbi: RP.sectorGainDbi(sec), ouvertureHDeg: sec, ouvertureVDeg: 10, inclinaisonDeg: 2 }, puissanceW: Math.pow(10, Math.min(num(p.txPowerDbm, 30), band.txMax) / 10) / 1000, fGHz: band.f, hauteurM, fpr }), { active: false, nom: n.name });
+      }
+      const b = D2.getBand ? D2.getBand(p.cellBand || 'B20') : null;
+      return Object.assign(MIMO.exposition({ passive: { gainDbi: num(p.cellGainDbi, 17), ouvertureHDeg: 65, ouvertureVDeg: 7, inclinaisonDeg: 3 }, puissanceW: Math.pow(10, num(p.cellTxDbm, 46) / 10) / 1000, fGHz: (b ? b.dlMHz : 806) / 1000, hauteurM, fpr }), { active: false, nom: n.name });
+    }
+    /**
+     * Faisceaux formés par les antennes actives vers leurs terminaux en service (dernier calcul, projet tel que
+     * conçu : gains et groupes du bilan théorique, jamais ceux d'une panne cachée). Rend [{ station, terminal, lien,
+     * azDeg (azimut du plan, 0 = nord), ecartDeg (écart à l'axe du panneau), ouvertureDeg (3 dB, horizontale),
+     * distanceKm, gainDbi, groupe (null : un à la fois), groupes, mode, statut, config }].
+     */
+    function faisceauxActifs() {
+      const out = [];
+      if (!MIMO) return out;
+      for (const l of etat.topo.links) {
+        const st = l.state;
+        if (!st || !st.up || st.cut) continue;
+        let bts;
+        let term;
+        let ecart;
+        let gain;
+        let mu;
+        if (l.medium === 'blr' && st.mimo) {
+          bts = nodeById(l.a);
+          term = nodeById(l.b);
+          if (bts && bts.type !== 'blrBts') [bts, term] = [term, bts];
+          ecart = st.mimo.direction.azDeg;
+          mu = st.mimo.mu;
+          gain = mu.mode === 'aucun' ? st.mimo.gains.traficDbi : mu.gainDbi;
+        } else if (l.medium === 'cell' && st.cell && st.cell.nr && st.bts) {
+          const cd = st.cell.design || st.cell;
+          bts = st.bts;
+          term = st.term;
+          ecart = cd.direction.azDeg;
+          mu = cd.mu || null;
+          gain = mu && mu.mode !== 'aucun' ? mu.gainDbi : cd.gains.traficDbi;
+        } else continue;
+        if (!bts || !term) continue;
+        const band = bts.type === 'blrBts' ? RP.getBlrBand(bts.props.band) : null;
+        const aa = antenneActive(bts, band ? band.f : undefined, null, { sansPannes: true });
+        if (!aa) continue;
+        const unAUn = !mu || mu.mode === 'aucun' || mu.hybride;
+        out.push({ station: bts, terminal: term, lien: l, azDeg: bearingDeg(bts, term), ecartDeg: ecart, ouvertureDeg: MIMO.ouvertureHApproxDeg(aa.cfg, ecart), distanceKm: distKm(bts, term), gainDbi: gain, groupe: unAUn ? null : mu.groupe, groupes: mu ? mu.groupes : 1, mode: mu ? mu.mode : 'aucun', statut: st.status, config: aa.cfg.id });
+      }
+      return out;
+    }
+    /** SIR entre faisceaux MU-MIMO sous lequel un message est donné (dB). */
+    const SIR_MU_MIN_DB = 6;
+    function appliquerMuCellule(cell, r, i, aa, noms) {
+      const u = r.utilisateurs[i];
+      const K = r.utilisateurs.length;
+      const c = r.mode === 'aucun' ? 0 : MIMO.contamination(aa.mu.L, aa.mu.deltaDb);
+      const st = (niveau, ...a) => Object.assign(U.step(...a), { niveau });
+      const rateSu = cell.rate;
+      let sinr;
+      const steps = [];
+      if (r.mode === 'aucun') {
+        sinr = cell.snr;
+        steps.push(st('licence', 'Partage de la cellule (sans MU-MIMO)', 'D = D_seul / K (un utilisateur à la fois)', `${K} terminal(aux) servi(s) par ce panneau${r.hybride ? ' (antenne hybride : un faisceau analogique à la fois)' : ''}`, 100 / r.groupes, '%', `Chaque terminal a ${fmt(100 / r.groupes, 0)} % du temps.`));
+      } else {
+        const snrMu = cell.snr - cell.gains.traficDbi + u.gainDbi - 10 * Math.log10(u.kg);
+        sinr = MIMO.sinrDb(snrMu, u.sirDb, c);
+        steps.push(
+          st('licence', `MU-MIMO : ${u.kg} utilisateur(s) servis ensemble (${MIMO.PRECODAGES[u.mode]})`, 'groupes G = ⌈K / couches max⌉ ; puissance par utilisateur = P / K_g', `K = ${K} terminal(aux) sur ce panneau, couches max ${r.couchesMax} → ${r.groupes} groupe(s) ; groupe n° ${u.groupe + 1} : ${u.kg} utilisateur(s)`, -10 * Math.log10(u.kg), 'dB', `Part de puissance de chacun : ${fmt(100 / u.kg, 0)} % ; part du temps du groupe : ${fmt(100 * u.part, 0)} %.`),
+          st('master', 'Gain du faisceau formé vers le terminal', u.mode === 'zf' ? 'G = |h_uᵀ w_u|², W = Hᴴ(HHᴴ)⁻¹ (colonnes normalisées)' : 'G = |h_uᵀ w_u|², w_u = h_u* / |h_u|', `gain idéal ${fmt(u.idealDbi, 1)} dBi ; corrélation max avec un autre utilisateur ${fmt(u.corrMax, 2)}`, u.gainDbi, 'dBi', u.mode === 'zf' ? `Perte du forçage à zéro : ${fmt(u.perteDb, 1)} dB (le faisceau s’écarte de l’idéal pour annuler les autres).` : 'Faisceau idéal (estimation du canal par les pilotes SRS, réciprocité TDD).'),
+          st('master', 'Rapport signal sur brouillage entre faisceaux (SIR)', 'SIR = |h_uᵀ w_u|² / Σ_(j≠u) |h_uᵀ w_j|²', u.sirDb === null ? 'aucun brouillage (ZF ou utilisateur seul)' : `${u.kg - 1} autre(s) faisceau(x)`, u.sirDb === null ? null : u.sirDb, 'dB'),
+          ...(c > 0 ? [st('master', 'Contamination des pilotes', 'c = L · 10^(−2Δ/10) ; SINR ≤ 1 / c', `L = ${aa.mu.L} cellule(s) voisine(s) sur la même séquence, Δ = ${fmt(aa.mu.deltaDb, 1)} dB`, -10 * Math.log10(c), 'dB', 'Plafond du SINR : il ne baisse pas en ajoutant des antennes (terme cohérent, comme le signal).')] : []),
+          st('licence', 'SINR du terminal', '1/SINR = 1/SNR + 1/SIR + c', `SNR = ${fmt(snrMu, 1)} dB${u.sirDb === null ? '' : ` ; SIR = ${fmt(u.sirDb, 1)} dB`}${c > 0 ? ` ; c = ${fmt(-10 * Math.log10(c), 1)} dB` : ''}`, sinr, 'dB')
+        );
+      }
+      const rate = MIMO.debitNr(aa.cfg, cell.nRb, sinr, cell.rx, u.part);
+      steps.push(st('bac', 'Débit du terminal (cellule partagée)', 'D = couches × efficacité(SINR) × 12·N_RB·SCS × (1 − OH) × part DL × part du temps', rate.cqi ? `${rate.couches} couche(s), CQI ${rate.cqi.cqi} (${rate.cqi.mod}), part du temps ${fmt(100 * u.part, 0)} %` : 'SINR insuffisant', rate.kbps / 1000, 'Mbit/s', `Seul sur la cellule : ${fmt(rateSu.kbps / 1000, 0)} Mbit/s.`));
+      cell.rateSeul = rateSu;
+      cell.rate = rate;
+      cell.mu = { mode: r.mode, hybride: r.hybride, K, groupes: r.groupes, couchesMax: r.couchesMax, groupe: u.groupe, kg: u.kg, gainDbi: u.gainDbi, perteDb: u.perteDb, sirDb: u.sirDb, corrMax: u.corrMax, contaminationDb: c > 0 ? -10 * Math.log10(c) : null, sinrDb: sinr, part: u.part, noms, autres: noms.filter((_, j) => j !== i && r.utilisateurs[j].groupe === u.groupe) };
+      cell.steps = cell.steps.concat(steps);
+    }
+
     function computeBlr(link) {
       const na = nodeById(link.a);
       const nb = nodeById(link.b);
@@ -685,9 +896,43 @@
       const brg = bearingDeg(bts, cpe);
       const off = U.angleDiff(brg, num(bts.props.azimuthDeg, 0));
       const sectorDeg = num(bts.props.sectorDeg, 90);
-      const offLoss = RP.sectorPatternLossDb(off, sectorDeg);
-      if (Math.abs(off) > sectorDeg / 2) issues.push({ level: 'warn', text: `CPE hors du secteur de la BTS (écart ${fmt(off, 0)}° pour un secteur de ${sectorDeg}°) : ${fmt(offLoss, 1)} dB de pertes.` });
-      const gBts = RP.sectorGainDbi(sectorDeg);
+      // Antenne active (Massive MIMO) : faisceau de trafic pointé vers le CPE, à la place du secteur
+      const aa = antenneActive(bts, band.f, issues, { sansPannes: true });
+      const aaReel = aa ? antenneActive(bts, band.f) : null;
+      let offLoss;
+      let gBts;
+      let mimo = null;
+      if (aa) {
+        const dirDe = (c) => {
+          const dc = Math.max(distKm(bts, c), 0.001);
+          return { azDeg: U.angleDiff(bearingDeg(bts, c), num(bts.props.azimuthDeg, 0)), elDeg: MIMO.elevationDeg(dc * 1000, groundOf(c) + heightOf(c) - (groundOf(bts) + heightOf(bts))) };
+        };
+        const dir = dirDe(cpe);
+        const g = MIMO.gainsVers(aa.cfg, dir, aa.reglage);
+        offLoss = 0;
+        // MU-MIMO : tous les CPE de la station (même ordre que la liste des liaisons), faisceaux formés ensemble
+        const cpes = radioLinksOf(bts).filter((l) => l.medium === 'blr').map((l) => nodeById(l.a === bts.id ? l.b : l.a));
+        const iCpe = Math.max(0, cpes.findIndex((c) => c.id === cpe.id));
+        const mu = MIMO.muMimo({ cfg: aa.cfg, reglage: aa.reglage, directions: cpes.map(dirDe), mode: aa.mu.mode, couchesMax: aa.mu.couchesMax });
+        const u = mu.utilisateurs[iCpe];
+        gBts = mu.mode === 'aucun' ? g.traficDbi : u.gainDbi;
+        // Panneau en panne (caché) : mêmes grandeurs sur le réseau réel, écart passé au bilan comme perte cachée
+        let reel = null;
+        if (aaReel && aaReel.pannes) {
+          const muR = MIMO.muMimo({ cfg: aaReel.cfg, reglage: aaReel.reglage, directions: cpes.map(dirDe), mode: aaReel.mu.mode, couchesMax: aaReel.mu.couchesMax });
+          const uR = muR.utilisateurs[iCpe];
+          if (mu.mode === 'aucun') {
+            const gR = MIMO.gainsVers(aaReel.cfg, dir, aaReel.reglage).traficDbi;
+            reel = { dDl: gBts - gR, dUl: gBts - gR, sirDl: null, sirUl: null };
+          } else reel = { dDl: u.gainDbi - uR.gainDbi, dUl: u.gainUlDbi - uR.gainUlDbi, sirDl: uR.sirDb, sirUl: uR.sirUlDb };
+        }
+        mimo = { cfg: aa.cfg, puissanceW: aa.puissanceW, reglage: aa.reglage, direction: dir, gains: g, reel, mu: Object.assign({ mode: mu.mode, hybride: mu.hybride, K: cpes.length, groupes: mu.groupes, couchesMax: mu.couchesMax, noms: cpes.map((c) => c.name) }, u) };
+        if (Math.abs(off) > 60) issues.push({ level: 'warn', text: `CPE à ${fmt(off, 0)}° de l’axe du panneau (au-delà de ± 60°) : faisceau de ${fmt(g.traficDbi, 1)} dBi seulement.` });
+      } else {
+        offLoss = RP.sectorPatternLossDb(off, sectorDeg);
+        if (Math.abs(off) > sectorDeg / 2) issues.push({ level: 'warn', text: `CPE hors du secteur de la BTS (écart ${fmt(off, 0)}° pour un secteur de ${sectorDeg}°) : ${fmt(offLoss, 1)} dB de pertes.` });
+        gBts = RP.sectorGainDbi(sectorDeg);
+      }
       const indoor = cpe.props.install === 'indoor';
       const gCpe = indoor ? 7 : band.cpeGainOutdoor;
       const cpeBw = Math.sqrt((41253 * 0.6) / Math.pow(10, gCpe / 10));
@@ -727,11 +972,66 @@
       };
       const rcb = recalageBudget(bts, d);
       if (rcb) common.recalage = rcb;
-      const dl = RP.computeLinkBudget(Object.assign({}, common, { txPowerDbm: Math.min(num(bts.props.txPowerDbm, 30), band.txMax), gTxDbi: gBts, gRxDbi: gCpe, hiddenLossDb: cpeHidden - recetteDelta(link, bts, cpe, 'dl') }));
-      const ul = RP.computeLinkBudget(Object.assign({}, common, { txPowerDbm: Math.min(num(cpe.props.txPowerDbm, 23), 27), gTxDbi: gCpe, gRxDbi: gBts, hiddenLossDb: cpeHidden - recetteDelta(link, cpe, bts, 'ul') }));
+      // Antenne active : la radio est dans le panneau (pas de branchement côté station) ; puissance totale des émetteurs
+      // (densité spectrale de la configuration conservée : puissance × B / B_réf, B_réf = 100 MHz à 3,5 GHz, 200 MHz à 26 GHz)
+      const bRef = mimo ? MIMO.bandeNrDe(mimo.cfg).defautMHz : 0;
+      const partCanal = mimo ? Math.min(1, ch / bRef) : 1;
+      const txBts = mimo ? 10 * Math.log10(mimo.puissanceW * 1000 * partCanal) : Math.min(num(bts.props.txPowerDbm, 30), band.txMax);
+      // MU-MIMO : puissance partagée entre les K_g CPE du groupe ; brouillage entre faisceaux = niveau reçu − SIR
+      const mu = mimo && mimo.mu.mode !== 'aucun' ? mimo.mu : null;
+      const txDl = mu ? txBts - 10 * Math.log10(mu.kg) : txBts;
+      const pDl = Object.assign({}, common, mimo ? { lossTxDb: 0 } : {}, { txPowerDbm: txDl, gTxDbi: gBts, gRxDbi: gCpe, hiddenLossDb: cpeHidden - recetteDelta(link, bts, cpe, 'dl') });
+      const pUl = Object.assign({}, common, mimo ? { lossRxDb: 0 } : {}, { txPowerDbm: Math.min(num(cpe.props.txPowerDbm, 23), 27), gTxDbi: gCpe, gRxDbi: gBts, hiddenLossDb: cpeHidden - recetteDelta(link, cpe, bts, 'ul') });
+      let dl = RP.computeLinkBudget(pDl);
+      let ul = RP.computeLinkBudget(pUl);
+      const brouillage = { libelle: 'Brouillage entre faisceaux MU-MIMO (autres CPE du groupe)', formule: 'I = RSL − SIR (SIR du précodage) ; C/I = RSL − I' };
+      if (mu && mu.sirDb !== null) dl = RP.computeLinkBudget(Object.assign(pDl, { interferenceDbm: dl.rsl - mu.sirDb, brouillage }));
+      if (mu && mu.sirUlDb !== null) ul = RP.computeLinkBudget(Object.assign(pUl, { interferenceDbm: ul.rsl - mu.sirUlDb, brouillage }));
+      // Panne cachée du panneau : perte de gain du faisceau → perte cachée du niveau reçu ; brouillage entre
+      // faisceaux supplémentaire (zéros du précodage déplacés) → C/I caché, tel que C/I affiché ⊕ C/I caché = SIR réel
+      const reel = mimo && mimo.reel;
+      if (reel) {
+        const ciCache = (sirD, dG, sirR) => {
+          if (sirR === null || sirR === undefined) return null;
+          const reste = Math.pow(10, -sirR / 10) - (sirD === null || sirD === undefined ? 0 : Math.pow(10, -(sirD - dG) / 10));
+          return reste > 0 ? -10 * Math.log10(reste) : null;
+        };
+        const fin = (pp, dG, ci) => Object.assign(pp, { hiddenLossDb: pp.hiddenLossDb + dG }, ci === null ? {} : { hiddenCiDb: ci });
+        dl = RP.computeLinkBudget(fin(pDl, reel.dDl, ciCache(mu ? mu.sirDb : null, reel.dDl, reel.sirDl)));
+        ul = RP.computeLinkBudget(fin(pUl, reel.dUl, ciCache(mu ? mu.sirUlDb : null, reel.dUl, reel.sirUl)));
+      }
+      if (mu) {
+        const pire = [mu.sirDb, mu.sirUlDb].filter((x) => x !== null);
+        if (pire.length && Math.min(...pire) < SIR_MU_MIN_DB) issues.push({ level: 'warn', text: `Brouillage entre faisceaux MU-MIMO : SIR ${fmt(Math.min(...pire), 1)} dB (${mu.sirDb !== null && mu.sirDb <= (mu.sirUlDb === null ? Infinity : mu.sirUlDb) ? 'descendant' : 'montant'}) ; CPE trop proches en direction ou loin de l’axe du panneau : essayer le ZF ou moins de couches simultanées.` });
+      }
+      if (mimo) {
+        const k = mimo.cfg;
+        const g = mimo.gains;
+        const pas = (sens) => [
+          Object.assign(U.step(`Antenne active ${k.nTrx}T${k.nTrx}R de la station (${k.ne * k.pol} éléments)`, 'G_axe = GE,max + 10·log(Ne) − pertes', `G_axe = 8 + 10·log(${k.ne}) − ${fmt(k.pertesDb, 1)}`, MIMO.gainAxeDbi(k), 'dBi', sens === 'dl' ? `Puissance totale des émetteurs : ${fmt(mimo.puissanceW, mimo.puissanceW < 10 ? 2 : 0)} W pour ${bRef} MHz, soit ${fmt(txBts, 1)} dBm dans le canal de ${ch} MHz (même densité spectrale) ; radio intégrée au panneau (aucune perte de branchement côté station).` : 'Même panneau en réception (TDD : réciprocité du canal).'), { niveau: 'bac' }),
+          Object.assign(U.step('Direction du CPE vue du panneau', 'azimut relatif ; élévation = atan(Δh / d)', `azimut ${fmt(mimo.direction.azDeg, 1)}°`, mimo.direction.elDeg, '°'), { niveau: 'licence' }),
+          Object.assign(U.step(`Gain du faisceau ${sens === 'dl' ? 'd’émission' : 'de réception'} vers le CPE`, 'G = faisceau du livre de codes (type I) pointé vers le CPE', `meilleur faisceau parmi ${g.faisceau.total} ; idéal ${fmt(g.idealDbi, 1)} dBi ; faisceau SSB ${fmt(g.ssbDbi, 1)} dBi`, g.traficDbi, 'dBi', `Perte de quantification ${fmt(g.quantifDb, 2)} dB ; le faisceau remplace l’antenne de secteur (ni ouverture ni perte hors secteur).`), { niveau: 'licence' }),
+        ];
+        const m = mimo.mu;
+        const pasMu = (sens) =>
+          m.mode === 'aucun'
+            ? [Object.assign(U.step('Partage de la station (sans MU-MIMO)', 'un CPE à la fois : part du temps = 1 / K', `${m.K} CPE${m.hybride ? ' (antenne hybride : un faisceau analogique à la fois)' : ''}`, 100 * m.part, '%'), { niveau: 'licence' })]
+            : [
+                Object.assign(U.step(`MU-MIMO : ${m.kg} CPE servis ensemble (${MIMO.PRECODAGES[m.mode]})`, 'groupes G = ⌈K / couches max⌉', `K = ${m.K} CPE, couches max ${m.couchesMax} → ${m.groupes} groupe(s) ; groupe n° ${m.groupe + 1}`, 100 * m.part, '%', sens === 'dl' ? `Part du temps du groupe ; puissance partagée entre ${m.kg} CPE : − ${fmt(10 * Math.log10(m.kg), 1)} dB chacun.` : 'Part du temps du groupe ; puissances des CPE réglées pour arriver au même niveau.'), { niveau: 'licence' }),
+                Object.assign(U.step('Gain du faisceau formé vers le CPE', m.mode === 'zf' ? 'G = |h_uᵀ w_u|², W = Hᴴ(HHᴴ)⁻¹' : 'G = |h_uᵀ w_u|², w_u = h_u* / |h_u|', `gain idéal ${fmt(m.idealDbi, 1)} dBi ; corrélation max ${fmt(m.corrMax, 2)}`, m.gainDbi, 'dBi', m.mode === 'zf' ? `Perte du forçage à zéro : ${fmt(m.perteDb, 1)} dB.` : 'Faisceau idéal (réciprocité TDD).'), { niveau: 'master' }),
+                Object.assign(U.step('Rapport signal sur brouillage entre faisceaux (SIR)', sens === 'dl' ? 'SIR = |h_uᵀ w_u|² / Σ_(j≠u) |h_uᵀ w_j|²' : 'SIR = |h_uᵀ w_u|² / Σ_(j≠u) |h_jᵀ w_u|²', (sens === 'dl' ? m.sirDb : m.sirUlDb) === null ? 'aucun brouillage (ZF ou CPE seul)' : `${m.kg - 1} autre(s) faisceau(x) ; brouillage pris comme I dans le bilan`, sens === 'dl' ? m.sirDb : m.sirUlDb, 'dB'), { niveau: 'master' }),
+              ];
+        dl.steps.unshift(...pas('dl'));
+        ul.steps.unshift(...pas('ul'));
+        // Étapes MU-MIMO juste après les trois étapes de l'antenne active
+        dl.steps.splice(3, 0, ...pasMu('dl'));
+        ul.steps.splice(3, 0, ...pasMu('ul'));
+      }
       const nCpe = Math.max(1, radioLinksOf(bts).filter((l) => l.medium === 'blr').length);
-      const dlCap = (dl.capacityMbps * 0.7) / nCpe;
-      const ulCap = (ul.capacityMbps * 0.3) / nCpe;
+      // Partage du temps : entre tous les CPE (antenne passive, ou active sans MU-MIMO), sinon entre les groupes
+      const part = mimo ? mimo.mu.part : 1 / nCpe;
+      const dlCap = dl.capacityMbps * 0.7 * part;
+      const ulCap = ul.capacityMbps * 0.3 * part;
       if (profile.verdict === 'blocked') issues.push({ level: 'error', text: `Trajet obstrué : diffraction ${fmt(profile.diffractionLossDb, 1)} dB.` });
       else if (profile.verdict === 'partial') issues.push({ level: 'warn', text: `Fresnel dégagée à ${fmt(profile.minRatio * 100, 0)} % seulement.` });
       let status = worst(dl.status, ul.status);
@@ -766,6 +1066,7 @@
         offAxisDeg: off,
         offLoss,
         gains: { gBts, gCpe },
+        ...(mimo ? { mimo } : {}),
         profile,
         issues,
         label: up ? `↓${(dl.activeModulation || {}).id || '—'} ${fmt(dlCap, 1)} · ↑${fmt(ulCap, 1)} Mb/s` : 'COUPÉ',
@@ -1292,13 +1593,15 @@
         for (const l of etat.topo.links.filter((x) => x.medium === 'cell' && (x.a === t.id || x.b === t.id))) {
           const bts = nodeById(l.a === t.id ? l.b : l.a);
           const bp = bts.props;
-          const tp = d2dTermParams(t, { tech: 'LTE' });
-          const cellP = { band: bp.cellBand || 'B20', txDbm: num(bp.cellTxDbm, 46), gainDbi: num(bp.cellGainDbi, 17), hbM: num(bp.cellHeightM, 30), channelMHz: num(bp.cellChannelMHz, 10), terrain: bp.terrain || 'rural', dKm: distKm(t, bts), terminal: tp.terminal, environment: tp.environment, thresholdDbm: coreThreshold() };
+          const cellP = { thresholdDbm: coreThreshold() };
           const rcc = recalageDe(bts);
           if (rcc) cellP.recalage = { a: rcc.a, b: rcc.b, dMinKm: rcc.dMinKm, dMaxKm: rcc.dMaxKm };
           const hidC = (hw(bts).extraLossDb || 0) + (hw(t).extraLossDb || 0) - recetteDelta(l, bts, t, 'dl');
-          const cell = D2.terrestrialCell(Object.assign({}, cellP, { hiddenLossDb: hidC }));
-          if (hidC) cell.design = D2.terrestrialCell(cellP);
+          const cell = celluleDe(bts, t, Object.assign({}, cellP, { hiddenLossDb: hidC }));
+          const panneAa = cell.nr && antenneActive(bts).pannes;
+          if (hidC || panneAa) cell.design = celluleDe(bts, t, Object.assign({}, cellP, { sansRayon: true, sansPannes: true }));
+          // Rayon de couverture : celui du projet tel que conçu (une panne cachée ne change pas l'affichage du rayon)
+          if (panneAa) cell.radiusKm = celluleDe(bts, t, Object.assign({}, cellP, { sansPannes: true })).radiusKm;
           const reasons = [];
           const rev = revealedIssue(bts);
           if (failed(bts)) reasons.push('station de base hors service');
@@ -1337,15 +1640,46 @@
       // Charge des satellites : terminaux rattachés + abonnés simulés du faisceau
       const load = new Map();
       for (const d of decisions) if (d.acc.access === 'satellite') load.set(d.bestSat.sat.id, (load.get(d.bestSat.sat.id) || 0) + 1);
+      // MU-MIMO des gNodeB à antenne active : terminaux servis par un même panneau, faisceaux formés ensemble
+      const panneaux = new Map();
+      for (const d of decisions)
+        if (d.acc.access === 'terrestre' && d.bestCell && d.bestCell.cell.nr && !d.bestCell.cell.rsrpSeul) {
+          const cle = d.bestCell.bts.id + '/' + d.bestCell.cell.panneau;
+          if (!panneaux.has(cle)) panneaux.set(cle, []);
+          panneaux.get(cle).push(d);
+        }
+      for (const liste of panneaux.values()) {
+        const bts = liste[0].bestCell.bts;
+        const aa = antenneActive(bts);
+        if (!aa) continue;
+        const r = MIMO.muMimo({ cfg: aa.cfg, reglage: aa.reglage, directions: liste.map((d) => d.bestCell.cell.direction), mode: aa.mu.mode, couchesMax: aa.mu.couchesMax });
+        const noms = liste.map((d) => d.t.name);
+        liste.forEach((d, i) => appliquerMuCellule(d.bestCell.cell, r, i, aa, noms));
+        // Bilan affiché (projet tel que conçu) : même calcul sur le panneau sans panne
+        const avecTheorie = liste.filter((d) => d.bestCell.cell.design && d.bestCell.cell.design.nr);
+        if (avecTheorie.length === liste.length) {
+          const aaTh = aa.pannes ? antenneActive(bts, undefined, null, { sansPannes: true }) : aa;
+          const rTh = aa.pannes ? MIMO.muMimo({ cfg: aaTh.cfg, reglage: aaTh.reglage, directions: liste.map((d) => d.bestCell.cell.design.direction), mode: aaTh.mu.mode, couchesMax: aaTh.mu.couchesMax }) : r;
+          liste.forEach((d, i) => appliquerMuCellule(d.bestCell.cell.design, rTh, i, aaTh, noms));
+        }
+      }
       for (const d of decisions) {
         const t = d.t;
         for (const c of d.cells) {
           const chosen = d.acc.access === 'terrestre' && c === d.bestCell;
           const issues = c.reasons.map((r) => ({ level: 'error', text: r.charAt(0).toUpperCase() + r.slice(1) + '.' }));
+          if (c.cell.mu && c.cell.mu.sirDb !== null && c.cell.mu.sirDb < SIR_MU_MIN_DB) issues.push({ level: 'warn', text: `Brouillage entre faisceaux MU-MIMO : SIR ${fmt(c.cell.mu.sirDb, 1)} dB ; terminaux trop proches en direction : essayer le ZF ou moins de couches simultanées.` });
+          if (c.cell.mu && c.cell.mu.contaminationDb !== null && c.cell.mu.sinrDb > c.cell.mu.contaminationDb - 1) issues.push({ level: 'info', text: `SINR limité par la contamination des pilotes (plafond ${fmt(c.cell.mu.contaminationDb, 1)} dB).` });
+          // 5G NR : terminal hors du lobe vertical des faisceaux SSB (inclinaison électrique trop forte ou trop faible)
+          const cTh = c.cell.design || c.cell;
+          if (c.onAir && cTh.nr && cTh.gains.traficDbi - cTh.gains.ssbDbi > 10) {
+            const g = cTh.gains;
+            issues.push({ level: 'warn', text: `Faisceau SSB de ${fmt(g.ssbDbi, 1)} dBi seulement vers le terminal (faisceau de trafic ${fmt(g.traficDbi, 1)} dBi) : il est hors du lobe vertical des faisceaux de balayage (élévation ${fmt(c.cell.direction.elDeg, 1)}°) ; revoir l’inclinaison électrique du panneau.` });
+          }
           let st;
           if (chosen) {
             const dl = c.cell.rate.kbps / 1000;
-            st = { kind: 'cell', up: true, status: c.cell.rsrp >= -100 ? 'optimal' : 'degraded', capacityMbps: dl, capacityDir: dirCap(c.l, t, dl / 3, dl), latencyMs: 10, cell: c.cell, bts: c.bts, term: t, access: d.acc, issues, label: `4G · ${fmt(c.cell.rsrp, 0)} dBm` };
+            st = { kind: 'cell', up: true, status: c.cell.rsrp >= -100 ? 'optimal' : 'degraded', capacityMbps: dl, capacityDir: dirCap(c.l, t, dl / 3, dl), latencyMs: 10, cell: c.cell, bts: c.bts, term: t, access: d.acc, issues, label: `${c.cell.nr ? '5G' : '4G'} · ${fmt(c.cell.rsrp, 0)} dBm` };
           } else {
             if (c.onAir && c.cell.rsrp < coreThreshold()) issues.push({ level: 'warn', text: `Couverture terrestre insuffisante (RSRP ${fmt(c.cell.rsrp, 0)} dBm < ${fmt(coreThreshold(), 0)} dBm).` });
             const standby = c.onAir && d.acc.access !== 'aucun' && c.cell.rsrp >= coreThreshold() - 20;
@@ -1442,6 +1776,16 @@
         blrLinkOf: (o) => radioLinksOf(o).find((l) => l.medium === 'blr') || null,
         // Direct-to-Device
         cellLinksOf: (o) => radioLinksOf(o).filter((l) => l.medium === 'cell'),
+        // Antennes actives : panneau numérique (pas hybride), nombre de ports par polarisation, terminaux servis
+        mimoNumerique: (o) => {
+          const a = antenneActive(o, o.type === 'blrBts' ? RP.getBlrBand(o.props.band).f : undefined);
+          return !!a && a.cfg.mode !== 'hybride';
+        },
+        mimoPorts: (o) => {
+          const a = antenneActive(o, o.type === 'blrBts' ? RP.getBlrBand(o.props.band).f : undefined);
+          return a ? a.cfg.trxV * a.cfg.trxH : 0;
+        },
+        terminauxDe: (o) => radioLinksOf(o).filter((l) => l.medium === 'cell' || l.medium === 'blr').length,
         feedersOf: (o) => radioLinksOf(o).filter((l) => l.medium === 'feeder'),
         accessLinksOf: (o) => radioLinksOf(o).filter((l) => l.medium === 'd2d' || l.medium === 'cell'),
         satLinksOf: (o) => radioLinksOf(o).filter((l) => l.medium === 'd2d'),
@@ -1639,7 +1983,22 @@
       if (auPlan && num(st.refLat, REF.lat) === REF.lat && num(st.refLon, REF.lon) === REF.lon)
         avertissements.push('Sites placés sur le plan à partir de l’origine par défaut (Ouagadougou) : si le réseau est ailleurs, réglez l’origine du plan ou les coordonnées des sites.');
       if (st.relief !== 'reel') avertissements.push('Relief dessiné : les altitudes viennent des réglages des sites et les collines du plan ne sont pas reprises ; Google Earth montre le vrai relief, qui peut en différer.');
-      return { titre: st.title || 'Réseau', sites, liaisons, fresnel, secteurs, pointages: pointages.map((p) => ({ nom: p.nom, statut: p.statut, points: p.points, ideal: p.ideal, infos: p.infos })), avertissements };
+      // Faisceaux des antennes actives : éventail de l'ouverture à 3 dB, jusqu'à 10 % au-delà du terminal
+      const faisceaux = [];
+      if (avecFresnel)
+        for (const f of faisceauxActifs()) {
+          const g = geoOf(f.station);
+          const alt = groundOf(f.station) + heightOf(f.station);
+          const r = Math.max(0.05, f.distanceKm * 1.1) * 1000;
+          const poly = [[g.lat, g.lon, alt]];
+          const n = Math.max(4, Math.ceil(f.ouvertureDeg / 2));
+          for (let i = 0; i <= n; i++) {
+            const q = K.deplacer(g.lat, g.lon, f.azDeg - f.ouvertureDeg / 2 + (f.ouvertureDeg * i) / n, r);
+            poly.push([q.lat, q.lon, alt]);
+          }
+          faisceaux.push({ id: f.lien.id, nom: `Faisceau ${f.station.name} → ${f.terminal.name}`, statut: f.statut, groupe: f.groupe, polygone: poly, infos: [['Antenne', f.config], ['Gain du faisceau', fmt(f.gainDbi, 1) + ' dBi'], ['Ouverture à 3 dB', fmt(f.ouvertureDeg, 1) + '°'], ['Écart à l’axe du panneau', fmt(f.ecartDeg, 0) + '°'], ['MU-MIMO', f.groupe === null ? 'un terminal à la fois' : `groupe ${f.groupe + 1} sur ${f.groupes} (${MIMO.PRECODAGES[f.mode] || f.mode})`]] });
+        }
+      return { titre: st.title || 'Réseau', sites, liaisons, fresnel, secteurs, faisceaux, pointages: pointages.map((p) => ({ nom: p.nom, statut: p.statut, points: p.points, ideal: p.ideal, infos: p.infos })), avertissements };
     }
     /** Enveloppe de la 1ère zone de Fresnel autour du rayon (altitude = visée − renflement), limite des 60 %, point critique. */
     function enveloppeFresnel(nom, ga, gb, pr, arc) {
@@ -1714,7 +2073,9 @@
         const g = geoOf(bts);
         const alt = groundOf(bts) + heightOf(bts);
         const az = num(bts.props.azimuthDeg, 90);
-        const ouv = Math.min(360, Math.max(1, num(bts.props.sectorDeg, 90)));
+        // Antenne active : zone balayée par les faisceaux du panneau (± 60°), à la place du secteur
+        const actif = !!antenneActive(bts, RP.getBlrBand(bts.props.band).f, null, { sansPannes: true });
+        const ouv = actif ? 120 : Math.min(360, Math.max(1, num(bts.props.sectorDeg, 90)));
         const poly = ouv < 360 ? [[g.lat, g.lon, alt]] : [];
         const n = Math.max(4, Math.ceil(ouv / 3));
         for (let i = 0; i <= n; i++) {
@@ -1723,7 +2084,7 @@
         }
         const statut = liens.length ? liens.map((l) => l.state.status).reduce((a, b) => worst(a, b), 'optimal') : 'optimal';
         const band = RP.getBlrBand(bts.props.band);
-        out.push({ id: bts.id, nom: `Secteur ${bts.name}`, statut, polygone: poly, infos: [['Bande', band ? band.label || bts.props.band + ' GHz' : bts.props.band], ['Azimut', fmt(az, 0) + '°'], ['Ouverture', fmt(ouv, 0) + '°'], ['Terminaux (CPE)', String(liens.length)]] });
+        out.push({ id: bts.id, nom: `${actif ? 'Panneau' : 'Secteur'} ${bts.name}`, statut, polygone: poly, infos: [['Bande', band ? band.label || bts.props.band + ' GHz' : bts.props.band], ['Azimut', fmt(az, 0) + '°'], ['Ouverture', fmt(ouv, 0) + '°'], ['Terminaux (CPE)', String(liens.length)]] });
       }
       return out;
     }
@@ -1826,7 +2187,9 @@
       const dKm = geo.km;
       const bp = em.props;
       if (em.type === 'gnodeb') {
-        const c = D2.terrestrialCell({ band: bp.cellBand || 'B20', txDbm: num(bp.cellTxDbm, 46), gainDbi: num(bp.cellGainDbi, 17), hbM: num(bp.cellHeightM, 30), channelMHz: num(bp.cellChannelMHz, 10), terrain: bp.terrain || 'rural', dKm, mediane: true, recepteur: rc });
+        const aa = antenneActive(em);
+        const extra = aa ? { azDeg: U.angleDiff(geo.azimutDeg, num(bp.azimuthDeg, 0)), dhM: rc.hauteurM - num(bp.cellHeightM, 30), sansRayon: true, rsrpSeul: true } : {};
+        const c = celluleDe(em, null, Object.assign({ dKm, mediane: true, recepteur: rc, sansPannes: true }, extra));
         return { pred: c.rsrp, dKm, perteDb: c.lossDb };
       }
       if (em.type !== 'blrBts') return null;
@@ -1850,6 +2213,13 @@
         }
       }
       const prof = RP.buildProfile({ distanceKm: d, fGHz: band.f, siteA: { groundM: groundOf(em), antennaM: heightOf(em) }, siteB: { groundM: solPoint, antennaM: rc.hauteurM }, obstacles: [], relief, samples: 60 });
+      const aa = antenneActive(em, band.f, null, { sansPannes: true });
+      if (aa) {
+        // Antenne active : faisceau pointé vers le point de mesure, puissance totale, sans perte de branchement
+        const g = MIMO.gainsVers(aa.cfg, { azDeg: off, elDeg: MIMO.elevationDeg(d * 1000, solPoint + rc.hauteurM - groundOf(em) - heightOf(em)) }, aa.reglage);
+        const pa = 10 * Math.log10(aa.puissanceW * 1000) + g.traficDbi - fsl - gaz - prof.diffractionLossDb + rc.gainDbi - rc.pertesDb;
+        return { pred: pa, dKm, perteDb: fsl + gaz + prof.diffractionLossDb };
+      }
       const pred = Math.min(num(bp.txPowerDbm, 30), band.txMax) - 0.5 + RP.sectorGainDbi(sectorDeg) - offLoss - fsl - gaz - prof.diffractionLossDb + rc.gainDbi - rc.pertesDb;
       return { pred, dKm, perteDb: fsl + gaz + prof.diffractionLossDb + offLoss };
     }
@@ -2047,7 +2417,7 @@
       return '';
     }
 
-    return { worst, rain, climate, interferenceOn, angDiff, HALF_TXT, oppHalf, resolveHalves, endName, interferenceAt, failed, PN, hw, deadHw, cableCut, isDead, faultOf, isHidden, revealedIssue, ifCablesOf, endDead, hiddenPointDb, downState, lowerMod, fhEnd, computeFh, computeBlr, recetteCfg, recetteOn, hash32, recU, recetteDelta, recetteVsat, linkName, vsatChain, satGeometryFor, computeSatellite, constellationOf, satHist, trackServing, clockTxt, isD2dTerm, d2dProfileOf, d2dDefaultSats, d2dConstellation, d2dMoving, d2dTermParams, ntnChip, reachUp, coreFrom, d2dCut, dirCap, computeFeeders, d2dSatGeometry, d2dBudget, computeD2d, coreThreshold, rateTxt, fhRadioEnd, fhLinkOfNode, faultCtx, healthSignature, worse, tirerPannes, recetteRows, recetteVerdict, recetteTol, bondsMesurables, calculReleve, comparaisonMesures, emetteursMesurables, predirePoint, comparaisonParcours, recalageDe, recalagesEmetteur, journalCalc, comparaisonJournal, computeWired, computeAll, logLinkChanges, modOf, profilRapide, donneesKml };
+    return { antenneActive, celluleDe, azimutPanneau, expositionDe, faisceauxActifs, worst, rain, climate, interferenceOn, angDiff, HALF_TXT, oppHalf, resolveHalves, endName, interferenceAt, failed, PN, hw, deadHw, cableCut, isDead, faultOf, isHidden, revealedIssue, ifCablesOf, endDead, hiddenPointDb, downState, lowerMod, fhEnd, computeFh, computeBlr, recetteCfg, recetteOn, hash32, recU, recetteDelta, recetteVsat, linkName, vsatChain, satGeometryFor, computeSatellite, constellationOf, satHist, trackServing, clockTxt, isD2dTerm, d2dProfileOf, d2dDefaultSats, d2dConstellation, d2dMoving, d2dTermParams, ntnChip, reachUp, coreFrom, d2dCut, dirCap, computeFeeders, d2dSatGeometry, d2dBudget, computeD2d, coreThreshold, rateTxt, fhRadioEnd, fhLinkOfNode, faultCtx, healthSignature, worse, tirerPannes, recetteRows, recetteVerdict, recetteTol, bondsMesurables, calculReleve, comparaisonMesures, emetteursMesurables, predirePoint, comparaisonParcours, recalageDe, recalagesEmetteur, journalCalc, comparaisonJournal, computeWired, computeAll, logLinkChanges, modOf, profilRapide, donneesKml };
   }
 
   /** État minimal d'un projet, pour un calcul sans interface. */

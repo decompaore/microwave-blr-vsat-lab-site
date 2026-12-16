@@ -654,5 +654,79 @@
     },
   });
 
+  /* ===================== T8 : une antenne active ===================== */
+  TUTORIALS.push({
+    id: 't8',
+    num: 'T8',
+    title: 'Une antenne active Massive MIMO',
+    subtitle: 'Équiper une station, lire le diagramme, voir les faisceaux, choisir le précodage, périmètre de sécurité',
+    duration: '15 min',
+    tags: ['blr'],
+    mode: 'design',
+    context: '<p>Une <b>BTS BLR à 3,5 GHz</b> sert trois entreprises avec une antenne de secteur. Vous allez la remplacer par un <b>panneau actif 64T64R</b> (Massive MIMO) : un faisceau étroit vers chaque client, plusieurs clients servis en même temps.</p>',
+    objectives: ['Équiper une station d’une antenne active', 'Lire le diagramme du panneau et ses faisceaux', 'Voir les faisceaux sur le canevas', 'Changer le précodage MU-MIMO', 'Calculer le périmètre de sécurité'],
+    steps: [
+      {
+        title: 'Équiper la station',
+        html: '<p>Cliquez sur la <b>BTS BLR</b>. Dans l’inspecteur, champ <b>Antenne de la station</b>, choisissez <b>64T64R</b>. Sur le canevas, un <b>pétale</b> coloré part vers chaque CPE : c’est le faisceau formé pour lui ; le secteur en pointillés est la zone balayée par le panneau (± 60°).</p>',
+        check: (api) => {
+          const b = api.node('BTS BLR');
+          const ok = !!b && !!b.props.antenne && b.props.antenne !== 'passive';
+          return { ok, msg: ok ? `BTS équipée d’un panneau ${b.props.antenne} ✔` : 'Choisissez une antenne active pour la BTS BLR.' };
+        },
+      },
+      {
+        title: 'Lire le diagramme du panneau',
+        html: '<p>Dans l’inspecteur de la BTS, cliquez sur <b>Voir le diagramme et les faisceaux…</b>. La fenêtre est réglée comme le panneau, pointée vers le premier CPE : coupes horizontale et verticale, gain vers le CPE, ouvertures à 3 dB. Cochez <b>Faisceaux de balayage SSB</b> pour voir l’enveloppe qui fixe la couverture.</p>',
+        check: (api) => {
+          const n = api.stats().mimo || 0;
+          return { ok: n >= 1, msg: n ? 'Diagramme du panneau consulté ✔' : 'Ouvrez le diagramme depuis l’inspecteur de la BTS.' };
+        },
+      },
+      {
+        title: 'Lire le bilan d’un CPE',
+        html: '<p>Fermez la fenêtre et cliquez sur la liaison <b>BTS BLR ↔ CPE Ent. A</b>, onglet <b>Bilan de liaison</b>. Les premières étapes décrivent l’antenne active : gain du faisceau vers le CPE, puissance par utilisateur, groupe MU-MIMO, puis le bilan habituel.</p>',
+        check: (api) => {
+          const s = api.link('BTS BLR', 'CPE Ent. A');
+          const ok = !!(s && s.state && s.state.mimo) && !!api.stats().tab_budget;
+          return { ok, msg: ok ? `Faisceau de ${MBV.Util.fmt(s.state.mimo.mu.gainDbi, 1)} dBi vers le CPE A ✔` : 'Ouvrez le bilan de la liaison BTS BLR ↔ CPE Ent. A.' };
+        },
+      },
+      {
+        title: 'Changer le précodage',
+        html: '<p>Revenez à la BTS BLR et passez le <b>Précodage MU-MIMO</b> de <b>ZF</b> à <b>MRT</b>, puis à <b>Aucun</b>. Observez les débits sur les liaisons et la couleur des pétales (une couleur par groupe servi en même temps ; gris : un CPE à la fois). Revenez à <b>ZF</b>.</p>',
+        check: (api) => {
+          const n = api.stats().mimo_precodage || 0;
+          const b = api.node('BTS BLR');
+          const zf = !!b && (b.props.muMimo || 'zf') === 'zf';
+          return { ok: n >= 2 && zf, msg: `${n} changement(s) de précodage${n >= 2 ? '' : ' (essayez MRT et Aucun)'}${zf ? '' : ' · revenez à ZF'}${n >= 2 && zf ? ' ✔' : ''}` };
+        },
+      },
+      {
+        title: 'Le périmètre de sécurité',
+        html: '<p>Dans l’inspecteur de la BTS, cliquez sur <b>Périmètre de sécurité…</b> : distances à respecter devant le panneau pour le public et pour les techniciens (ICNIRP 2020), vue de dessus et exposition au sol.</p>',
+        check: (api) => {
+          const n = api.stats().emf || 0;
+          return { ok: n >= 1, msg: n ? 'Périmètre de sécurité calculé ✔' : 'Ouvrez Périmètre de sécurité… dans l’inspecteur de la BTS.' };
+        },
+      },
+    ],
+    build: () => ({
+      settings: { scaleKm: 0.5, rainMmH: 0 },
+      nodes: [
+        N('building', 'Tour Centre', 500, 400, { floors: 15, groundM: 300 }),
+        N('blrBts', 'BTS BLR', 560, 360, { siteId: 'Tour Centre', band: '3.5', channelMHz: 20, txPowerDbm: 23, sectorDeg: 90, azimuthDeg: 180, heightM: 51, maxMod: '256QAM 5/6' }),
+        N('building', 'Immeuble A', 360, 660, { floors: 5, groundM: 300 }),
+        N('building', 'Immeuble B', 580, 700, { floors: 5, groundM: 300 }),
+        N('building', 'Immeuble C', 800, 640, { floors: 4, groundM: 300 }),
+        N('blrCpe', 'CPE Ent. A', 320, 630, { siteId: 'Immeuble A', heightM: 21 }),
+        N('blrCpe', 'CPE Ent. B', 540, 670, { siteId: 'Immeuble B', heightM: 21 }),
+        N('blrCpe', 'CPE Ent. C', 760, 610, { siteId: 'Immeuble C', heightM: 18 }),
+      ],
+      links: [Lk('BTS BLR', 'CPE Ent. A'), Lk('BTS BLR', 'CPE Ent. B'), Lk('BTS BLR', 'CPE Ent. C')],
+      flows: [],
+    }),
+  });
+
   MBV.Tutorials = { list: TUTORIALS };
 })(typeof window !== 'undefined' ? window : globalThis);
