@@ -751,73 +751,81 @@
       if (n.name) byKey.set(n.name, n);
     }
     const ref = (k) => (byKey.get(k) ? byKey.get(k).id : null);
-    for (const n of topo.nodes) {
-      if (n.props.siteId && !ref(n.props.siteId)) avertissements.push(`« ${n.name} » : le site qui le porte est absent du fichier.`);
-      if (n.props.siteId) n.props.siteId = ref(n.props.siteId) || undefined;
-      if (!n.props.siteId) delete n.props.siteId;
-      if (n.props.coordMode === 'manual' && isSiteType(n.type) && (lireAngle(n.props.lat, 'lat') === null || lireAngle(n.props.lon, 'lon') === null)) {
-        avertissements.push(`« ${n.name} » : coordonnées illisibles, position sur le plan conservée.`);
-        n.props.coordMode = 'plan';
-      }
-      M.clampPos(n);
+    M.indexer();
+    try {
+      return lireSuite();
+    } finally {
+      M.desindexer();
     }
-    M.projeterSites();
-    for (const raw of json.links) {
-      const a = ref(raw.a);
-      const b = ref(raw.b);
-      if (!a || !b) {
-        avertissements.push('Lien écarté : une extrémité est absente du fichier.');
-        continue;
+    function lireSuite() {
+      for (const n of topo.nodes) {
+        if (n.props.siteId && !ref(n.props.siteId)) avertissements.push(`« ${n.name} » : le site qui le porte est absent du fichier.`);
+        if (n.props.siteId) n.props.siteId = ref(n.props.siteId) || undefined;
+        if (!n.props.siteId) delete n.props.siteId;
+        if (n.props.coordMode === 'manual' && isSiteType(n.type) && (lireAngle(n.props.lat, 'lat') === null || lireAngle(n.props.lon, 'lon') === null)) {
+          avertissements.push(`« ${n.name} » : coordonnées illisibles, position sur le plan conservée.`);
+          n.props.coordMode = 'plan';
+        }
+        M.clampPos(n);
       }
-      let medium = raw.medium;
-      if (medium && !Object.prototype.hasOwnProperty.call(MEDIUM_LABEL, medium)) {
-        avertissements.push(`Lien écarté : type inconnu (${M.nodeName(a)} – ${M.nodeName(b)}).`);
-        continue;
-      }
-      if (!medium) {
-        const d = M.decideMedium(M.nodeById(a), M.nodeById(b));
-        if (d.error) {
-          ignores.push(d.error);
+      M.projeterSites();
+      for (const raw of json.links) {
+        const a = ref(raw.a);
+        const b = ref(raw.b);
+        if (!a || !b) {
+          avertissements.push('Lien écarté : une extrémité est absente du fichier.');
           continue;
         }
-        medium = d.medium;
+        let medium = raw.medium;
+        if (medium && !Object.prototype.hasOwnProperty.call(MEDIUM_LABEL, medium)) {
+          avertissements.push(`Lien écarté : type inconnu (${M.nodeName(a)} – ${M.nodeName(b)}).`);
+          continue;
+        }
+        if (!medium) {
+          const d = M.decideMedium(M.nodeById(a), M.nodeById(b));
+          if (d.error) {
+            ignores.push(d.error);
+            continue;
+          }
+          medium = d.medium;
+        }
+        topo.links.push({ id: raw.id || U.uid('l'), a, b, medium, props: JSON.parse(JSON.stringify(raw.props || {})) });
       }
-      topo.links.push({ id: raw.id || U.uid('l'), a, b, medium, props: JSON.parse(JSON.stringify(raw.props || {})) });
-    }
-    for (const raw of json.flows || []) {
-      const src = ref(raw.src);
-      const dst = ref(raw.dst);
-      if (!src || !dst) {
-        avertissements.push(`Flux écarté${raw.name ? ' (« ' + raw.name + ' »)' : ''} : une extrémité est absente du fichier.`);
-        continue;
+      for (const raw of json.flows || []) {
+        const src = ref(raw.src);
+        const dst = ref(raw.dst);
+        if (!src || !dst) {
+          avertissements.push(`Flux écarté${raw.name ? ' (« ' + raw.name + ' »)' : ''} : une extrémité est absente du fichier.`);
+          continue;
+        }
+        topo.flows.push({ id: raw.id || U.uid('f'), name: raw.name || M.nodeName(src) + ' → ' + M.nodeName(dst), src, dst, rateMbps: num(raw.rateMbps, 10), cls: raw.cls || 'data' });
       }
-      topo.flows.push({ id: raw.id || U.uid('f'), name: raw.name || M.nodeName(src) + ' → ' + M.nodeName(dst), src, dst, rateMbps: num(raw.rateMbps, 10), cls: raw.cls || 'data' });
-    }
-    // Panne inconnue de cette version : retirée sans rien révéler (ni équipement, ni nature)
-    const PN = MBV.Pannes;
-    let inconnus = 0;
-    for (const o of topo.nodes.concat(topo.links)) {
-      const f = o.props.fault;
-      if (f === undefined || (estObjet(f) && PN && PN.def(f.type))) continue;
-      delete o.props.fault;
-      if (f) inconnus++;
-    }
-    if (inconnus) avertissements.push('Des données non reconnues par cette version ont été ignorées.');
-    // Format 6 : mesures de terrain, rattachées aux bonds FH du fichier
-    if (json.mesures !== undefined) {
-      const MS = MBV.Mesures;
-      if (!MS) avertissements.push('Mesures de terrain ignorées (module indisponible).');
-      else {
-        const mes = MS.lireProjet(json.mesures, topo.links.filter((l) => l.medium === 'fh').map((l) => l.id), avertissements, topo.nodes.filter((n) => n.type === 'gnodeb' || n.type === 'blrBts').map((n) => n.id));
-        if (mes) topo.mesures = mes;
+      // Panne inconnue de cette version : retirée sans rien révéler (ni équipement, ni nature)
+      const PN = MBV.Pannes;
+      let inconnus = 0;
+      for (const o of topo.nodes.concat(topo.links)) {
+        const f = o.props.fault;
+        if (f === undefined || (estObjet(f) && PN && PN.def(f.type))) continue;
+        delete o.props.fault;
+        if (f) inconnus++;
       }
+      if (inconnus) avertissements.push('Des données non reconnues par cette version ont été ignorées.');
+      // Format 6 : mesures de terrain, rattachées aux bonds FH du fichier
+      if (json.mesures !== undefined) {
+        const MS = MBV.Mesures;
+        if (!MS) avertissements.push('Mesures de terrain ignorées (module indisponible).');
+        else {
+          const mes = MS.lireProjet(json.mesures, topo.links.filter((l) => l.medium === 'fh').map((l) => l.id), avertissements, topo.nodes.filter((n) => n.type === 'gnodeb' || n.type === 'blrBts').map((n) => n.id));
+          if (mes) topo.mesures = mes;
+        }
+      }
+      // Format 8 : révisions figées (copies d'époque, jamais migrées ni recalculées à la lecture)
+      if (json.revisions !== undefined) {
+        const revs = lireRevisions(json.revisions, avertissements);
+        if (revs.length) topo.revisions = revs;
+      }
+      return { topo, ignores, avertissements, version, recent: version > VERSION, moteur };
     }
-    // Format 8 : révisions figées (copies d'époque, jamais migrées ni recalculées à la lecture)
-    if (json.revisions !== undefined) {
-      const revs = lireRevisions(json.revisions, avertissements);
-      if (revs.length) topo.revisions = revs;
-    }
-    return { topo, ignores, avertissements, version, recent: version > VERSION, moteur };
   }
 
   /* ------------------------------------------------------------------
@@ -825,8 +833,50 @@
    * ------------------------------------------------------------------ */
   function modele(e) {
     const kmPerPx = () => num(e.topo.settings.scaleKm, 2) / GRID;
-    const nodeById = (id) => e.topo.nodes.find((n) => n.id === id);
-    const linkById = (id) => e.topo.links.find((l) => l.id === id);
+    /* Index des équipements et des liaisons, actif seulement pendant un calcul complet
+       (`indexer` … `desindexer`, appels imbriqués comptés). Chaque partie (équipements,
+       liaisons) est abandonnée dès que son tableau change (autre tableau ou autre longueur) : même résultat
+       qu'une recherche linéaire, sans parcourir tout le réseau à chaque appel. */
+    let index = null;
+    let profondeur = 0;
+    function construireIndex() {
+      const nodes = new Map();
+      const links = new Map();
+      const adj = new Map();
+      for (const n of e.topo.nodes) if (!nodes.has(n.id)) nodes.set(n.id, n);
+      const ajouter = (id, l) => {
+        const a = adj.get(id);
+        if (a) a.push(l);
+        else adj.set(id, [l]);
+      };
+      for (const l of e.topo.links) {
+        if (!links.has(l.id)) links.set(l.id, l);
+        ajouter(l.a, l);
+        if (l.b !== l.a) ajouter(l.b, l);
+      }
+      return { tn: e.topo.nodes, tl: e.topo.links, nn: e.topo.nodes.length, nl: e.topo.links.length, nodes, links, adj };
+    }
+    function indexer() {
+      if (profondeur++ === 0) index = construireIndex();
+    }
+    function desindexer() {
+      profondeur = Math.max(0, profondeur - 1);
+      if (!profondeur) index = null;
+    }
+    const indexNoeuds = () => (index && index.tn === e.topo.nodes && index.nn === e.topo.nodes.length ? index : null);
+    const indexLiens = () => (index && index.tl === e.topo.links && index.nl === e.topo.links.length ? index : null);
+    const nodeById = (id) => {
+      const x = indexNoeuds();
+      return x ? x.nodes.get(id) : e.topo.nodes.find((n) => n.id === id);
+    };
+    const linkById = (id) => {
+      const x = indexLiens();
+      return x ? x.links.get(id) : e.topo.links.find((l) => l.id === id);
+    };
+    const liensDe = (n) => {
+      const x = indexLiens();
+      return x ? x.adj.get(n.id) || [] : e.topo.links;
+    };
     const catOf = (n) => (CATALOG[n.type] ? CATALOG[n.type].cat : 'ip');
     const sizeOf = (n) => (CATALOG[n.type] ? CATALOG[n.type].size : 40) * (n.props && n.props.siteId ? 0.9 : 1);
     const isEndpoint = (n) => ENDPOINT_TYPES.includes(n.type);
@@ -997,7 +1047,7 @@
     }
     function neighbors(n, media) {
       const out = [];
-      for (const l of e.topo.links) {
+      for (const l of liensDe(n)) {
         if (media && !media.includes(l.medium)) continue;
         if (l.a === n.id) out.push({ link: l, node: nodeById(l.b) });
         else if (l.b === n.id) out.push({ link: l, node: nodeById(l.a) });
@@ -1009,7 +1059,7 @@
       return x ? x.node : null;
     }
     function radioLinksOf(n) {
-      return e.topo.links.filter((l) => RADIO_MEDIA.includes(l.medium) && (l.a === n.id || l.b === n.id));
+      return liensDe(n).filter((l) => RADIO_MEDIA.includes(l.medium) && (l.a === n.id || l.b === n.id));
     }
 
     /** Décide du type de lien entre deux équipements, ou renvoie une erreur pédagogique. */
@@ -1092,7 +1142,7 @@
       return out;
     }
 
-    return { kmPerPx, nodeById, linkById, catOf, sizeOf, isEndpoint, isSite, ensureDefaults, nextName, nextIp, clampPos, nodeName, siteOf, anchorOf, onRoute, routeKmAt, routePos, routeEnd, siteHeightM, reliefReel, altitudeMnt, groundOf, heightOf, distKm, bearingDeg, geoOf, geoDuPlan, ecrireSitesCsv, enCoordonnees, geodesiqueEntre, planDe, projeterSites, neighbors, neighborOfType, radioLinksOf, decideMedium, obstaclesOnPath };
+    return { kmPerPx, indexer, desindexer, nodeById, linkById, catOf, sizeOf, isEndpoint, isSite, ensureDefaults, nextName, nextIp, clampPos, nodeName, siteOf, anchorOf, onRoute, routeKmAt, routePos, routeEnd, siteHeightM, reliefReel, altitudeMnt, groundOf, heightOf, distKm, bearingDeg, geoOf, geoDuPlan, ecrireSitesCsv, enCoordonnees, geodesiqueEntre, planDe, projeterSites, neighbors, neighborOfType, radioLinksOf, decideMedium, obstaclesOnPath };
   }
 
   /* ------------------------------------------------------------------

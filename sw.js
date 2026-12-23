@@ -11,14 +11,14 @@
  *   intercepté ni mis en cache.
  * ===================================================================== */
 'use strict';
-const VERSION = 'e88f29f58a2d';
+const VERSION = 'ccabf1fd11b6';
 const FICHIERS = {
- "app.js": "39a86d882b88c4b192ae1a7fecc7065b369a6ddebc5025a0628c8eca77e7df3f",
+ "app.js": "4e5750bfa34d432e0f498b2f7e0f9f1ab950e8f27702252366ce9d245db4c07f",
  "carte.js": "0000698dc0fa94545f1e2c64a59a3082a64191a6035af86a35a068665b310b11",
  "cartes-uit.js": "3c36fbdb163818cf305e5bd0e684d33a83f5dcdb5089bf19022e4ff54af29839",
  "catalogue.js": "529f7531ccaa95bf1315b6386b075d5336d98ce02cd4a1d817057b45364552bc",
  "d2d_physics.js": "02d36df7d883fa35e7fec015e07442254ae763f32f324985c09ad7ef149bcc1a",
- "docs.js": "040f1c9bc5adcb895e1b282eccdafc900cedc339ccd75ae532cd6021fb7f84f0",
+ "docs.js": "b29fe1a541915df12d22d4d4fb7aad1443e1f958efe58c71e82ca0b12a338cda",
  "docs/captures/activites-tp.png": "376948e2098e8790ddf7945f034322dc249ff484b3a319572224500f36dbd50c",
  "docs/captures/anneau-flux.png": "6001340885786b520d48ba5c778c8bce6e1fb8e4b523c5390cdc4f73459b318a",
  "docs/captures/barre-superieure.png": "2b8b5e43fcd14bad8abea370dc40e837f6b2e9e2a3ce872dbfd9d1087752d4ef",
@@ -50,9 +50,9 @@ const FICHIERS = {
  "manifest.webmanifest": "0161c5001c3577b18abfd245ba6ed9bc1ae40e04bfb4d99c1ddb0d618fd77bd6",
  "mesures.js": "514c69963140b9b4fede29c4edd3417b2d9392f7a1d04902f188c0f4b2266b14",
  "mimo.js": "228cb45f29460c9a7ef7d05bbe61988ca563f46dc964c680bc525c95db4ebcf1",
- "moteur.js": "a4274719be39586654ec9a9b71b1bfedeb11e1395b7dd557d8ec7b5643c3dee3",
+ "moteur.js": "222849f88908a35490971b5ee7c7fa8c8b3ef6712b776132c16a295b4caadc46",
  "pannes.js": "1e4b1d2e27df92a9ef028fe61fafb29eb31967abb0d40b08c5737c8f8c348a36",
- "projet.js": "479833613daefe7a35d1688c61aa6a5bae5469d512db6ac3e2b9c022cc1a72ca",
+ "projet.js": "a8d9c79a6e82850920f0c27d8046b4d64523e36b6de9d344eb152915091b7875",
  "pwa.js": "d3385b263b8d9dab45e5736232089e531454bb99d020daac64045f253f4138ef",
  "radio_physics.js": "95484a6cbe50b22b857583718be8ee49d02eb5ad30e80069d3b43cf2c96deb6f",
  "sat_physics.js": "e5bb6da1c77584d579bc43f7ce953520eb8ff176b9315a92a2798f984575ad6d",

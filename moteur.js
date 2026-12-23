@@ -2330,6 +2330,14 @@
 
     /** Recalcule tous les liens puis la couche réseau. */
     function computeAll() {
+      if (modele.indexer) modele.indexer();
+      try {
+        calculerTout();
+      } finally {
+        if (modele.desindexer) modele.desindexer();
+      }
+    }
+    function calculerTout() {
       const states = new Map();
       for (const sat of etat.topo.nodes.filter((n) => n.type === 'satellite')) computeSatellite(sat, states);
       etat.fhTx = [];
@@ -2446,7 +2454,16 @@
     const { topo, ignores, avertissements } = MBV.Projet.lire(JSON.parse(JSON.stringify(projet)));
     if (Number.isFinite(opts.pluieMmH)) topo.settings.rainMmH = opts.pluieMmH;
     const etat = nouvelEtat(topo, opts);
-    const mot = creer(etat, MBV.Projet.modele(etat));
+    const mod = MBV.Projet.modele(etat);
+    const mot = creer(etat, mod);
+    mod.indexer();
+    try {
+      return calculerSuite(mot, topo, etat, ignores, avertissements);
+    } finally {
+      mod.desindexer();
+    }
+  }
+  function calculerSuite(mot, topo, etat, ignores, avertissements) {
     mot.computeAll();
     return { topo, liaisons: topo.links.map((l) => ({ id: l.id, nom: mot.linkName(l), medium: l.medium, etat: l.state })), reseau: etat.analyse, recette: mot.recetteRows(), mesures: mot.comparaisonMesures(), parcours: ((topo.mesures && topo.mesures.parcours) || []).map((p) => ({ parcours: p, comparaison: mot.comparaisonParcours(p) })), journaux: ((topo.mesures && topo.mesures.journaux) || []).map((j) => ({ journal: j, analyse: mot.comparaisonJournal(j) })), bonds: mot.bondsMesurables(), emetteurs: mot.emetteursMesurables(), recalages: mot.emetteursMesurables().filter((e) => ((topo.mesures && topo.mesures.parcours) || []).some((p) => p.emetteur === e.id)).map((e) => ({ emetteur: e, possibles: mot.recalagesEmetteur(e.id), retenu: ((topo.mesures && topo.mesures.recalages) || []).find((r) => r.emetteur === e.id) || null })), evenements: etat.evenements, ignores, avertissements };
   }
@@ -2593,7 +2610,8 @@
   }
   /**
    * Vérifie un projet reçu (objet du fichier), sans le modifier ni le charger :
-   * pour chaque révision, intégrité (empreinte), signatures des visas (et clés reconnues), recalcul des résultats
+   * pour chaque révision, intégrité (empreinte), signatures des visas (et clés reconnues), authenticité
+   * (`authenticite` : visas signés par des clés reconnues ; approbation sans telle signature = à examiner), recalcul des résultats
    * par ce moteur ; pour le projet, modifications depuis le dernier indice et empreinte.
    * @param {object} o subtle (WebCrypto : sans lui, signatures non vérifiées), cles [{ nom, fonction, id }], recalcul (true par défaut)
    * @returns {Promise<object>} rapport ; verdict 'conforme' | 'a-examiner' | 'non-conforme' (et 'illisible' si le fichier ne se lit pas)
@@ -2619,7 +2637,7 @@
       projet: null,
     };
     for (const r of revs) {
-      const x = { indice: r.indice, date: r.date, auteur: r.auteur, statut: PJ.statutRevision(r), moteur: r.moteur, intacte: PJ.revisionIntacte(r), empreinte: r.empreinte || '', empreinteVisee: PJ.empreinteVisee(r), visas: [], recalcul: null, problemes: [], remarques: [] };
+      const x = { indice: r.indice, date: r.date, auteur: r.auteur, statut: PJ.statutRevision(r), moteur: r.moteur, intacte: PJ.revisionIntacte(r), empreinte: r.empreinte || '', empreinteVisee: PJ.empreinteVisee(r), visas: [], authenticite: { visas: 0, signes: 0, reconnus: 0, etablie: false, notes: [] }, recalcul: null, problemes: [], remarques: [] };
       const sig = o.subtle ? await PJ.verifierRevision(r, o.subtle) : (r.visas || []).map((v) => (v.signature ? 'non vérifiée' : null));
       (r.visas || []).forEach((v, i) => {
         const k = v.signature ? cles.find((c) => c.id === v.signature.id) : null;
@@ -2628,7 +2646,19 @@
         else if (sig[i] === 'non vérifiée') x.remarques.push(`signature du visa « ${PJ.ROLE_LIBELLE[v.role].toLowerCase()} ${v.nom} » non vérifiée (cryptographie indisponible)`);
         else if (sig[i] === 'valide' && cles.length && !k) x.remarques.push(`visa « ${PJ.ROLE_LIBELLE[v.role].toLowerCase()} ${v.nom} » signé par une clé inconnue`);
         else if (k && !x.visas[i].nomConcorde) x.problemes.push(`visa « ${PJ.ROLE_LIBELLE[v.role].toLowerCase()} ${v.nom} » signé par la clé de ${k.nom}`);
+        // Authenticité : l'empreinte prouve l'intégrité, pas l'auteur. Seule une signature valide d'une clé
+        // reconnue, au nom de la personne, établit l'identité ; l'approbation (qui fait foi) l'exige.
+        const libelle = `${PJ.ROLE_LIBELLE[v.role].toLowerCase()} ${v.nom}`;
+        if (!v.signature) {
+          x.authenticite.notes.push(`visa « ${libelle} » non signé : identité non établie`);
+          if (v.role === 'approuve') x.remarques.push(`approbation de « ${v.nom} » sans signature électronique : à confirmer auprès de l’approbateur`);
+        } else if (sig[i] === 'valide' && !k) {
+          if (!cles.length) x.authenticite.notes.push(`visa « ${libelle} » signé par une clé que ce poste ne connaît pas`);
+          if (v.role === 'approuve' && !cles.length) x.remarques.push(`approbation de « ${v.nom} » signée par une clé que ce poste ne connaît pas : importez la clé publique de l’approbateur`);
+        }
       });
+      const reconnus = x.visas.filter((v) => v.signature === 'valide' && v.reconnue && v.nomConcorde).length;
+      Object.assign(x.authenticite, { visas: x.visas.length, signes: x.visas.filter((v) => v.signature === 'valide').length, reconnus, etablie: x.visas.length > 0 && reconnus === x.visas.length });
       if (x.intacte === false) x.problemes.push('contenu modifié en dehors de l’application (empreinte différente)');
       else if (x.intacte === null) x.remarques.push('révision sans empreinte (figée avant le scellement)');
       if (o.recalcul !== false) {
