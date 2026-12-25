@@ -52,6 +52,7 @@
   const LS_GRADES = 'mbv-examen-notes-v1';
   const SUJET_FORMAT = 'mbv-exam-sujet';
   const COPIE_FORMAT = 'mbv-exam-copie';
+  const CORRIGE_FORMAT = 'mbv-exam-corrige'; // corrigé du dépannage (audit S2) : gardé par l'examinateur, jamais distribué
   const LS_SERIES = 'mbv-examen-series-v1'; // listes d'élèves des sujets individuels (copies manquantes)
 
   let ctx = null; // { nav, detail, api }
@@ -61,7 +62,7 @@
   let view = 'home'; // home | create | grade
   let draft = null; // sujet en cours de création
   let pendingSujet = null; // sujet chargé, examen pas encore commencé
-  const grading = { sujet: null, copies: [], selected: null, bareme: null };
+  const grading = { sujet: null, copies: [], selected: null, bareme: null, corriges: {} };
   let timer = null;
 
   /* ------------------------------------------------------------------
@@ -109,6 +110,7 @@
   }
   const enc = (obj) => root.btoa(xor(unescape(encodeURIComponent(JSON.stringify(obj)))));
   const dec = (str) => JSON.parse(decodeURIComponent(escape(xor(root.atob(str)))));
+  const PREUVES_MAX = 40; // topologies gardées par TP (une par groupe d'étapes atteintes ensemble)
   const PRATIQUE_BAREME = { pannes: 12, services: 4, methode: 4, penalite: 1 };
   const pratiqueMax = (p) => {
     const b = Object.assign({}, PRATIQUE_BAREME, (p && p.bareme) || {});
@@ -269,7 +271,7 @@
     for (const t of sujet.tps) exam.tps[t.id] = { steps: [], questions: [], evaluatedAt: null, topology: null };
     if (sujet.pratique) {
       const d = dec(sujet.pratique.data);
-      exam.pratique = { topo: d.topo, faults: d.faults, journal: [], active: false, opened: false };
+      exam.pratique = { topo: d.topo, faults: d.faults || [], journal: [], active: false, opened: false };
     }
     pendingSujet = null;
     save();
@@ -351,7 +353,7 @@
    * Renvoie true si le fichier a été reconnu et traité.
    */
   function openJson(j) {
-    if (!j || (j.format !== SUJET_FORMAT && j.format !== COPIE_FORMAT)) return false;
+    if (!j || (j.format !== SUJET_FORMAT && j.format !== COPIE_FORMAT && j.format !== CORRIGE_FORMAT)) return false;
     const api = MBV.App;
     if (!ctx) ctx = { nav: document.getElementById('labs-list'), detail: document.getElementById('labs-detail'), api };
     if (j.format === SUJET_FORMAT) {
@@ -394,7 +396,16 @@
   /** Appelé par le simulateur à chaque recalcul pendant l'examen (étapes atteintes). */
   function onProgress(labId, steps) {
     if (!exam || !exam.tps[labId]) return;
-    if (mergeSteps(exam.tps[labId], steps)) save();
+    const tp = exam.tps[labId];
+    const nouvelles = steps.map((ok, i) => (ok && !tp.steps[i] ? i : -1)).filter((i) => i >= 0);
+    if (!mergeSteps(tp, steps)) return;
+    // Preuve (audit S1) : topologie du moment où l'étape est atteinte pour la première fois ; l'examinateur y
+    // recalcule l'étape (une étape passagère, pluie montée puis redescendue, reste ainsi vérifiable)
+    if (nouvelles.length && ctx && ctx.api.serialize) {
+      tp.preuves = tp.preuves || [];
+      if (tp.preuves.length < PREUVES_MAX) tp.preuves.push({ t: Date.now(), etapes: nouvelles, topo: ctx.api.serialize() });
+    }
+    save();
   }
   /** Enregistre l'état du TP actuellement chargé (étapes atteintes + topologie). */
   function captureCurrent() {
@@ -403,7 +414,7 @@
     if (!cur || !exam.tps[cur]) return;
     const r = ctx.api.evaluateSteps(cur);
     if (!r) return;
-    mergeSteps(exam.tps[cur], r.steps);
+    onProgress(cur, r.steps);
     Object.assign(exam.tps[cur], { topology: r.topology, evaluatedAt: Date.now() });
     save();
   }
@@ -554,7 +565,7 @@
     if (exam.pratique) {
       capturePratique();
       loadPratique();
-      const result = { faults: ctx.api.faultStatus(exam.pratique.faults), flows: ctx.api.flowStatus() };
+      const result = { faults: ctx.api.faultStatus(exam.pratique.faults || []), flows: ctx.api.flowStatus() };
       if (ctx.api.recetteRows && (ctx.api.recetteOn() || ctx.api.recetteRows().some((r) => r.mesure !== null))) result.recette = ctx.api.recetteRows();
       pratique = { data: enc({ topo: exam.pratique.topo, journal: exam.pratique.journal, result }) };
       ctx.api.setLocked(false);

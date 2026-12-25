@@ -8852,6 +8852,7 @@
       computeAll();
       return flows;
     },
+    
     /** Ping entre deux terminaux (comme l'outil Ping). */
     ping(qa, qb) {
       const a = API.node(qa);

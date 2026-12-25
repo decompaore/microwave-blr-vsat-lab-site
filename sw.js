@@ -11,9 +11,9 @@
  *   intercepté ni mis en cache.
  * ===================================================================== */
 'use strict';
-const VERSION = '4d9340c2a320';
+const VERSION = 'c588e3b0aeb8';
 const FICHIERS = {
- "app.js": "f07db912d96374587d4a561a5e0d1ef545537caee63b507784d7b3d9e532aeb0",
+ "app.js": "bbd6aecc56f2a92eebeab9885340122c0d8a4811e5614bafed4648db267f1089",
  "carte.js": "0000698dc0fa94545f1e2c64a59a3082a64191a6035af86a35a068665b310b11",
  "cartes-uit.js": "3c36fbdb163818cf305e5bd0e684d33a83f5dcdb5089bf19022e4ff54af29839",
  "catalogue.js": "529f7531ccaa95bf1315b6386b075d5336d98ce02cd4a1d817057b45364552bc",
@@ -36,7 +36,7 @@ const FICHIERS = {
  "docs/captures/tp1-faisceau.png": "ce71019b84b757cf1b5336ba9019254fe9c2eba65d67345d02d44740f89ddf47",
  "docs/captures/vsat-pointage.png": "229722655292be3024ae81f93077ff6f04eee391ad93ff82fa4577b83d77196d",
  "edition.js": "8b135e9186a3e650f0af4ac3feb3ce29106cc682ab642d65be16ddc98fba47cf",
- "exam.js": "f132dd26090241b8b155842634ba540abf56d61b2f738ec49c3c66cab7a6df7a",
+ "exam.js": "ef64dffbacd52b0f44880072597cea99da03c2bbf0a79111bb377c5044ff4883",
  "exercices-imprimables.html": "7a09730b2d2e00d8eb2498a5ec3e0f7b718cb30f905c9125251358f3206d1f5a",
  "exercises.js": "8ed5f698b07ee9ae5010a835135b9e087dc190823f84fa7f4b3f94032dc5dd9b",
  "html.js": "e66249226b1310e0e2c0368f63e9a4396939e05724e4bce1281ed3be83b91c67",
