@@ -1216,7 +1216,7 @@
    *   d'accès ; une fois MBV.Formation déchiffré (app.js), les modules.
    * ================================================================= */
   const G_FORM = 'Formation : réseaux sans fil';
-  const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const esc = MBV.Html.esc; // html.js (échappement commun)
   const LETTRES = ['a', 'b', 'c', 'd', 'e'];
   function quizHtml(quiz) {
     return (

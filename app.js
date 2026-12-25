@@ -32,8 +32,8 @@
   const $$ = (sel, ctx = document) => Array.from(ctx.querySelectorAll(sel));
   const SVGNS = 'http://www.w3.org/2000/svg';
   const fmt = U.fmt;
-  const esc = (s) =>
-    String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const esc = MBV.Html.esc; // html.js (échappement commun)
+  const { html, brut, joindre, poser } = MBV.Html; // gabarit sûr : toute nouvelle vue passe par html`…` et poser()
 
   /* ------------------------------------------------------------------
    * 1. CONSTANTES
@@ -254,9 +254,9 @@
     const list = PN().interventionsFor(o);
     const box = document.createElement('div');
     box.className = 'fault-box intervention-box';
-    box.innerHTML = `<h4>Intervention sur site</h4><p class="small-muted">${
+    poser(box, html`<h4>Intervention sur site</h4><p class="small-muted">${
       list.length ? 'Intervenez seulement après avoir localisé le défaut par la mesure : un déplacement inutile coûte cher (et compte dans l’examen pratique).' : 'Aucune intervention matérielle possible : vérifiez les réglages.'
-    }</p>`;
+    }</p>`);
     const row = document.createElement('div');
     row.className = 'btn-row';
     for (const it of list) {
@@ -1097,24 +1097,16 @@
     const nA = nom(r.a, 'Point A');
     const nB = nom(r.b, 'Point B');
     const f = carteUi.format;
-    const ligne = (p, g, z, n) => `<tr><td>${esc(n)}</td><td>${esc(texteCoordUi(g, f))}</td><td class="num">${fmt(z, 0)} m</td></tr>`;
-    $('#pr-points').innerHTML =
-      `<table class="data-table"><thead><tr><th>Point</th><th>Coordonnées</th><th>Sol</th></tr></thead><tbody>${ligne(r.a, q.ga, pr.points[0].ground - (pr.points[0].obstacle || 0), nA)}${ligne(r.b, q.gb, pr.points[pr.points.length - 1].ground - (pr.points[pr.points.length - 1].obstacle || 0), nB)}</tbody></table>` +
-      `<div class="small-muted" id="pr-geo">Distance géodésique (WGS 84) : ${fmt(q.geo.km, 3)} km · azimut A → B : ${fmt(q.geo.azimutDeg, 2)}° ; B → A : ${fmt(q.geo.azimutRetourDeg, 2)}°</div>`;
+    const ligne = (p, g, z, n) => html`<tr><td>${n}</td><td>${texteCoordUi(g, f)}</td><td class="num">${fmt(z, 0)} m</td></tr>`;
+    poser($('#pr-points'), [
+      html`<table class="data-table"><thead><tr><th>Point</th><th>Coordonnées</th><th>Sol</th></tr></thead><tbody>${ligne(r.a, q.ga, pr.points[0].ground - (pr.points[0].obstacle || 0), nA)}${ligne(r.b, q.gb, pr.points[pr.points.length - 1].ground - (pr.points[pr.points.length - 1].obstacle || 0), nB)}</tbody></table>`,
+      html`<div class="small-muted" id="pr-geo">Distance géodésique (WGS 84) : ${fmt(q.geo.km, 3)} km · azimut A → B : ${fmt(q.geo.azimutDeg, 2)}° ; B → A : ${fmt(q.geo.azimutRetourDeg, 2)}°</div>`,
+    ]);
     const source = q.source
-      ? `Relief réel : ${esc(q.source)}${pr.points.some((x) => x.obstacle > 0.5) ? ' ; immeubles et forêts dessinés ajoutés' : ''}.`
-      : `Aucune tuile d’altitudes sur ${q.manquantes.length ? 'la case ' + esc(q.manquantes.join(', ')) : 'ce trajet'} : sol plat entre les deux points, obstacles dessinés (réglages du projet → Gérer les altitudes…).`;
+      ? html`Relief réel : ${q.source}${pr.points.some((x) => x.obstacle > 0.5) ? ' ; immeubles et forêts dessinés ajoutés' : ''}.`
+      : html`Aucune tuile d’altitudes sur ${q.manquantes.length ? 'la case ' + q.manquantes.join(', ') : 'ce trajet'} : sol plat entre les deux points, obstacles dessinés (réglages du projet → Gérer les altitudes…).`;
     const v = profilVerdict(pr);
-    res.innerHTML =
-      `<div class="small-muted" id="pr-source">${source}</div>` +
-      `<div class="chart-box">${profileChartSvg(pr, nA, nB)}</div>` +
-      `<div class="verdict ${v[0]}" id="pr-verdict">${esc(v[1])}</div>` +
-      '<div class="kpi-grid">' +
-      kpi('Dégagement minimal', fmt(pr.minRatio * 100, 0), '% F1') +
-      kpi('Rayon F1 (milieu)', fmt(RP.fresnelRadiusM(pr.distanceKm / 2, pr.distanceKm / 2, pr.fGHz), 1), 'm') +
-      kpi('Renflement (milieu)', fmt(RP.earthBulgeM(pr.distanceKm / 2, pr.distanceKm / 2, P.k), 1), 'm') +
-      kpi('Perte de diffraction', fmt(pr.diffractionLossDb, 1), 'dB') +
-      '</div>';
+    poser(res, html`<div class="small-muted" id="pr-source">${source}</div><div class="chart-box">${brut(profileChartSvg(pr, nA, nB))}</div><div class="verdict ${v[0]}" id="pr-verdict">${v[1]}</div><div class="kpi-grid">${kpi('Dégagement minimal', fmt(pr.minRatio * 100, 0), '% F1')}${kpi('Rayon F1 (milieu)', fmt(RP.fresnelRadiusM(pr.distanceKm / 2, pr.distanceKm / 2, pr.fGHz), 1), 'm')}${kpi('Renflement (milieu)', fmt(RP.earthBulgeM(pr.distanceKm / 2, pr.distanceKm / 2, P.k), 1), 'm')}${kpi('Perte de diffraction', fmt(pr.diffractionLossDb, 1), 'dB')}</div>`);
   }
 
   /* ------------------------------------------------------------------
@@ -1172,10 +1164,10 @@
     if (!box) return;
     const l = fondActif() && fond.img ? fond.legende : null;
     box.hidden = !l;
-    if (!l) return (box.innerHTML = '');
+    if (!l) return poser(box, '');
     const f = S.topo.settings.fond || {};
     const deg = `linear-gradient(to top, ${l.arrets.map((a) => `${a.couleur} ${fmt(a.t * 100, 1).replace(',', '.')}%`).join(', ')})`;
-    box.innerHTML = `<div class="fl-titre">Altitudes (m)</div><div class="fl-corps"><div class="fl-barre" style="background:${deg}"></div><div class="fl-grad">${l.graduations.map((g) => `<span style="bottom:${(g.t * 100).toFixed(1)}%">${fmt(g.z, 0)}</span>`).join('')}</div></div><div class="fl-pied">${esc(f.palette ? MBV.Carte.PALETTE_LIBELLE[f.palette].replace(/ \(.*\)$/, '') : 'Hypsométrique')} · ${fmt(l.zMin, 0)} à ${fmt(l.zMax, 0)} m</div>`;
+    poser(box, html`<div class="fl-titre">Altitudes (m)</div><div class="fl-corps"><div class="fl-barre" style="background:${deg}"></div><div class="fl-grad">${l.graduations.map((g) => html`<span style="bottom:${(g.t * 100).toFixed(1)}%">${fmt(g.z, 0)}</span>`)}</div></div><div class="fl-pied">${(f.palette ? MBV.Carte.PALETTE_LIBELLE[f.palette].replace(/ \(.*\)$/, '') : 'Hypsométrique')} · ${fmt(l.zMin, 0)} à ${fmt(l.zMax, 0)} m</div>`);
   }
   /** Texte d'état du fond : message éventuel, puis équidistance des courbes de niveau tracées. */
   function fondEtatTexte() {
@@ -2958,9 +2950,9 @@
     if (!box) return;
     const e = MOT.expositionDe(n, emfUi.fpr === null ? undefined : emfUi.fpr);
     if (!e) return;
-    $('#emf-kpi').innerHTML = `<div class="kpi-grid">${kpi('Distance de conformité (public)', fmt(e.distances.public, 1), 'm')}${kpi('Distance (travailleurs)', fmt(e.distances.travailleurs, 1), 'm')}${kpi('PIRE maximale', fmt(10 * Math.log10(e.pireW * 1000), 1), 'dBm')}${kpi('Exposition max. au sol', fmt(e.solMaxPct, e.solMaxPct < 1 ? 2 : 1), '% de la limite', e.solMaxPct < 100 ? 'ok' : 'err')}</div>`;
-    box.innerHTML = emfDessus(e) + emfSol(e);
-    $('#emf-etapes').innerHTML = stepsHtml(e.etapes.filter(levelVisible));
+    poser($('#emf-kpi'), html`<div class="kpi-grid">${kpi('Distance de conformité (public)', fmt(e.distances.public, 1), 'm')}${kpi('Distance (travailleurs)', fmt(e.distances.travailleurs, 1), 'm')}${kpi('PIRE maximale', fmt(10 * Math.log10(e.pireW * 1000), 1), 'dBm')}${kpi('Exposition max. au sol', fmt(e.solMaxPct, e.solMaxPct < 1 ? 2 : 1), '% de la limite', e.solMaxPct < 100 ? 'ok' : 'err')}</div>`);
+    poser(box, brut(emfDessus(e) + emfSol(e)));
+    poser($('#emf-etapes'), stepsHtml(e.etapes.filter(levelVisible)));
   }
   /** Vue de dessus des contours de conformité (public, travailleurs), panneau à gauche, axe vers la droite. */
   function emfDessus(e) {
@@ -3296,7 +3288,7 @@
       title.textContent = 'Inspecteur';
       sub.textContent = 'Aucune sélection';
       if (!opts.keepProps) {
-        ipaneProps.innerHTML = `<div class="empty-state"><svg><use href="#ico-select"/></svg><p>Sélectionnez un équipement ou un lien sur le canevas pour afficher et modifier ses paramètres.</p></div>${projectSettingsHtml()}`;
+        poser(ipaneProps, html`<div class="empty-state"><svg><use href="#ico-select"/></svg><p>Sélectionnez un équipement ou un lien sur le canevas pour afficher et modifier ses paramètres.</p></div>${brut(projectSettingsHtml())}`);
         bindProjectSettings();
       }
     } else if (node) {
@@ -3352,12 +3344,12 @@
   }
 
   function renderNodeProps(n) {
-    ipaneProps.innerHTML = '';
+    poser(ipaneProps, '');
     const site = siteOf(n);
     if (site) {
       const m = document.createElement('div');
       m.className = 'mount-info';
-      m.innerHTML = `<span>Fixé sur <b>${esc(site.name)}</b> (${site.type === 'tower' ? 'pylône ' + fmt(siteHeightM(site), 0) + ' m' : 'immeuble ' + fmt(siteHeightM(site), 0) + ' m'})</span>`;
+      poser(m, html`<span>Fixé sur <b>${(site.name)}</b> (${site.type === 'tower' ? 'pylône ' + fmt(siteHeightM(site), 0) + ' m' : 'immeuble ' + fmt(siteHeightM(site), 0) + ' m'})</span>`);
       const b = document.createElement('button');
       b.className = 'btn btn-xs';
       b.textContent = 'Détacher';
@@ -3378,7 +3370,7 @@
     }
     const sec = document.createElement('div');
     sec.className = 'section';
-    sec.innerHTML = '<div class="section-title">Identification</div>';
+    poser(sec, html`<div class="section-title">Identification</div>`);
     renderForm(sec, n, [{ key: 'name', label: 'Nom', kind: 'text' }], (f, v) => {
       pushHistory();
       n.name = String(v).trim() || n.name;
@@ -3387,7 +3379,7 @@
     ipaneProps.appendChild(sec);
     const sec2 = document.createElement('div');
     sec2.className = 'section';
-    sec2.innerHTML = '<div class="section-title">Paramètres</div>';
+    poser(sec2, html`<div class="section-title">Paramètres</div>`);
     sec2.dataset.infoHost = '1';
     renderForm(sec2, n.props, fieldsFor(n), (f, v, c) => onNodeFieldChange(n, f, v, c));
     ipaneProps.appendChild(sec2);
@@ -3398,7 +3390,7 @@
     if (S.mode === 'diag' && !isSite(n) && n.type !== 'satellite' && n.type !== 'd2dSat') {
       const lw = document.createElement('div');
       lw.className = 'section';
-      lw.innerHTML = `<div class="section-title">Voyants</div>${ledsHtml(n)}`;
+      poser(lw, html`<div class="section-title">Voyants</div>${brut(ledsHtml(n))}`);
       ipaneProps.appendChild(lw);
       if (PN().interventionsFor(n).length) ipaneProps.appendChild(interventionBox(n));
     }
@@ -3451,30 +3443,30 @@
   }
 
   function renderLinkProps(l) {
-    ipaneProps.innerHTML = '';
+    poser(ipaneProps, '');
     const st = l.state || {};
     const head = document.createElement('div');
     head.className = 'section';
     const a = nodeById(l.a);
     const b = nodeById(l.b);
-    head.innerHTML = `<div class="section-title">Liaison</div>
-      <div class="field readonly"><label>Type</label><div class="val">${esc(MEDIUM_LABEL[l.medium] || l.medium)}</div></div>
-      <div class="field readonly"><label>Extrémités</label><div class="val">${esc(a.name)} ↔ ${esc(b.name)}</div></div>
-      ${RADIO_MEDIA.includes(l.medium) ? `<div class="field readonly"><label>État</label><div class="val"><span class="status-pill ${st.status}">${esc(RP.statusLabel(st.status))}</span></div></div>` : `<div class="field readonly"><label>État</label><div class="val"><span class="status-pill ${st.up ? 'ok' : 'err'}">${st.up ? 'En service' : 'Hors service'}</span></div></div>`}
-      ${st.distanceKm ? `<div class="field readonly"><label>Distance</label><div class="val">${fmt(st.distanceKm, 2)} km</div></div>` : ''}
-      <div class="field readonly"><label>Débit disponible</label><div class="val">${fmt(st.capacityMbps || 0, 1)} Mbit/s${st.capacityDir && Math.abs(st.capacityDir.ab - st.capacityDir.ba) > 0.5 ? ` (${fmt(st.capacityDir.ab, 1)} / ${fmt(st.capacityDir.ba, 1)})` : ''}</div></div>`;
+    poser(head, html`<div class="section-title">Liaison</div>
+      <div class="field readonly"><label>Type</label><div class="val">${(MEDIUM_LABEL[l.medium] || l.medium)}</div></div>
+      <div class="field readonly"><label>Extrémités</label><div class="val">${(a.name)} ↔ ${(b.name)}</div></div>
+      ${RADIO_MEDIA.includes(l.medium) ? html`<div class="field readonly"><label>État</label><div class="val"><span class="status-pill ${st.status}">${(RP.statusLabel(st.status))}</span></div></div>` : html`<div class="field readonly"><label>État</label><div class="val"><span class="status-pill ${st.up ? 'ok' : 'err'}">${st.up ? 'En service' : 'Hors service'}</span></div></div>`}
+      ${st.distanceKm ? html`<div class="field readonly"><label>Distance</label><div class="val">${fmt(st.distanceKm, 2)} km</div></div>` : ''}
+      <div class="field readonly"><label>Débit disponible</label><div class="val">${fmt(st.capacityMbps || 0, 1)} Mbit/s${st.capacityDir && Math.abs(st.capacityDir.ab - st.capacityDir.ba) > 0.5 ? ` (${fmt(st.capacityDir.ab, 1)} / ${fmt(st.capacityDir.ba, 1)})` : ''}</div></div>`);
     ipaneProps.appendChild(head);
     const load = S.analysis && S.analysis.linkLoads[l.id];
     if (load) {
       const u = document.createElement('div');
       u.className = 'section';
       const pct = Math.min(100, load.utilisation * 100);
-      u.innerHTML = `<div class="section-title">Charge</div><div class="gauge ${pct > 95 ? 'err' : pct > 75 ? 'warn' : ''}"><span style="width:${pct}%"></span></div><div class="small-muted" style="margin-top:4px">${fmt(load.utilisation * 100, 0)} % · ${fmt(load.ab, 1)} Mbit/s →, ${fmt(load.ba, 1)} Mbit/s ←</div>`;
+      poser(u, html`<div class="section-title">Charge</div><div class="gauge ${pct > 95 ? 'err' : pct > 75 ? 'warn' : ''}"><span style="width:${pct}%"></span></div><div class="small-muted" style="margin-top:4px">${fmt(load.utilisation * 100, 0)} % · ${fmt(load.ab, 1)} Mbit/s →, ${fmt(load.ba, 1)} Mbit/s ←</div>`);
       ipaneProps.appendChild(u);
     }
     const sec = document.createElement('div');
     sec.className = 'section';
-    sec.innerHTML = '<div class="section-title">Paramètres</div>';
+    poser(sec, html`<div class="section-title">Paramètres</div>`);
     renderForm(sec, l.props, linkFieldsFor(l), (f, v, c) => onLinkFieldChange(l, f, v, c));
     ipaneProps.appendChild(sec);
     if (st.issues && st.issues.length) ipaneProps.appendChild(issuesBlock(st.issues));
@@ -3507,15 +3499,15 @@
     const st = S.topo.settings;
     let teacherHtml = '';
     
-    return `<div class="section" style="margin-top:6px"><div class="section-title">Projet</div>
-      <div class="field"><label>Titre</label><input type="text" id="set-title" value="${esc(st.title)}"></div>
+    return html`<div class="section" style="margin-top:6px"><div class="section-title">Projet</div>
+      <div class="field"><label>Titre</label><input type="text" id="set-title" value="${(st.title)}"></div>
       <div class="field"><label>Origine du plan (lat.)</label><div class="inline"><input type="number" id="set-lat" step="0.01" value="${num(st.refLat, REF.lat)}"><span class="unit">° N</span></div></div>
       <div class="field"><label>Origine du plan (long.)</label><div class="inline"><input type="number" id="set-lon" step="0.01" value="${num(st.refLon, REF.lon)}"><span class="unit">° E</span></div></div>
       <div class="hint small-muted">L’origine (x = 0, horizon) sert à calculer les coordonnées des stations VSAT placées sur le plan. Par défaut : Ouagadougou.</div></div>
       <div class="section"><div class="section-title">Révisions du projet</div>
       <div class="small-muted" id="rev-resume">…</div>
       <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-revisions" title="Figer l’état du projet sous un indice (A, B, …) avec ses résultats, comparer, restaurer">Révisions…</button><button class="btn btn-xs" id="set-verifier" title="Contrôler un projet reçu sans l’ouvrir : intégrité des indices, signatures des visas, recalcul des résultats figés, empreinte d’un dossier imprimé">Vérifier un projet reçu…</button></div></div>
-      ${propagationSettingsHtml()}
+      ${brut(propagationSettingsHtml())}
       <div class="section"><div class="section-title">Mesures de terrain</div>
       <div class="small-muted" id="mes-resume">…</div>
       <div class="small-muted" id="dt-resume">…</div>
@@ -3529,17 +3521,17 @@
       <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-mnt" title="Importer des tuiles SRTM ou Copernicus, les supprimer, lire l’altitude d’un point">Gérer les altitudes…</button></div></div>
       <div class="section"><div class="section-title">Fond de carte (hors ligne)</div>
       <div class="field"><label>Relief ombré</label><div class="inline"><input type="checkbox" id="set-fond-relief" ${st.fond && st.fond.relief ? 'checked' : ''}><span class="small-muted">teintes et ombrage d’après les altitudes importées</span></div></div>
-      <div class="field"><label>Palette du relief</label><select id="set-fond-palette">${(MBV.Carte ? MBV.Carte.PALETTES : []).map((p) => `<option value="${p}" ${((st.fond && st.fond.palette) || 'hypsometrique') === p ? 'selected' : ''}>${esc(MBV.Carte.PALETTE_LIBELLE[p])}</option>`).join('')}</select></div>
+      <div class="field"><label>Palette du relief</label><select id="set-fond-palette">${(MBV.Carte ? MBV.Carte.PALETTES : []).map((p) => html`<option value="${p}" ${((st.fond && st.fond.palette) || 'hypsometrique') === p ? 'selected' : ''}>${(MBV.Carte.PALETTE_LIBELLE[p])}</option>`)}</select></div>
       <div class="field"><label>Ombrage</label><div class="inline"><input type="range" id="set-fond-ombrage" min="0" max="${MBV.Carte ? MBV.Carte.OMBRAGE_MAX : 10}" step="0.5" value="${st.fond && st.fond.ombrage !== undefined ? st.fond.ombrage : MBV.Carte ? MBV.Carte.OMBRAGE_DEFAUT : 3}" title="Exagération verticale de l’ombrage : 0 = teintes seules, 3 par défaut"><span class="unit" id="set-fond-ombrage-v">${fmt(st.fond && st.fond.ombrage !== undefined ? st.fond.ombrage : MBV.Carte ? MBV.Carte.OMBRAGE_DEFAUT : 3, 1)}</span></div></div>
       <div class="field"><label>Carte importée</label><select id="set-fond-carte"><option value="">Aucune</option></select></div>
       <div class="field"><label>Carte routière (paquet OSM)</label><select id="set-fond-vecteurs"><option value="">Aucune</option></select></div>
       <div class="field"><label>Opacité du fond</label><div class="inline"><input type="range" id="set-fond-opacite" min="0.1" max="1" step="0.05" value="${num(st.fond && st.fond.opacite, 0.6)}"></div></div>
       <div class="field"><label>Quadrillage</label><select id="set-fond-quadrillage" title="Lignes et cotes de coordonnées sur le plan : latitude / longitude ou UTM (WGS 84)"><option value="" ${st.fond && st.fond.quadrillage ? '' : 'selected'}>Aucun</option><option value="geo" ${st.fond && st.fond.quadrillage === 'geo' ? 'selected' : ''}>Latitude / longitude</option><option value="utm" ${st.fond && st.fond.quadrillage === 'utm' ? 'selected' : ''}>UTM (km)</option></select></div>
-      <div class="field"><label>Courbes de niveau</label><select id="set-fond-courbes" title="Courbes de niveau d’après les altitudes importées ; une courbe sur ${MBV.Carte ? MBV.Carte.MAITRESSE : 5} (maîtresse) est épaissie et cotée">${courbesOptions(st.fond && st.fond.courbes)}</select></div>
-      <div class="small-muted" id="fond-etat">${esc(fondActif() ? fondEtatTexte() : '')}</div>
+      <div class="field"><label>Courbes de niveau</label><select id="set-fond-courbes" title="Courbes de niveau d’après les altitudes importées ; une courbe sur ${MBV.Carte ? MBV.Carte.MAITRESSE : 5} (maîtresse) est épaissie et cotée">${brut(courbesOptions(st.fond && st.fond.courbes))}</select></div>
+      <div class="small-muted" id="fond-etat">${(fondActif() ? fondEtatTexte() : '')}</div>
       <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-cartes" title="Importer un paquet de carte OpenStreetMap (.mbvcarte) ou une carte géoréférencée (image + .pgw / .jgw / .wld, .kml ou .kmz), les supprimer">Gérer les cartes…</button></div></div>
-      ${osmSettingsHtml()}
-      ${teacherHtml}
+      ${brut(osmSettingsHtml())}
+      ${brut(teacherHtml)}
       <div class="section"><div class="section-title">Raccourcis clavier</div>
       <div class="small-muted">V sélection · L lier · F flux · P ping · C panne (Diagnostic) · Suppr supprimer · Ctrl+Z / Ctrl+Y annuler / rétablir · Ctrl+S sauvegarder · + / − / 0 zoom · Échap annuler · molette = zoom · glisser le fond = déplacer la vue</div></div>`;
   }
@@ -3861,7 +3853,7 @@
     const box = $('#mnt-liste');
     if (!box) return;
     if (!TERRAIN || !TERRAIN.Stock.disponible()) {
-      box.innerHTML = '<p class="small-muted">Ce navigateur ne permet pas de garder des altitudes sur le poste.</p>';
+      poser(box, html`<p class="small-muted">Ce navigateur ne permet pas de garder des altitudes sur le poste.</p>`);
       $('#mnt-import').disabled = true;
       return;
     }
@@ -3869,19 +3861,19 @@
     try {
       l = await TERRAIN.Stock.liste();
     } catch (e) {
-      box.innerHTML = `<p class="small-muted">${esc(e.message)}</p>`;
+      poser(box, html`<p class="small-muted">${(e.message)}</p>`);
       return;
     }
     if (!l.length) {
-      box.innerHTML = '<p class="small-muted">Aucune tuile sur ce poste.</p>';
+      poser(box, html`<p class="small-muted">Aucune tuile sur ce poste.</p>`);
       return;
     }
     const mo = (o) => fmt(o / 1048576, 1) + ' Mo';
-    box.innerHTML = `<table class="data-table mnt-table"><thead><tr><th>Case</th><th>Source</th><th>Résolution</th><th>Altitudes</th><th>Taille</th><th>Importée le</th><th></th></tr></thead><tbody>${l
+    poser(box, html`<table class="data-table mnt-table"><thead><tr><th>Case</th><th>Source</th><th>Résolution</th><th>Altitudes</th><th>Taille</th><th>Importée le</th><th></th></tr></thead><tbody>${l
       .map(
-        (f) => `<tr data-id="${esc(f.id)}"><td>${esc(f.nom)}</td><td>${esc(f.source)}${f.origine ? `<div class="small-muted">${esc(f.origine)}</div>` : ''}</td><td class="num">${f.resolutionM} m</td><td class="num">${fmt(f.min, 0)} à ${fmt(f.max, 0)} m${f.vides ? ` <span title="points sans donnée">(${f.vides} vides)</span>` : ''}</td><td class="num">${mo(f.octets)}</td><td>${esc(f.importe ? new Date(f.importe).toLocaleDateString('fr-FR') : '')}</td><td><button class="btn btn-xs btn-ghost mnt-suppr" title="Supprimer cette tuile du poste">Supprimer</button></td></tr>`
+        (f) => html`<tr data-id="${(f.id)}"><td>${(f.nom)}</td><td>${(f.source)}${f.origine ? html`<div class="small-muted">${(f.origine)}</div>` : ''}</td><td class="num">${f.resolutionM} m</td><td class="num">${fmt(f.min, 0)} à ${fmt(f.max, 0)} m${f.vides ? html` <span title="points sans donnée">(${f.vides} vides)</span>` : ''}</td><td class="num">${mo(f.octets)}</td><td>${(f.importe ? new Date(f.importe).toLocaleDateString('fr-FR') : '')}</td><td><button class="btn btn-xs btn-ghost mnt-suppr" title="Supprimer cette tuile du poste">Supprimer</button></td></tr>`
       )
-      .join('')}</tbody></table><div class="small-muted">Total : ${l.length} tuile(s), ${mo(l.reduce((a, f) => a + f.octets, 0))}. Si plusieurs tuiles couvrent un point, la plus fine est lue, puis Copernicus avant SRTM.</div>`;
+      }</tbody></table><div class="small-muted">Total : ${l.length} tuile(s), ${mo(l.reduce((a, f) => a + f.octets, 0))}. Si plusieurs tuiles couvrent un point, la plus fine est lue, puis Copernicus avant SRTM.</div>`);
     $$('.mnt-suppr', box).forEach((b) =>
       b.addEventListener('click', async () => {
         const id = b.closest('tr').dataset.id;
@@ -3941,7 +3933,7 @@
     try {
       const p = await TERRAIN.preparer([{ lat, lon }]);
       const r = TERRAIN.interroger(lat, lon);
-      if (r) res.innerHTML = `Altitude : <b>${fmt(r.altitudeM, 1)} m</b> <span class="small-muted">(${esc(r.tuile)})</span>`;
+      if (r) poser(res, html`Altitude : <b>${fmt(r.altitudeM, 1)} m</b> <span class="small-muted">(${(r.tuile)})</span>`);
       else if (p.manquantes.length) res.textContent = `Aucune tuile pour la case ${p.manquantes.join(', ')} : importez-la.`;
       else res.textContent = 'Pas d’altitude en ce point : maille sans donnée dans les tuiles importées.';
     } catch (e) {
@@ -4117,26 +4109,26 @@
     if (!box || !CAT) return;
     CAT.completer(S.topo);
     const l = CAT.etatEquipements(S.topo);
-    const sans = S.topo.settings.sansEquipements ? ' <b>Réglage du projet : fichier enregistré sans ces équipements.</b>' : '';
+    const sans = S.topo.settings.sansEquipements ? html` <b>Réglage du projet : fichier enregistré sans ces équipements.</b>` : '';
     if (!l.length) {
-      box.innerHTML = `<p class="small-muted">Le projet n’utilise aucune antenne ni fiche radio de constructeur.${sans}</p>`;
+      poser(box, html`<p class="small-muted">Le projet n’utilise aucune antenne ni fiche radio de constructeur.${sans}</p>`);
       return;
     }
     const ETAT = {
       identique: 'identique à celle du poste',
-      differente: '<span class="t-warn">différente de celle du poste</span> (le calcul utilise celle du projet)',
-      'absente-poste': '<span class="t-warn">absente de ce poste</span> (copie du projet utilisée)',
+      differente: html`<span class="t-warn">différente de celle du poste</span> (le calcul utilise celle du projet)`,
+      'absente-poste': html`<span class="t-warn">absente de ce poste</span> (copie du projet utilisée)`,
       'poste-seul': 'sur le poste, copiée à l’enregistrement',
-      manquante: '<span class="t-err">absente du projet et du poste</span> : modèle générique',
+      manquante: html`<span class="t-err">absente du projet et du poste</span> : modèle générique`,
     };
-    box.innerHTML = `<table class="data-table mnt-table eq-table"><thead><tr><th>Type</th><th>Équipement</th><th>Copie du projet</th><th></th></tr></thead><tbody>${l
+    poser(box, html`<table class="data-table mnt-table eq-table"><thead><tr><th>Type</th><th>Équipement</th><th>Copie du projet</th><th></th></tr></thead><tbody>${l
       .map((e) => {
         const b = [];
-        if (e.etat === 'differente') b.push(`<button class="btn btn-xs eq-reprendre" title="Remplacer la copie du projet par la version du poste (les résultats peuvent changer)">Reprendre celle du poste</button>`, `<button class="btn btn-xs btn-ghost eq-poste" title="Remplacer la version du poste par la copie du projet">Copier sur le poste</button>`);
-        if (e.etat === 'absente-poste') b.push(`<button class="btn btn-xs eq-poste" title="Ajouter cet équipement au catalogue de ce poste, pour d’autres projets">Ajouter au poste</button>`);
-        return `<tr data-id="${esc(e.id)}" data-genre="${e.genre}" class="eq-ligne"><td>${e.genre === 'antenne' ? 'Antenne' : 'Fiche radio'}</td><td>${esc(e.id)}</td><td>${ETAT[e.etat]}</td><td>${b.join(' ')}</td></tr>`;
+        if (e.etat === 'differente') b.push(html`<button class="btn btn-xs eq-reprendre" title="Remplacer la copie du projet par la version du poste (les résultats peuvent changer)">Reprendre celle du poste</button>`, html`<button class="btn btn-xs btn-ghost eq-poste" title="Remplacer la version du poste par la copie du projet">Copier sur le poste</button>`);
+        if (e.etat === 'absente-poste') b.push(html`<button class="btn btn-xs eq-poste" title="Ajouter cet équipement au catalogue de ce poste, pour d’autres projets">Ajouter au poste</button>`);
+        return html`<tr data-id="${(e.id)}" data-genre="${e.genre}" class="eq-ligne"><td>${e.genre === 'antenne' ? 'Antenne' : 'Fiche radio'}</td><td>${(e.id)}</td><td>${ETAT[e.etat]}</td><td>${joindre(b, ' ')}</td></tr>`;
       })
-      .join('')}</tbody></table><div class="small-muted">Le fichier du projet garde une copie de ces équipements : il donne les mêmes résultats sur tous les postes, sans import.${sans}</div>`;
+      }</tbody></table><div class="small-muted">Le fichier du projet garde une copie de ces équipements : il donne les mêmes résultats sur tous les postes, sans import.${sans}</div>`);
     const de = (b) => {
       const tr = b.closest('tr');
       return l.find((x) => x.id === tr.dataset.id && x.genre === tr.dataset.genre);
@@ -4171,12 +4163,12 @@
     try {
       l = await CAT.Stock.radios.liste();
     } catch (e) {
-      box.innerHTML = `<p class="small-muted">${esc(e.message)}</p>`;
+      poser(box, html`<p class="small-muted">${(e.message)}</p>`);
       return;
     }
     if (!l.length) {
-      box.innerHTML = '<p class="small-muted">Aucune fiche radio sur ce poste.</p>';
-      $('#rad-detail').innerHTML = '';
+      poser(box, html`<p class="small-muted">Aucune fiche radio sur ce poste.</p>`);
+      poser($('#rad-detail'), '');
       return;
     }
     const rs = l.map((f) => {
@@ -4187,12 +4179,12 @@
       }
     });
     const bandes = (r) => (r.bandes.length ? r.bandes.map((b) => `${fmt(b.minGHz, 3)} – ${fmt(b.maxGHz, 3)}`).join(', ') : 'toutes');
-    box.innerHTML = `<table class="data-table mnt-table rad-table"><thead><tr><th>Fabricant</th><th>Modèle</th><th>Bandes (GHz)</th><th>Canaux (MHz)</th><th>Modulations</th><th>XPIF</th><th></th></tr></thead><tbody>${rs
+    poser(box, html`<table class="data-table mnt-table rad-table"><thead><tr><th>Fabricant</th><th>Modèle</th><th>Bandes (GHz)</th><th>Canaux (MHz)</th><th>Modulations</th><th>XPIF</th><th></th></tr></thead><tbody>${rs
       .map((r) => {
         const ms = [...new Set(Object.values(r.canaux).flat().map((m) => m.id))];
-        return `<tr data-id="${esc(r.id)}" class="rad-ligne" title="Afficher les seuils"><td>${esc(r.fabricant || '—')}</td><td>${esc(r.modele)}</td><td class="num">${bandes(r)}</td><td class="num">${r.largeurs().join(', ')}</td><td>${esc(ms[0])} → ${esc(ms[ms.length - 1])} (${ms.length})</td><td class="num">${Number.isFinite(r.xpifDb) ? fmt(r.xpifDb, 0) + ' dB' : '—'}</td><td class="cat-actions"><button class="btn btn-xs btn-ghost rad-modif" title="Modifier les seuils, puissances, débits, Kn, bandes et XPIF">Modifier</button><button class="btn btn-xs btn-ghost rad-dupl" title="Créer une copie sous un autre nom de modèle">Dupliquer</button><button class="btn btn-xs btn-ghost rad-export" title="Enregistrer cette fiche en CSV (format du modèle)">Exporter</button><button class="btn btn-xs btn-ghost rad-suppr" title="Supprimer cette fiche du poste">Supprimer</button></td></tr>`;
+        return html`<tr data-id="${(r.id)}" class="rad-ligne" title="Afficher les seuils"><td>${(r.fabricant || '—')}</td><td>${(r.modele)}</td><td class="num">${bandes(r)}</td><td class="num">${r.largeurs().join(', ')}</td><td>${(ms[0])} → ${(ms[ms.length - 1])} (${ms.length})</td><td class="num">${Number.isFinite(r.xpifDb) ? fmt(r.xpifDb, 0) + ' dB' : '—'}</td><td class="cat-actions"><button class="btn btn-xs btn-ghost rad-modif" title="Modifier les seuils, puissances, débits, Kn, bandes et XPIF">Modifier</button><button class="btn btn-xs btn-ghost rad-dupl" title="Créer une copie sous un autre nom de modèle">Dupliquer</button><button class="btn btn-xs btn-ghost rad-export" title="Enregistrer cette fiche en CSV (format du modèle)">Exporter</button><button class="btn btn-xs btn-ghost rad-suppr" title="Supprimer cette fiche du poste">Supprimer</button></td></tr>`;
       })
-      .join('')}</tbody></table><div class="small-muted">Total : ${rs.length} fiche(s). Cliquez sur une ligne pour voir ses seuils. Pour l’utiliser dans un bond, choisissez-la dans les paramètres de l’ODU ou de la Full-Outdoor (« Fiche radio »).</div>`;
+      }</tbody></table><div class="small-muted">Total : ${rs.length} fiche(s). Cliquez sur une ligne pour voir ses seuils. Pour l’utiliser dans un bond, choisissez-la dans les paramètres de l’ODU ou de la Full-Outdoor (« Fiche radio »).</div>`);
     $$('.rad-ligne', box).forEach((tr) =>
       tr.addEventListener('click', (e) => {
         if (e.target.closest('.cat-actions')) return;
@@ -4239,24 +4231,22 @@
     const box = $('#rad-detail');
     if (!box || !r) return;
     const bandesTxt = r.bandes.map((b) => `${nbAff(b.minGHz)} – ${nbAff(b.maxGHz)}`).join(' ; ');
-    box.innerHTML =
-      `<div class="section-title">Modifier la fiche radio : ${esc(r.id)}</div>
+    poser(box, [html`<div class="section-title">Modifier la fiche radio : ${(r.id)}</div>
       <div class="rad-form">
-      <div class="field"><label>Fabricant</label><input type="text" class="rad-f-fab" value="${esc(r.fabricant || '')}"></div>
-      <div class="field"><label>Modèle</label><input type="text" class="rad-f-mod" value="${esc(r.modele)}"></div>
-      <div class="field"><label>Bandes (GHz)</label><input type="text" class="rad-f-bandes" value="${esc(bandesTxt)}" placeholder="7,125 – 8,5 ; 10,7 – 11,7 (vide : toutes)"></div>
-      <div class="field"><label>XPIF</label><div class="inline"><input type="text" class="rad-f-xpif" value="${nbAff(r.xpifDb)}" placeholder="vide : valeur du simulateur"><span class="unit">dB</span></div></div>` +
+      <div class="field"><label>Fabricant</label><input type="text" class="rad-f-fab" value="${(r.fabricant || '')}"></div>
+      <div class="field"><label>Modèle</label><input type="text" class="rad-f-mod" value="${(r.modele)}"></div>
+      <div class="field"><label>Bandes (GHz)</label><input type="text" class="rad-f-bandes" value="${(bandesTxt)}" placeholder="7,125 – 8,5 ; 10,7 – 11,7 (vide : toutes)"></div>
+      <div class="field"><label>XPIF</label><div class="inline"><input type="text" class="rad-f-xpif" value="${nbAff(r.xpifDb)}" placeholder="vide : valeur du simulateur"><span class="unit">dB</span></div></div>`,
       r
         .largeurs()
         .map(
-          (c) => `<div class="calc-group-title">Canal de ${c} MHz</div><table class="data-table rad-seuils rad-edit" data-canal="${c}"><thead><tr><th>Modulation</th><th>Seuil (dBm)</th><th>Puissance max (dBm)</th><th>Débit (Mbit/s)</th><th>Kn</th><th title="Gain système publié (puissance − seuil) : contrôle à ± 0,5 dB">Gain système (dB)</th></tr></thead><tbody>${r
+          (c) => html`<div class="calc-group-title">Canal de ${c} MHz</div><table class="data-table rad-seuils rad-edit" data-canal="${c}"><thead><tr><th>Modulation</th><th>Seuil (dBm)</th><th>Puissance max (dBm)</th><th>Débit (Mbit/s)</th><th>Kn</th><th title="Gain système publié (puissance − seuil) : contrôle à ± 0,5 dB">Gain système (dB)</th></tr></thead><tbody>${r
             .canal(c)
-            .map((m) => `<tr data-mod="${esc(m.id)}" data-bits="${m.bits}"><td>${esc(m.id)}</td>${['seuilDbm', 'ptxDbm', 'debitMbps', 'kn', 'gainSysDb'].map((k) => `<td><input type="text" class="rad-v" data-k="${k}" value="${nbAff(m[k])}" size="7"></td>`).join('')}</tr>`)
-            .join('')}</tbody></table>`
-        )
-        .join('') +
-      `<div class="inline" style="margin-top:8px"><button class="btn btn-xs btn-accent rad-f-ok">Enregistrer</button><button class="btn btn-xs btn-ghost rad-f-annuler">Annuler</button><span class="small-muted rad-f-etat"></span></div>
-      <p class="small-muted">L’identifiant « ${esc(r.id)} » est conservé (les projets qui utilisent cette fiche la retrouvent). Pour ajouter ou retirer une modulation ou un canal : exportez la fiche en CSV, modifiez-la dans un tableur, puis importez-la de nouveau.</p></div>`;
+            .map((m) => html`<tr data-mod="${(m.id)}" data-bits="${m.bits}"><td>${(m.id)}</td>${['seuilDbm', 'ptxDbm', 'debitMbps', 'kn', 'gainSysDb'].map((k) => html`<td><input type="text" class="rad-v" data-k="${k}" value="${nbAff(m[k])}" size="7"></td>`)}</tr>`)
+            }</tbody></table>`
+        ),
+      html`<div class="inline" style="margin-top:8px"><button class="btn btn-xs btn-accent rad-f-ok">Enregistrer</button><button class="btn btn-xs btn-ghost rad-f-annuler">Annuler</button><span class="small-muted rad-f-etat"></span></div>
+      <p class="small-muted">L’identifiant « ${(r.id)} » est conservé (les projets qui utilisent cette fiche la retrouvent). Pour ajouter ou retirer une modulation ou un canal : exportez la fiche en CSV, modifiez-la dans un tableur, puis importez-la de nouveau.</p></div>`]);
     $('.rad-f-annuler', box).addEventListener('click', () => radDetail(r));
     $('.rad-f-ok', box).addEventListener('click', async () => {
       const etat = $('.rad-f-etat', box);
@@ -4298,31 +4288,29 @@
     const ctl = CAT.controleGainSysteme(r);
     const tol = fmt(CAT.TOLERANCE_DB, 1);
     const avecGs = ctl.n > 0;
-    box.innerHTML =
-      `<div class="section-title">Fiche radio : ${esc(r.fabricant || '')} ${esc(r.modele)}</div>` +
-      `<p class="small-muted rad-controle">${avecGs ? (ctl.ko ? `<span class="t-warn">Gain système de la documentation : ${ctl.ko} écart(s) de plus de ${tol} dB avec puissance − seuil sur ${ctl.n}</span> (écart max ${fmt(ctl.ecartMax, 2)} dB) : vérifiez la saisie.` : `<span class="t-ok">Gain système de la documentation conforme à ± ${tol} dB</span> (${ctl.n} modulations, écart max ${fmt(ctl.ecartMax, 2)} dB).`) : `Gain système non fourni : ajoutez la colonne gain_systeme_db pour contrôler la saisie à ± ${tol} dB.`}</p>` +
+    poser(box, [html`<div class="section-title">Fiche radio : ${r.fabricant || ''} ${r.modele}</div>`,
+      html`<p class="small-muted rad-controle">${avecGs ? (ctl.ko ? html`<span class="t-warn">Gain système de la documentation : ${ctl.ko} écart(s) de plus de ${tol} dB avec puissance − seuil sur ${ctl.n}</span> (écart max ${fmt(ctl.ecartMax, 2)} dB) : vérifiez la saisie.` : html`<span class="t-ok">Gain système de la documentation conforme à ± ${tol} dB</span> (${ctl.n} modulations, écart max ${fmt(ctl.ecartMax, 2)} dB).`) : `Gain système non fourni : ajoutez la colonne gain_systeme_db pour contrôler la saisie à ± ${tol} dB.`}</p>`,
       r
         .largeurs()
         .map((c) => {
           const g = CAT.comparerGenerique(r, c);
           const gl = (m) => (g ? g.lignes.find((x) => x.id === m.id) : null) || {};
-          return `<div class="calc-group-title">Canal de ${c} MHz</div><table class="data-table rad-seuils" data-canal="${c}"><thead><tr><th>Modulation</th><th>Seuil (TEB ${esc(String(r.ber || '1e-6').replace('1e-', '10⁻'))})</th><th>Puissance max</th><th>Débit</th><th>Kn</th>${avecGs ? '<th title="Gain système publié (puissance − seuil)">Gain système</th><th title="Puissance − seuil − gain système publié">Contrôle</th>' : ''}<th title="Seuil générique du simulateur, même canal">Seuil générique</th><th title="Seuil de la fiche − seuil générique (à titre indicatif)">Fiche − générique</th></tr></thead><tbody>${r
+          return html`<div class="calc-group-title">Canal de ${c} MHz</div><table class="data-table rad-seuils" data-canal="${c}"><thead><tr><th>Modulation</th><th>Seuil (TEB ${(String(r.ber || '1e-6').replace('1e-', '10⁻'))})</th><th>Puissance max</th><th>Débit</th><th>Kn</th>${avecGs ? html`<th title="Gain système publié (puissance − seuil)">Gain système</th><th title="Puissance − seuil − gain système publié">Contrôle</th>` : ''}<th title="Seuil générique du simulateur, même canal">Seuil générique</th><th title="Seuil de la fiche − seuil générique (à titre indicatif)">Fiche − générique</th></tr></thead><tbody>${r
             .canal(c)
             .map((m) => {
               const e = Number.isFinite(m.gainSysDb) && Number.isFinite(m.ptxDbm) ? m.ptxDbm - m.seuilDbm - m.gainSysDb : null;
               const x = gl(m);
-              return `<tr data-mod="${esc(m.id)}"><td>${esc(m.id)}</td><td class="num">${v(m.seuilDbm, 1, ' dBm')}</td><td class="num">${v(m.ptxDbm, 1, ' dBm')}</td><td class="num">${v(m.debitMbps, 0, ' Mbit/s')}</td><td class="num">${v(m.kn, 3, '')}</td>${avecGs ? `<td class="num">${v(m.gainSysDb, 1, ' dB')}</td><td class="num rad-ctl ${e === null ? '' : Math.abs(e) <= CAT.TOLERANCE_DB + 1e-9 ? 't-ok' : 't-warn'}">${e === null ? '—' : sg(e)}</td>` : ''}<td class="num">${v(x.seuilGenerique, 1, ' dBm')}</td><td class="num">${sg(x.ecart)}</td></tr>`;
+              return html`<tr data-mod="${(m.id)}"><td>${(m.id)}</td><td class="num">${v(m.seuilDbm, 1, ' dBm')}</td><td class="num">${v(m.ptxDbm, 1, ' dBm')}</td><td class="num">${v(m.debitMbps, 0, ' Mbit/s')}</td><td class="num">${v(m.kn, 3, '')}</td>${avecGs ? html`<td class="num">${v(m.gainSysDb, 1, ' dB')}</td><td class="num rad-ctl ${e === null ? '' : Math.abs(e) <= CAT.TOLERANCE_DB + 1e-9 ? 't-ok' : 't-warn'}">${e === null ? '—' : sg(e)}</td>` : ''}<td class="num">${v(x.seuilGenerique, 1, ' dBm')}</td><td class="num">${sg(x.ecart)}</td></tr>`;
             })
-            .join('')}</tbody></table>${g ? `<div class="small-muted">Seuils génériques : bruit du ${esc(g.bande || 'récepteur')} (NF ${fmt(g.nfDb, 1)} dB) + C/N requis du simulateur. Écart à titre indicatif : le calcul utilise toujours la fiche.</div>` : ''}`;
-        })
-        .join('') +
-      `<p class="small-muted">Fichier : ${esc(r.fichier || '—')} (${esc(r.format === 'json' ? 'JSON' : 'CSV')})${Number.isFinite(r.xpifDb) ? ` · XPIF ${fmt(r.xpifDb, 1)} dB` : ''}${r.origine ? ' · ' + esc(r.origine) : ''}${r.modifie ? ' · modifiée le ' + esc(new Date(r.modifie).toLocaleDateString('fr-FR')) : ''}${(r.notes || []).length ? '<br>Remarques : ' + r.notes.map(esc).join(' ; ') : ''}</p>`;
+            }</tbody></table>${g ? html`<div class="small-muted">Seuils génériques : bruit du ${(g.bande || 'récepteur')} (NF ${fmt(g.nfDb, 1)} dB) + C/N requis du simulateur. Écart à titre indicatif : le calcul utilise toujours la fiche.</div>` : ''}`;
+        }),
+      html`<p class="small-muted">Fichier : ${(r.fichier || '—')} (${(r.format === 'json' ? 'JSON' : 'CSV')})${Number.isFinite(r.xpifDb) ? ` · XPIF ${fmt(r.xpifDb, 1)} dB` : ''}${r.origine ? ' · ' + (r.origine) : ''}${r.modifie ? ' · modifiée le ' + (new Date(r.modifie).toLocaleDateString('fr-FR')) : ''}${(r.notes || []).length ? html`<br>Remarques : ${joindre(r.notes, ' ; ')}` : ''}</p>`]);
   }
   async function catListe() {
     const box = $('#cat-liste');
     if (!box) return;
     if (!CAT || !CAT.Stock.disponible()) {
-      box.innerHTML = '<p class="small-muted">Ce navigateur ne permet pas de garder un catalogue sur le poste.</p>';
+      poser(box, html`<p class="small-muted">Ce navigateur ne permet pas de garder un catalogue sur le poste.</p>`);
       $('#cat-import').disabled = true;
       return;
     }
@@ -4330,21 +4318,21 @@
     try {
       l = await CAT.Stock.liste();
     } catch (e) {
-      box.innerHTML = `<p class="small-muted">${esc(e.message)}</p>`;
+      poser(box, html`<p class="small-muted">${(e.message)}</p>`);
       return;
     }
     if (!l.length) {
-      box.innerHTML = '<p class="small-muted">Aucune antenne sur ce poste.</p>';
-      $('#cat-diag').innerHTML = '';
+      poser(box, html`<p class="small-muted">Aucune antenne sur ce poste.</p>`);
+      poser($('#cat-diag'), '');
       return;
     }
     const ghz = (a) => (a.fMinMHz && a.fMaxMHz && a.fMaxMHz > a.fMinMHz ? `${fmt(a.fMinMHz / 1000, 2)} – ${fmt(a.fMaxMHz / 1000, 2)}` : fmt(a.fMHz / 1000, 3));
-    box.innerHTML = `<table class="data-table mnt-table cat-table"><thead><tr><th>Fabricant</th><th>Modèle</th><th>Fréquence (GHz)</th><th>Gain</th><th>Ouverture H / V</th><th>Avant / arrière</th><th>Pol.</th><th>Diagrammes</th><th></th></tr></thead><tbody>${l
+    poser(box, html`<table class="data-table mnt-table cat-table"><thead><tr><th>Fabricant</th><th>Modèle</th><th>Fréquence (GHz)</th><th>Gain</th><th>Ouverture H / V</th><th>Avant / arrière</th><th>Pol.</th><th>Diagrammes</th><th></th></tr></thead><tbody>${l
       .map(
         (a) =>
-          `<tr data-id="${esc(a.id)}" class="cat-ligne" title="Afficher le diagramme"><td>${esc(a.fabricant || '—')}</td><td>${esc(a.modele)}</td><td class="num">${ghz(a)}</td><td class="num">${fmt(a.gainDbi, 1)} dBi</td><td class="num">${Number.isFinite(a.ouvertureH) ? fmt(a.ouvertureH, 1) : '—'} / ${Number.isFinite(a.ouvertureV) ? fmt(a.ouvertureV, 1) : '—'} °</td><td class="num">${Number.isFinite(a.avantArriere) ? fmt(a.avantArriere, 0) + ' dB' : '—'}</td><td>${esc(a.polarisation || '—')}</td><td>${esc(Object.keys(a.diagrammes || {}).join(', '))}</td><td class="cat-actions"><button class="btn btn-xs btn-ghost cat-modif" title="Modifier le fabricant, le modèle, le gain, les fréquences, la polarisation">Modifier</button><button class="btn btn-xs btn-ghost cat-dupl" title="Créer une copie sous un autre nom de modèle">Dupliquer</button><button class="btn btn-xs btn-ghost cat-export" title="Enregistrer le fichier de l’antenne (.msi, ou NSMA .ant si elle a des coupes de polarisation croisée)">Exporter</button><button class="btn btn-xs btn-ghost cat-suppr" title="Supprimer cette antenne du poste">Supprimer</button></td></tr>`
+          html`<tr data-id="${(a.id)}" class="cat-ligne" title="Afficher le diagramme"><td>${(a.fabricant || '—')}</td><td>${(a.modele)}</td><td class="num">${ghz(a)}</td><td class="num">${fmt(a.gainDbi, 1)} dBi</td><td class="num">${Number.isFinite(a.ouvertureH) ? fmt(a.ouvertureH, 1) : '—'} / ${Number.isFinite(a.ouvertureV) ? fmt(a.ouvertureV, 1) : '—'} °</td><td class="num">${Number.isFinite(a.avantArriere) ? fmt(a.avantArriere, 0) + ' dB' : '—'}</td><td>${(a.polarisation || '—')}</td><td>${(Object.keys(a.diagrammes || {}).join(', '))}</td><td class="cat-actions"><button class="btn btn-xs btn-ghost cat-modif" title="Modifier le fabricant, le modèle, le gain, les fréquences, la polarisation">Modifier</button><button class="btn btn-xs btn-ghost cat-dupl" title="Créer une copie sous un autre nom de modèle">Dupliquer</button><button class="btn btn-xs btn-ghost cat-export" title="Enregistrer le fichier de l’antenne (.msi, ou NSMA .ant si elle a des coupes de polarisation croisée)">Exporter</button><button class="btn btn-xs btn-ghost cat-suppr" title="Supprimer cette antenne du poste">Supprimer</button></td></tr>`
       )
-      .join('')}</tbody></table><div class="small-muted">Total : ${l.length} antenne(s). Cliquez sur une ligne pour voir son diagramme. Pour l’utiliser dans un bond, choisissez-la dans les paramètres de l’antenne (« Modèle »).</div>`;
+      }</tbody></table><div class="small-muted">Total : ${l.length} antenne(s). Cliquez sur une ligne pour voir son diagramme. Pour l’utiliser dans un bond, choisissez-la dans les paramètres de l’antenne (« Modèle »).</div>`);
     $$('.cat-ligne', box).forEach((tr) =>
       tr.addEventListener('click', (e) => {
         if (e.target.closest('.cat-actions')) return;
@@ -4383,13 +4371,13 @@
   function catModifier(a) {
     const box = $('#cat-diag');
     if (!box || !a) return;
-    const ch = (cls, lab, v, unit, ph) => `<div class="field"><label>${lab}</label><div class="inline"><input type="text" class="${cls}" value="${esc(v)}"${ph ? ` placeholder="${esc(ph)}"` : ''}>${unit ? `<span class="unit">${unit}</span>` : ''}</div></div>`;
-    box.innerHTML = `<div class="section-title">Modifier l’antenne : ${esc(a.id)}</div><div class="cat-form">
+    const ch = (cls, lab, v, unit, ph) => html`<div class="field"><label>${lab}</label><div class="inline"><input type="text" class="${cls}" value="${(v)}"${ph ? html` placeholder="${ph}"` : ''}>${unit ? html`<span class="unit">${unit}</span>` : ''}</div></div>`;
+    poser(box, html`<div class="section-title">Modifier l’antenne : ${(a.id)}</div><div class="cat-form">
       ${ch('cat-f-fab', 'Fabricant', a.fabricant || '')}${ch('cat-f-mod', 'Modèle', a.modele)}${ch('cat-f-gain', 'Gain maximal', nbAff(a.gainDbi), 'dBi')}
       ${ch('cat-f-f', 'Fréquence du diagramme', nbAff(a.fMHz), 'MHz')}${ch('cat-f-fmin', 'Fréquence basse', nbAff(a.fMinMHz), 'MHz')}${ch('cat-f-fmax', 'Fréquence haute', nbAff(a.fMaxMHz), 'MHz')}
       ${ch('cat-f-pol', 'Polarisation', a.polarisation || '', '', 'V, H, double…')}${ch('cat-f-com', 'Commentaire', a.commentaire || '')}
       <div class="inline" style="margin-top:8px"><button class="btn btn-xs btn-accent cat-f-ok">Enregistrer</button><button class="btn btn-xs btn-ghost cat-f-annuler">Annuler</button><span class="small-muted cat-f-etat"></span></div>
-      <p class="small-muted">L’identifiant « ${esc(a.id)} » est conservé. Les diagrammes de rayonnement ne se modifient pas ici : importez de nouveau le fichier du constructeur.</p></div>`;
+      <p class="small-muted">L’identifiant « ${(a.id)} » est conservé. Les diagrammes de rayonnement ne se modifient pas ici : importez de nouveau le fichier du constructeur.</p></div>`);
     $('.cat-f-annuler', box).addEventListener('click', () => catDiagramme(a));
     $('.cat-f-ok', box).addEventListener('click', async () => {
       try {
@@ -4422,19 +4410,19 @@
         const th = ((ang - 90) * Math.PI) / 180;
         pts.push(`${(cx + r * Math.cos(th)).toFixed(1)},${(cy + r * Math.sin(th)).toFixed(1)}`);
       }
-      return `<polyline points="${pts.join(' ')}" fill="none" stroke="${coul}" stroke-width="1.6"${tir ? ` stroke-dasharray="${tir}"` : ''}/>`;
+      return html`<polyline points="${pts.join(' ')}" fill="none" stroke="${coul}" stroke-width="1.6"${tir ? ` stroke-dasharray="${tir}"` : ''}/>`;
     };
-    const cercles = [0, 10, 20, 30].map((d) => `<circle cx="${cx}" cy="${cy}" r="${(R * (1 - d / DYN)).toFixed(1)}" fill="none" stroke="#94a3b8" stroke-width="0.6"/><text x="${cx + 3}" y="${(cy - R * (1 - d / DYN) + 10).toFixed(1)}" font-size="9" fill="#64748b">−${d} dB</text>`).join('');
+    const cercles = [0, 10, 20, 30].map((d) => html`<circle cx="${cx}" cy="${cy}" r="${(R * (1 - d / DYN)).toFixed(1)}" fill="none" stroke="#94a3b8" stroke-width="0.6"/><text x="${cx + 3}" y="${(cy - R * (1 - d / DYN) + 10).toFixed(1)}" font-size="9" fill="#64748b">−${d} dB</text>`);
     const rayons = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330].map((g) => {
       const th = ((g - 90) * Math.PI) / 180;
-      return `<line x1="${cx}" y1="${cy}" x2="${(cx + R * Math.cos(th)).toFixed(1)}" y2="${(cy + R * Math.sin(th)).toFixed(1)}" stroke="#cbd5e1" stroke-width="0.5"/><text x="${(cx + (R + 11) * Math.cos(th) - 8).toFixed(1)}" y="${(cy + (R + 11) * Math.sin(th) + 3).toFixed(1)}" font-size="9" fill="#64748b">${g}°</text>`;
+      return html`<line x1="${cx}" y1="${cy}" x2="${(cx + R * Math.cos(th)).toFixed(1)}" y2="${(cy + R * Math.sin(th)).toFixed(1)}" stroke="#cbd5e1" stroke-width="0.5"/><text x="${(cx + (R + 11) * Math.cos(th) - 8).toFixed(1)}" y="${(cy + (R + 11) * Math.sin(th) + 3).toFixed(1)}" font-size="9" fill="#64748b">${g}°</text>`;
     });
     const at = (ang) => a.attenuation(coupes[0][0], ang);
-    box.innerHTML = `<div class="section-title">Diagramme horizontal : ${esc(a.fabricant || '')} ${esc(a.modele)}</div>
-      <div class="inline" style="align-items:flex-start;gap:16px"><svg class="cat-polaire" viewBox="0 0 280 280" width="280" height="280" style="background:#fff;border-radius:6px">${cercles}${rayons.join('')}${coupes.map(trace).join('')}</svg>
-      <div class="small-muted">${coupes.map(([c, l, coul, tir]) => `<div><span style="display:inline-block;width:22px;border-top:2px ${tir ? 'dashed' : 'solid'} ${coul};vertical-align:middle"></span> ${esc(l)} (coupe ${esc(c)})</div>`).join('')}
-      <p>Gain maximal : <b>${fmt(a.gainDbi, 1)} dBi</b> à ${fmt(a.fMHz / 1000, 3)} GHz (parabole équivalente : Ø ≈ ${fmt(a.diametreEquivalentM(), 2)} m).<br>Affaiblissement à 5° : ${fmt(at(5), 1)} dB ; à 30° : ${fmt(at(30), 1)} dB ; à 180° : ${fmt(at(180), 1)} dB.${a.diagrammes.HV || a.diagrammes.VH ? `<br>Polarisation croisée dans l’axe : ${fmt(a.attenuation(a.diagrammes.HV ? 'HV' : 'VH', 0), 1)} dB (XPD de l’antenne).` : ''}</p>
-      <p>Fichier : ${esc(a.fichier || '—')} (${esc(a.format === 'nsma' ? 'NSMA' : 'Planet .msi')})${a.commentaire ? ' — ' + esc(a.commentaire) : ''}${a.origine ? ' · ' + esc(a.origine) : ''}${a.modifie ? ' · modifiée le ' + esc(new Date(a.modifie).toLocaleDateString('fr-FR')) : ''}</p></div></div>`;
+    poser(box, html`<div class="section-title">Diagramme horizontal : ${(a.fabricant || '')} ${(a.modele)}</div>
+      <div class="inline" style="align-items:flex-start;gap:16px"><svg class="cat-polaire" viewBox="0 0 280 280" width="280" height="280" style="background:#fff;border-radius:6px">${cercles}${rayons}${coupes.map(trace)}</svg>
+      <div class="small-muted">${coupes.map(([c, l, coul, tir]) => html`<div><span style="display:inline-block;width:22px;border-top:2px ${tir ? 'dashed' : 'solid'} ${coul};vertical-align:middle"></span> ${(l)} (coupe ${(c)})</div>`)}
+      <p>Gain maximal : <b>${fmt(a.gainDbi, 1)} dBi</b> à ${fmt(a.fMHz / 1000, 3)} GHz (parabole équivalente : Ø ≈ ${fmt(a.diametreEquivalentM(), 2)} m).<br>Affaiblissement à 5° : ${fmt(at(5), 1)} dB ; à 30° : ${fmt(at(30), 1)} dB ; à 180° : ${fmt(at(180), 1)} dB.${a.diagrammes.HV || a.diagrammes.VH ? html`<br>Polarisation croisée dans l’axe : ${fmt(a.attenuation(a.diagrammes.HV ? 'HV' : 'VH', 0), 1)} dB (XPD de l’antenne).` : ''}</p>
+      <p>Fichier : ${(a.fichier || '—')} (${(a.format === 'nsma' ? 'NSMA' : 'Planet .msi')})${a.commentaire ? ' — ' + (a.commentaire) : ''}${a.origine ? ' · ' + (a.origine) : ''}${a.modifie ? ' · modifiée le ' + (new Date(a.modifie).toLocaleDateString('fr-FR')) : ''}</p></div></div>`);
   }
   async function importerCatalogue(files) {
     const etat = $('#cat-etat');
@@ -4529,13 +4517,14 @@
     const perso = () => {
       const box = $('#mimo-perso');
       if (mimoUi.id !== 'personnalisee') {
-        box.innerHTML = '';
+        poser(box, '');
         return;
       }
       const p = mimoUi.perso;
-      box.innerHTML = `<div class="mimo-ligne">${champ('mimo-p-trxv', 'Rangées de ports', p.trxV, 'step="1" min="1" max="8"')}${champ('mimo-p-trxh', 'Colonnes de ports', p.trxH, 'step="1" min="1" max="16"')}${champ('mimo-p-kv', 'Éléments par port (vertical)', p.kV, 'step="1" min="1" max="16"')}${champ('mimo-p-kh', 'Éléments par port (horizontal)', p.kH, 'step="1" min="1" max="8"')}</div>
+      // Champs numériques et listes écrits dans le code (valeurs : nombres saisis)
+      poser(box, brut(`<div class="mimo-ligne">${champ('mimo-p-trxv', 'Rangées de ports', p.trxV, 'step="1" min="1" max="8"')}${champ('mimo-p-trxh', 'Colonnes de ports', p.trxH, 'step="1" min="1" max="16"')}${champ('mimo-p-kv', 'Éléments par port (vertical)', p.kV, 'step="1" min="1" max="16"')}${champ('mimo-p-kh', 'Éléments par port (horizontal)', p.kH, 'step="1" min="1" max="8"')}</div>
         <div class="mimo-ligne">${champ('mimo-p-dh', 'Pas horizontal dH', p.dH, 'step="0.05" min="0.3" max="1.5"', 'λ')}${champ('mimo-p-dv', 'Pas vertical dV', p.dV, 'step="0.05" min="0.3" max="1.5"', 'λ')}${champ('mimo-p-f', 'Fréquence', p.fGHz, 'step="0.1" min="0.4" max="100"', 'GHz')}
-        <div class="field"><label for="mimo-p-mode">Formation de faisceau</label><select id="mimo-p-mode"><option value="fixe"${p.mode === 'fixe' ? ' selected' : ''}>numérique entre ports (sous-réseau fixe)</option><option value="hybride"${p.mode === 'hybride' ? ' selected' : ''}>hybride (déphaseur par élément)</option></select></div></div>`;
+        <div class="field"><label for="mimo-p-mode">Formation de faisceau</label><select id="mimo-p-mode"><option value="fixe"${p.mode === 'fixe' ? ' selected' : ''}>numérique entre ports (sous-réseau fixe)</option><option value="hybride"${p.mode === 'hybride' ? ' selected' : ''}>hybride (déphaseur par élément)</option></select></div></div>`));
       for (const [id, k, ent] of [['mimo-p-trxv', 'trxV', 1], ['mimo-p-trxh', 'trxH', 1], ['mimo-p-kv', 'kV', 1], ['mimo-p-kh', 'kH', 1], ['mimo-p-dh', 'dH'], ['mimo-p-dv', 'dV'], ['mimo-p-f', 'fGHz']])
         $('#' + id).addEventListener('input', () => {
           const v = val(id);
@@ -4614,8 +4603,8 @@
     try {
       k = mimoConfig();
     } catch (e) {
-      etat.innerHTML = `<span class="t-err">${esc(e.message)}.</span>`;
-      box.innerHTML = $('#mimo-resultats').innerHTML = $('#mimo-etapes').innerHTML = '';
+      poser(etat, html`<span class="t-err">${e.message}.</span>`);
+      for (const el of [box, $('#mimo-resultats'), $('#mimo-etapes')]) poser(el, '');
       return;
     }
     const reglage = { inclinaisonMecaDeg: mimoUi.tiltM, puissanceW: k.puissanceW };
@@ -4647,18 +4636,19 @@
       codeV = MIMO.coupe(k, rc, 'V', { azDeg: r.max.azDeg, pas: 0.5 }, wc);
     }
     const gTop = Math.ceil((r.max.gainDbi + 1) / 5) * 5;
-    box.innerHTML =
-      mimoGraphe(`Coupe horizontale (élévation ${fmt(r.max.elDeg, 1)}°)`, r.coupeH, { xMin: -90, xMax: 90, gTop, vise: vise.azDeg, maxi: r.faisceauForme ? null : r.max.azDeg, ssb: ssbH, code: codeH, axe: 'azimut' }) +
-      mimoGraphe(`Coupe verticale (azimut ${fmt(r.max.azDeg, 1)}°)`, r.coupeV, { xMin: -45, xMax: 30, gTop, vise: vise.elDeg, maxi: r.faisceauForme ? null : r.max.elDeg, ssb: ssbV, code: codeV, axe: 'élévation' }) +
-      `<div class="small-muted mimo-legende"><div><span class="mimo-l mimo-l-diag"></span> faisceau de trafic</div>${ssbH ? '<div><span class="mimo-l mimo-l-ssb"></span> enveloppe des faisceaux SSB</div>' : ''}${codeH ? '<div><span class="mimo-l mimo-l-code"></span> faisceau du livre de codes</div>' : ''}<div><span class="mimo-l mimo-l-vise"></span> direction visée</div>${r.faisceauForme ? '' : '<div><span class="mimo-l mimo-l-maxi"></span> maximum du diagramme</div>'}</div>`;
+    poser(box, [
+      brut(mimoGraphe(`Coupe horizontale (élévation ${fmt(r.max.elDeg, 1)}°)`, r.coupeH, { xMin: -90, xMax: 90, gTop, vise: vise.azDeg, maxi: r.faisceauForme ? null : r.max.azDeg, ssb: ssbH, code: codeH, axe: 'azimut' })),
+      brut(mimoGraphe(`Coupe verticale (azimut ${fmt(r.max.azDeg, 1)}°)`, r.coupeV, { xMin: -45, xMax: 30, gTop, vise: vise.elDeg, maxi: r.faisceauForme ? null : r.max.elDeg, ssb: ssbV, code: codeV, axe: 'élévation' })),
+      html`<div class="small-muted mimo-legende"><div><span class="mimo-l mimo-l-diag"></span> faisceau de trafic</div>${ssbH ? html`<div><span class="mimo-l mimo-l-ssb"></span> enveloppe des faisceaux SSB</div>` : ''}${codeH ? html`<div><span class="mimo-l mimo-l-code"></span> faisceau du livre de codes</div>` : ''}<div><span class="mimo-l mimo-l-vise"></span> direction visée</div>${r.faisceauForme ? '' : html`<div><span class="mimo-l mimo-l-maxi"></span> maximum du diagramme</div>`}</div>`,
+    ]);
     const pDbm = 10 * Math.log10(k.puissanceW * 1000);
     const lobe = [r.lobeH, r.lobeV].filter(Boolean).sort((a, b) => b.relatifDb - a.relatifDb)[0];
     const verdict = !r.faisceauForme
-      ? `<span class="t-err">Faisceau non formé dans la direction visée : le maximum part à ${fmt(r.ecartDeg, 1)}° (lobe de réseau).</span>`
+      ? html`<span class="t-err">Faisceau non formé dans la direction visée : le maximum part à ${fmt(r.ecartDeg, 1)}° (lobe de réseau).</span>`
       : r.lobeReseau
-        ? `<span class="t-warn">Faisceau formé, mais un lobe de réseau à ${fmt(lobe.relatifDb, 1)} dB disperse la puissance.</span>`
-        : `<span class="t-ok">Faisceau formé dans la direction visée.</span>`;
-    etat.innerHTML = `${esc(k.nTrx + 'T' + k.nTrx + 'R')} · ${k.ne * k.pol} éléments (${k.lignes} × ${k.colonnes} × ${k.pol}) · ${fmt(k.fGHz, 1)} GHz · panneau de ${fmt(k.colonnes * k.dH * k.lambdaM * 100, 0)} × ${fmt(k.lignes * k.dV * k.lambdaM * 100, 0)} cm · ${verdict}`;
+        ? html`<span class="t-warn">Faisceau formé, mais un lobe de réseau à ${fmt(lobe.relatifDb, 1)} dB disperse la puissance.</span>`
+        : html`<span class="t-ok">Faisceau formé dans la direction visée.</span>`;
+    poser(etat, html`${k.nTrx + 'T' + k.nTrx + 'R'} · ${k.ne * k.pol} éléments (${k.lignes} × ${k.colonnes} × ${k.pol}) · ${fmt(k.fGHz, 1)} GHz · panneau de ${fmt(k.colonnes * k.dH * k.lambdaM * 100, 0)} × ${fmt(k.lignes * k.dV * k.lambdaM * 100, 0)} cm · ${verdict}`);
     const lignes = [
       ['Gain dans l’axe électrique', `${fmt(r.gainAxe, 1)} dBi`],
       ['Gain vers la direction visée', `${fmt(r.gainVise, 1)} dBi (perte de pointage ${fmt(r.pertePointageDb, 2)} dB)`],
@@ -4669,8 +4659,8 @@
     ];
     if (mb) lignes.push(['Livre de codes de type I', `${mb.total} faisceaux (${mb.nombre} visibles) ; meilleur l = ${mb.l}, m = ${mb.m} : ${fmt(mb.gainDbi, 1)} dBi, perte de quantification ${fmt(mb.perteQuantifDb, 2)} dB`]);
     if (ssbH) lignes.push(['Faisceaux SSB', `${MIMO.faisceauxSsb(k, reglage).length} faisceaux de balayage ; gain vers la visée ${fmt(MIMO.enveloppeSsb(k, vise, reglage).gainDbi, 1)} dBi`]);
-    $('#mimo-resultats').innerHTML = `<table class="data-table mimo-table"><tbody>${lignes.map(([a, b]) => `<tr><td>${esc(a)}</td><td class="num">${esc(b)}</td></tr>`).join('')}</tbody></table>`;
-    $('#mimo-etapes').innerHTML = stepsHtml(r.etapes.filter(levelVisible));
+    poser($('#mimo-resultats'), html`<table class="data-table mimo-table"><tbody>${lignes.map(([a, b]) => html`<tr><td>${a}</td><td class="num">${b}</td></tr>`)}</tbody></table>`);
+    poser($('#mimo-etapes'), stepsHtml(r.etapes.filter(levelVisible)));
   }
   async function uitResume() {
     const el = $('#uit-resume');
@@ -4717,7 +4707,7 @@
     const box = $('#uit-liste');
     if (!box) return;
     if (!CUIT || !CUIT.Stock.disponible()) {
-      box.innerHTML = '<p class="small-muted">Ce navigateur ne permet pas de garder des cartes sur le poste.</p>';
+      poser(box, html`<p class="small-muted">Ce navigateur ne permet pas de garder des cartes sur le poste.</p>`);
       $('#uit-import').disabled = true;
       return;
     }
@@ -4725,19 +4715,19 @@
     try {
       l = await CUIT.Stock.liste();
     } catch (e) {
-      box.innerHTML = `<p class="small-muted">${esc(e.message)}</p>`;
+      poser(box, html`<p class="small-muted">${(e.message)}</p>`);
       return;
     }
     if (!l.length) {
-      box.innerHTML = '<p class="small-muted">Aucune carte sur ce poste.</p>';
+      poser(box, html`<p class="small-muted">Aucune carte sur ce poste.</p>`);
       return;
     }
     const mo = (o) => fmt(o / 1048576, 1) + ' Mo';
-    box.innerHTML = `<table class="data-table mnt-table"><thead><tr><th>Carte</th><th>Contenu</th><th>Grille</th><th>Valeurs</th><th>Taille</th><th>Importée le</th><th></th></tr></thead><tbody>${l
+    poser(box, html`<table class="data-table mnt-table"><thead><tr><th>Carte</th><th>Contenu</th><th>Grille</th><th>Valeurs</th><th>Taille</th><th>Importée le</th><th></th></tr></thead><tbody>${l
       .map(
-        (f) => `<tr data-id="${esc(f.id)}"><td>${esc(f.id)}</td><td>${esc(f.libelle)}</td><td class="num">${pasUit(f.dlat)}° × ${pasUit(f.dlon)}°</td><td class="num">${fmt(f.min, 2)} à ${fmt(f.max, 2)}${f.unite ? ' ' + esc(f.unite) : ''}</td><td class="num">${mo(f.octets)}</td><td>${esc(f.importe ? new Date(f.importe).toLocaleDateString('fr-FR') : '')}</td><td><button class="btn btn-xs btn-ghost uit-suppr" title="Supprimer cette carte du poste">Supprimer</button></td></tr>`
+        (f) => html`<tr data-id="${(f.id)}"><td>${(f.id)}</td><td>${(f.libelle)}</td><td class="num">${pasUit(f.dlat)}° × ${pasUit(f.dlon)}°</td><td class="num">${fmt(f.min, 2)} à ${fmt(f.max, 2)}${f.unite ? ' ' + (f.unite) : ''}</td><td class="num">${mo(f.octets)}</td><td>${(f.importe ? new Date(f.importe).toLocaleDateString('fr-FR') : '')}</td><td><button class="btn btn-xs btn-ghost uit-suppr" title="Supprimer cette carte du poste">Supprimer</button></td></tr>`
       )
-      .join('')}</tbody></table><div class="small-muted">Total : ${l.length} carte(s), ${mo(l.reduce((a, f) => a + f.octets, 0))}. Interpolation selon l’UIT-R P.1144. Si deux versions d’une recommandation sont présentes, la plus récente est lue.</div>`;
+      }</tbody></table><div class="small-muted">Total : ${l.length} carte(s), ${mo(l.reduce((a, f) => a + f.octets, 0))}. Interpolation selon l’UIT-R P.1144. Si deux versions d’une recommandation sont présentes, la plus récente est lue.</div>`);
     $$('.uit-suppr', box).forEach((b) =>
       b.addEventListener('click', async () => {
         const id = b.closest('tr').dataset.id;
@@ -4804,12 +4794,12 @@
         res.textContent = 'Aucune carte sur ce poste : importez-en d’abord.';
         return;
       }
-      res.innerHTML = `<table class="data-table"><tbody>${l
+      poser(res, html`<table class="data-table"><tbody>${l
         .map((c) => {
           const v = c.valeur(lat, lon);
-          return `<tr><td>${esc(c.id)}</td><td>${esc(c.libelle)}</td><td class="num"><b>${v === null ? 'hors de la carte' : fmt(v, 3) + (c.unite ? ' ' + esc(c.unite) : '')}</b></td><td class="small-muted">${esc(CUIT.INTERPOLATIONS[c.interp] || c.interp)}</td></tr>`;
+          return html`<tr><td>${(c.id)}</td><td>${(c.libelle)}</td><td class="num"><b>${v === null ? 'hors de la carte' : fmt(v, 3) + (c.unite ? ' ' + (c.unite) : '')}</b></td><td class="small-muted">${(CUIT.INTERPOLATIONS[c.interp] || c.interp)}</td></tr>`;
         })
-        .join('')}</tbody></table>`;
+        }</tbody></table>`);
     } catch (e) {
       res.textContent = 'Lecture impossible : ' + e.message + '.';
     }
@@ -4831,7 +4821,7 @@
   async function remplirChoixCartes() {
     if (!$('#set-fond-carte') || !MBV.Terrain || !MBV.Terrain.Stock.disponible()) return;
     const remplir = (sel, l, cur) => {
-      if (sel) sel.innerHTML = '<option value="">Aucune</option>' + l.map((c) => `<option value="${esc(c.id)}" ${c.id === cur ? 'selected' : ''}>${esc(c.nom)}</option>`).join('') + (cur && !l.some((c) => c.id === cur) ? `<option value="${esc(cur)}" selected>(absente de ce poste)</option>` : '');
+      if (sel) poser(sel, [html`<option value="">Aucune</option>`, l.map((c) => html`<option value="${(c.id)}" ${c.id === cur ? 'selected' : ''}>${(c.nom)}</option>`), cur && !l.some((c) => c.id === cur) ? html`<option value="${(cur)}" selected>(absente de ce poste)</option>` : '']);
     };
     try {
       const f = S.topo.settings.fond || {};
@@ -4866,18 +4856,18 @@
     const box = $('#cartes-liste');
     if (!box) return;
     if (!MBV.Terrain || !MBV.Terrain.Stock.disponible()) {
-      box.innerHTML = '<p class="small-muted">Ce navigateur ne permet pas de garder des cartes sur le poste.</p>';
+      poser(box, html`<p class="small-muted">Ce navigateur ne permet pas de garder des cartes sur le poste.</p>`);
       $('#cartes-import').disabled = true;
       return;
     }
     paquetsListe();
     const l = await MBV.Terrain.Stock.listeCartes();
     const cur = (S.topo.settings.fond || {}).carte;
-    box.innerHTML = l.length
-      ? `<table class="data-table cartes-table"><thead><tr><th>Carte</th><th>Emprise</th><th>Pixels</th><th>Taille</th><th></th></tr></thead><tbody>${l
-          .map((c) => `<tr data-id="${esc(c.id)}"><td>${esc(c.nom)}${c.id === cur ? ' <b>(affichée)</b>' : ''}</td><td class="small-muted">${esc(empriseTxt(c.emprise))}</td><td class="num">${c.largeur} × ${c.hauteur}</td><td class="num">${fmt(c.taille / 1048576, 1)} Mo</td><td><button class="btn btn-xs carte-voir">Afficher</button> <button class="btn btn-xs btn-ghost carte-suppr">Supprimer</button></td></tr>`)
-          .join('')}</tbody></table>`
-      : '<p class="small-muted">Aucune carte sur ce poste.</p>';
+    poser(box, l.length
+      ? html`<table class="data-table cartes-table"><thead><tr><th>Carte</th><th>Emprise</th><th>Pixels</th><th>Taille</th><th></th></tr></thead><tbody>${l
+          .map((c) => html`<tr data-id="${(c.id)}"><td>${(c.nom)}${c.id === cur ? html` <b>(affichée)</b>` : ''}</td><td class="small-muted">${(empriseTxt(c.emprise))}</td><td class="num">${c.largeur} × ${c.hauteur}</td><td class="num">${fmt(c.taille / 1048576, 1)} Mo</td><td><button class="btn btn-xs carte-voir">Afficher</button> <button class="btn btn-xs btn-ghost carte-suppr">Supprimer</button></td></tr>`)
+          }</tbody></table>`
+      : html`<p class="small-muted">Aucune carte sur ce poste.</p>`);
     $$('.carte-voir', box).forEach((b) =>
       b.addEventListener('click', () => {
         reglerFond('carte', b.closest('tr').dataset.id);
@@ -4904,11 +4894,11 @@
     const l = await MBV.Terrain.Stock.listeVecteurs();
     const cur = (S.topo.settings.fond || {}).vecteurs;
     const date = (d) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '—');
-    box.innerHTML = l.length
-      ? `<table class="data-table cartes-table"><thead><tr><th>Paquet de carte (OpenStreetMap)</th><th>Emprise</th><th>Données du</th><th>Taille</th><th></th></tr></thead><tbody>${l
-          .map((c) => `<tr data-id="${esc(c.id)}"><td>${esc(c.nom)}${c.id === cur ? ' <b>(affiché)</b>' : ''}</td><td class="small-muted">${esc(empriseTxt(c.emprise))}</td><td class="num">${date(c.dateDonnees)}</td><td class="num">${fmt(c.taille / 1048576, 1)} Mo</td><td><button class="btn btn-xs paquet-voir">Afficher</button> <button class="btn btn-xs btn-ghost paquet-suppr">Supprimer</button></td></tr>`)
-          .join('')}</tbody></table>`
-      : '<p class="small-muted">Aucun paquet de carte OpenStreetMap sur ce poste.</p>';
+    poser(box, l.length
+      ? html`<table class="data-table cartes-table"><thead><tr><th>Paquet de carte (OpenStreetMap)</th><th>Emprise</th><th>Données du</th><th>Taille</th><th></th></tr></thead><tbody>${l
+          .map((c) => html`<tr data-id="${(c.id)}"><td>${(c.nom)}${c.id === cur ? html` <b>(affiché)</b>` : ''}</td><td class="small-muted">${(empriseTxt(c.emprise))}</td><td class="num">${date(c.dateDonnees)}</td><td class="num">${fmt(c.taille / 1048576, 1)} Mo</td><td><button class="btn btn-xs paquet-voir">Afficher</button> <button class="btn btn-xs btn-ghost paquet-suppr">Supprimer</button></td></tr>`)
+          }</tbody></table>`
+      : html`<p class="small-muted">Aucun paquet de carte OpenStreetMap sur ce poste.</p>`);
     $$('.paquet-voir', box).forEach((b) =>
       b.addEventListener('click', () => {
         reglerFond('vecteurs', b.closest('tr').dataset.id);
@@ -5035,14 +5025,14 @@
   function demanderEmprise(img) {
     const box = $('#cartes-emprise');
     if (!box) return;
-    box.innerHTML = `<div class="section"><div class="section-title">Emprise de « ${esc(img.name)} »</div><p class="small-muted">Pas de fichier de géoréférencement : saisissez les bords de l’image (degrés décimaux, ouest et sud en négatif, ou DMS).</p>
+    poser(box, html`<div class="section"><div class="section-title">Emprise de « ${(img.name)} »</div><p class="small-muted">Pas de fichier de géoréférencement : saisissez les bords de l’image (degrés décimaux, ouest et sud en négatif, ou DMS).</p>
       <div class="inline"><label>Nord</label><input type="text" id="emp-n" style="width:110px"><label>Sud</label><input type="text" id="emp-s" style="width:110px"></div>
-      <div class="inline" style="margin-top:4px"><label>Ouest</label><input type="text" id="emp-o" style="width:110px"><label>Est</label><input type="text" id="emp-e" style="width:110px"><button class="btn btn-xs btn-accent" id="emp-ok">Enregistrer la carte</button></div></div>`;
+      <div class="inline" style="margin-top:4px"><label>Ouest</label><input type="text" id="emp-o" style="width:110px"><label>Est</label><input type="text" id="emp-e" style="width:110px"><button class="btn btn-xs btn-accent" id="emp-ok">Enregistrer la carte</button></div></div>`);
     $('#emp-ok').addEventListener('click', async () => {
       const L = (id, a) => PROJET.lireAngle($('#' + id).value, a);
       try {
         const id = await enregistrerCarte(img.name.replace(/\.[^.]+$/, ''), await img.arrayBuffer(), TYPES_IMAGE[extDe(img.name)], { nord: L('emp-n', 'lat'), sud: L('emp-s', 'lat'), ouest: L('emp-o', 'lon'), est: L('emp-e', 'lon') });
-        box.innerHTML = '';
+        poser(box, '');
         reglerFond('carte', id);
         $('#cartes-etat').textContent = 'Carte importée et affichée.';
         cartesListe();
@@ -5090,10 +5080,10 @@
   function importerSites(file) {
     if (lockedMsg()) return;
     lireFichierSites(file).then((lu) => {
-      const liste = (t) => `<ul>${t.slice(0, 15).map((x) => `<li>${esc(x)}</li>`).join('')}${t.length > 15 ? `<li>… et ${t.length - 15} autre(s), voir le journal.</li>` : ''}</ul>`;
+      const liste = (t) => html`<ul>${t.slice(0, 15).map((x) => html`<li>${(x)}</li>`)}${t.length > 15 ? html`<li>… et ${t.length - 15} autre(s), voir le journal.</li>` : ''}</ul>`;
       for (const m of lu.erreurs) log('Import de sites : ' + m, 'warn');
       if (!lu.sites.length) {
-        openDialog('Import de sites refusé', `<p>Aucun site n’a pu être lu dans « ${esc(file.name)} ». Attendu : CSV ou Excel avec une ligne d’en-tête (nom ; latitude ; longitude ; et, facultatifs, altitude ; hauteur ; type), puis un site par ligne ; ou fichier Google Earth (.kml, .kmz) avec des repères ponctuels.</p>` + liste(lu.erreurs), [{ label: 'Fermer', cls: 'btn-accent' }]);
+        openDialog('Import de sites refusé', html`<p>Aucun site n’a pu être lu dans « ${(file.name)} ». Attendu : CSV ou Excel avec une ligne d’en-tête (nom ; latitude ; longitude ; et, facultatifs, altitude ; hauteur ; type), puis un site par ligne ; ou fichier Google Earth (.kml, .kmz) avec des repères ponctuels.</p>${liste(lu.erreurs)}`, [{ label: 'Fermer', cls: 'btn-accent' }]);
         return;
       }
       pushHistory();
@@ -5118,7 +5108,7 @@
       fitView(true);
       log(`Import de sites (${file.name}) : ${crees} site(s) créé(s), ${places} site(s) existant(s) placé(s) d’après leurs coordonnées.`, 'ok');
       toast(`${crees + places} site(s) importé(s)${lu.erreurs.length ? ` ; ${lu.erreurs.length} ligne(s) signalée(s)` : ''}.`, lu.erreurs.length ? 'info' : 'ok');
-      if (lu.erreurs.length) openDialog('Sites importés avec réserves', `<p>${crees + places} site(s) importé(s). Lignes signalées :</p>` + liste(lu.erreurs), [{ label: 'Fermer', cls: 'btn-accent' }]);
+      if (lu.erreurs.length) openDialog('Sites importés avec réserves', html`<p>${crees + places} site(s) importé(s). Lignes signalées :</p>${liste(lu.erreurs)}`, [{ label: 'Fermer', cls: 'btn-accent' }]);
     });
   }
   function exporterSites() {
@@ -5145,7 +5135,7 @@
   };
   const revStatutTxt = (r) => {
     const st = PROJET.statutRevision(r);
-    return `<span class="rev-statut rev-${st || 'aucun'}">${esc(PROJET.STATUT_LIBELLE[st])}</span>`;
+    return html`<span class="rev-statut rev-${st || 'aucun'}">${PROJET.STATUT_LIBELLE[st]}</span>`;
   };
   /* --- Signature électronique des visas (phase 6, étape 4) : vérification dans toutes les versions --- */
   const SIG_ETAT = new WeakMap(); // visa → 'valide' | 'invalide'
@@ -5167,11 +5157,11 @@
   const cleTxt = (id) => PROJET.empreinteTxt(id, true);
   /** Signature d'un visa, lisible. */
   function sigTxt(v) {
-    if (!v.signature) return '<small class="small-muted">non signé</small>';
+    if (!v.signature) return html`<small class="small-muted">non signé</small>`;
     const e = SIG_ETAT.get(v);
-    if (e === 'valide') return `<span class="t-ok">✔ signé</span><br><small>clé ${esc(cleTxt(v.signature.id))}</small>`;
-    if (e === 'invalide') return '<span class="t-err">✗ signature invalide</span>';
-    return '<small class="small-muted">vérification…</small>';
+    if (e === 'valide') return html`<span class="t-ok">✔ signé</span><br><small>clé ${(cleTxt(v.signature.id))}</small>`;
+    if (e === 'invalide') return html`<span class="t-err">✗ signature invalide</span>`;
+    return html`<small class="small-muted">vérification…</small>`;
   }
   /** Après vérification des signatures : liste et détail de la fenêtre des révisions redessinés. */
   function revRafraichirSignatures() {
@@ -5195,14 +5185,14 @@
   /** Empreintes d'une révision (phase 6, étape 3) : contenu scellé (vérifié) et indice visé. */
   function revEmpreinteHtml(r) {
     const ok = PROJET.revisionIntacte(r);
-    const etat = ok === true ? '<span class="t-ok">contenu intact</span>' : ok === false ? '<span class="t-err">contenu modifié en dehors de l’application : la révision ne fait plus foi</span>' : '<span class="t-warn">révision sans empreinte</span>';
-    return `<div class="rev-empreinte small-muted">Empreinte du contenu (SHA-256) : <code>${esc(PROJET.empreinteTxt(r.empreinte || PROJET.empreinteRevision(r)))}</code> · ${etat}<br>Empreinte de l’indice visé : <code>${esc(PROJET.empreinteTxt(PROJET.empreinteVisee(r)))}</code></div>`;
+    const etat = ok === true ? html`<span class="t-ok">contenu intact</span>` : ok === false ? html`<span class="t-err">contenu modifié en dehors de l’application : la révision ne fait plus foi</span>` : html`<span class="t-warn">révision sans empreinte</span>`;
+    return html`<div class="rev-empreinte small-muted">Empreinte du contenu (SHA-256) : <code>${(PROJET.empreinteTxt(r.empreinte || PROJET.empreinteRevision(r)))}</code> · ${etat}<br>Empreinte de l’indice visé : <code>${(PROJET.empreinteTxt(PROJET.empreinteVisee(r)))}</code></div>`;
   }
   /** Visas d'une révision (circuit de validation, phase 6, étape 2). */
   function revVisasHtml(r) {
     const v = r.visas || [];
-    if (!v.length) return '<p class="small-muted">Aucun visa.</p>';
-    return `<table class="data-table"><thead><tr><th>Visa</th><th>Nom · fonction</th><th>Date</th><th>Observation</th><th>Signature électronique</th></tr></thead><tbody>${v.map((x) => `<tr><td>${esc(PROJET.ROLE_LIBELLE[x.role])}</td><td>${esc(x.nom)}${x.fonction ? `<br><small>${esc(x.fonction)}</small>` : ''}</td><td><small>${esc(revDate(x.date))}</small></td><td><small>${esc(x.observation || '')}</small></td><td class="rev-sig">${sigTxt(x)}</td></tr>`).join('')}</tbody></table>`;
+    if (!v.length) return html`<p class="small-muted">Aucun visa.</p>`;
+    return html`<table class="data-table"><thead><tr><th>Visa</th><th>Nom · fonction</th><th>Date</th><th>Observation</th><th>Signature électronique</th></tr></thead><tbody>${v.map((x) => html`<tr><td>${(PROJET.ROLE_LIBELLE[x.role])}</td><td>${(x.nom)}${x.fonction ? html`<br><small>${(x.fonction)}</small>` : ''}</td><td><small>${(revDate(x.date))}</small></td><td><small>${(x.observation || '')}</small></td><td class="rev-sig">${sigTxt(x)}</td></tr>`)}</tbody></table>`;
   }
   const revDate = (iso) => {
     const d = new Date(iso);
@@ -5226,7 +5216,7 @@
     const e = revEtat();
     const d = e.derniere;
     const n = e.differences.length;
-    box.innerHTML = `Indice <b>${esc(d.indice)}</b> du ${esc(revDate(d.date))}${d.auteur ? ' (' + esc(d.auteur) + ')' : ''}, ${esc(PROJET.STATUT_LIBELLE[PROJET.statutRevision(d)])} · ${n ? `<span class="t-warn">${n} modification${n > 1 ? 's' : ''} non figée${n > 1 ? 's' : ''}</span>` : '<span class="t-ok">aucune modification depuis</span>'}.`;
+    poser(box, html`Indice <b>${(d.indice)}</b> du ${(revDate(d.date))}${d.auteur ? ' (' + (d.auteur) + ')' : ''}, ${(PROJET.STATUT_LIBELLE[PROJET.statutRevision(d)])} · ${n ? html`<span class="t-warn">${n} modification${n > 1 ? 's' : ''} non figée${n > 1 ? 's' : ''}</span>` : html`<span class="t-ok">aucune modification depuis</span>`}.`);
   }
   /** Valeurs d'une liaison figée, lisibles (une ligne par sens). */
   function revValeursHtml(l) {
@@ -5238,20 +5228,20 @@
       if (v['rsl_' + k] !== undefined) p.push(`RSL ${fmt(v['rsl_' + k], 1)} dBm`);
       if (v['esn0_' + k] !== undefined) p.push(`Es/N0 ${fmt(v['esn0_' + k], 1)} dB`);
       if (v['marge_' + k] !== undefined && v['marge_' + k] !== null) p.push(`marge ${fmt(v['marge_' + k], 1)} dB`);
-      if (v['modulation_' + k]) p.push(esc(v['modulation_' + k]));
-      if (v['modcod_' + k]) p.push(esc(v['modcod_' + k]));
+      if (v['modulation_' + k]) p.push(v['modulation_' + k]);
+      if (v['modcod_' + k]) p.push(v['modcod_' + k]);
       if (v['debit_' + k] !== undefined && v['debit_' + k] !== null) p.push(`${fmt(v['debit_' + k], 0)} Mbit/s`);
       if (v['dispo_' + k] !== undefined && v['dispo_' + k] !== null) p.push(`disponibilité ${fmt(v['dispo_' + k], 4)} %`);
-      if (p.length) lignes.push(`<small>${t} :</small> ${p.join(' · ')}`);
+      if (p.length) lignes.push(html`<small>${t} :</small> ${joindre(p, ' · ')}`);
     }
-    if (v.rtt !== undefined && v.rtt !== null) lignes.push(`<small>RTT</small> ${fmt(v.rtt, 0)} ms`);
-    if (v.cn !== undefined && v.cn !== null) lignes.push(`<small>C/N</small> ${fmt(v.cn, 1)} dB`);
-    return lignes.join('<br>') || '—';
+    if (v.rtt !== undefined && v.rtt !== null) lignes.push(html`<small>RTT</small> ${fmt(v.rtt, 0)} ms`);
+    if (v.cn !== undefined && v.cn !== null) lignes.push(html`<small>C/N</small> ${fmt(v.cn, 1)} dB`);
+    return lignes.length ? joindre(lignes, '<br>') : '—';
   }
   const REV_STATUT = { optimal: ['ok', 'optimale'], degraded: ['warn', 'dégradée'], down: ['err', 'coupée'], ok: ['ok', 'assuré'], partial: ['warn', 'partiel'] };
   const revStatut = (st) => {
     const x = REV_STATUT[st] || ['', st || '—'];
-    return `<span class="t-${x[0]}">${esc(x[1])}</span>`;
+    return html`<span class="t-${x[0]}">${x[1]}</span>`;
   };
   function openRevisions() {
     if (S.examActive) return toast('Examen en cours : les révisions du projet ne sont pas disponibles.', 'warn');
@@ -5269,18 +5259,18 @@
     const plein = revs.length >= PROJET.REVISIONS_MAX;
     openDialog(
       'Révisions du projet',
-      `<div class="mnt revisions">
+      html`<div class="mnt revisions">
       <p>Une <b>révision</b> fige l’état du projet sous un <b>indice</b> (A, B, C…) : le réseau <b>tel que conçu</b> (pannes simulées réparées, coupures retirées, ciel clair), ses <b>résultats principaux</b>, la version du moteur et les méthodes de calcul, avec la date, l’auteur et l’objet des modifications. Les révisions sont enregistrées <b>dans le fichier du projet</b> et ne changent plus ensuite : elles gardent la trace de ce qui a été remis.</p>
-      <div class="calc-group-title">${revs.length ? `Modifications depuis l’indice ${esc(e.derniere.indice)}` : 'Nouvelle révision'}</div>
-      ${revs.length ? (e.differences.length ? `<ul class="rev-diff">${PROJET.texteDifferences(e.differences, 15).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="small-muted">Aucune modification du réseau tel que conçu depuis cette révision.</p>') : ''}
+      <div class="calc-group-title">${revs.length ? 'Modifications depuis l’indice ' + e.derniere.indice : 'Nouvelle révision'}</div>
+      ${revs.length ? (e.differences.length ? html`<ul class="rev-diff">${PROJET.texteDifferences(e.differences, 15).map((x) => html`<li>${(x)}</li>`)}</ul>` : html`<p class="small-muted">Aucune modification du réseau tel que conçu depuis cette révision.</p>`) : ''}
       ${
         plein
-          ? `<p class="t-warn">Nombre maximal de révisions atteint (${PROJET.REVISIONS_MAX}).</p>`
-          : `<div class="field"><label for="rev-auteur">Auteur</label><input type="text" id="rev-auteur" value="${esc(auteur)}" maxlength="120"></div>
-      <div class="field"><label for="rev-fonction">Fonction</label><input type="text" id="rev-fonction" value="${esc(fonction)}" maxlength="120" placeholder="ex. ingénieur radio, bureau d’études"></div>
-      <div class="field"><label for="rev-objet">Objet des modifications</label><textarea id="rev-objet" rows="4" maxlength="4000">${esc(objet)}</textarea></div>
+          ? html`<p class="t-warn">Nombre maximal de révisions atteint (${PROJET.REVISIONS_MAX}).</p>`
+          : html`<div class="field"><label for="rev-auteur">Auteur</label><input type="text" id="rev-auteur" value="${(auteur)}" maxlength="120"></div>
+      <div class="field"><label for="rev-fonction">Fonction</label><input type="text" id="rev-fonction" value="${(fonction)}" maxlength="120" placeholder="ex. ingénieur radio, bureau d’études"></div>
+      <div class="field"><label for="rev-objet">Objet des modifications</label><textarea id="rev-objet" rows="4" maxlength="4000">${(objet)}</textarea></div>
       <div id="rev-signer-zone"></div>
-      <div class="inline"><button class="btn btn-xs btn-accent" id="rev-figer">Figer l’indice ${esc(indice)}</button><span class="small-muted" id="rev-msg"></span></div>`
+      <div class="inline"><button class="btn btn-xs btn-accent" id="rev-figer">Figer l’indice ${(indice)}</button><span class="small-muted" id="rev-msg"></span></div>`
       }
       <div id="sig-cle" class="sig-cle" style="margin-top:10px"></div>
       <div class="calc-group-title" style="margin-top:12px">Révisions du projet (${revs.length})</div>
@@ -5298,7 +5288,7 @@
   async function figerRevision(objet, auteur, fonction) {
     if (lockedMsg()) return;
     const ob = String(objet || '').trim();
-    if (!ob) return void ($('#rev-msg').innerHTML = '<span class="t-err">Indiquez l’objet des modifications.</span>');
+    if (!ob) return void poser($('#rev-msg'), html`<span class="t-err">Indiquez l’objet des modifications.</span>`);
     const revs = revisions();
     if (revs.length && !revEtat().differences.length && !confirm('Aucune modification depuis la dernière révision. Figer quand même un nouvel indice ?')) return;
     const indice = PROJET.indiceSuivant(revs);
@@ -5308,7 +5298,7 @@
       try {
         await SIGN.signer(rev, cle);
       } catch (e) {
-        return void ($('#rev-msg').innerHTML = `<span class="t-err">Signature impossible : ${esc(e.message)}.</span>`);
+        return void poser($('#rev-msg'), html`<span class="t-err">Signature impossible : ${(e.message)}.</span>`);
       }
     pushHistory();
     S.topo.revisions = revs.concat(rev);
@@ -5328,18 +5318,18 @@
     const box = $('#rev-liste');
     if (!box) return;
     const revs = revisions();
-    if (!revs.length) return void (box.innerHTML = '<p class="small-muted">Aucune révision figée.</p>');
-    let h = '<table class="data-table rev-table"><thead><tr><th>Indice</th><th>Date · auteur</th><th>Statut</th><th>Objet</th><th>Liaisons</th><th></th></tr></thead><tbody>';
+    if (!revs.length) return void poser(box, html`<p class="small-muted">Aucune révision figée.</p>`);
+    const h = [html`<table class="data-table rev-table"><thead><tr><th>Indice</th><th>Date · auteur</th><th>Statut</th><th>Objet</th><th>Liaisons</th><th></th></tr></thead><tbody>`];
     for (let i = revs.length - 1; i >= 0; i--) {
       const r = revs[i];
       const L = r.resultats.liaisons;
       const nb = (st) => L.filter((l) => l.statut === st).length;
-      const etat = [nb('optimal') && `${nb('optimal')} optimale(s)`, nb('degraded') && `<span class="t-warn">${nb('degraded')} dégradée(s)</span>`, nb('down') && `<span class="t-err">${nb('down')} coupée(s)</span>`].filter(Boolean).join(', ');
+      const etat = [nb('optimal') && `${nb('optimal')} optimale(s)`, nb('degraded') && html`<span class="t-warn">${nb('degraded')} dégradée(s)</span>`, nb('down') && html`<span class="t-err">${nb('down')} coupée(s)</span>`].filter(Boolean);
       const ob = r.objet.split('\n');
       const intacte = PROJET.revisionIntacte(r);
-      h += `<tr data-i="${i}"><td><b>${esc(r.indice)}</b><br><small class="rev-court${intacte === false ? ' t-err' : ''}" title="Empreinte du contenu (SHA-256)${intacte === false ? ' : contenu modifié en dehors de l’application' : ''}">${esc((r.empreinte || '').slice(0, 8) || '—')}${intacte === false ? ' ✗' : ''}</small></td><td><small>${esc(revDate(r.date))}${r.auteur ? '<br>' + esc(r.auteur) : ''}<br>moteur ${esc(r.moteur || '?')}</small></td><td>${revStatutTxt(r)}</td><td><small>${esc(ob.slice(0, 3).join(' · '))}${ob.length > 3 ? ` · … (${ob.length - 3} autre(s))` : ''}</small></td><td><small>${L.length}${etat ? ' : ' + etat : ''}</small></td><td class="rev-actions"><button class="btn btn-xs rev-voir">Résultats</button> <button class="btn btn-xs rev-comparer" title="Modifications entre cette révision et le projet actuel">Comparer</button> <button class="btn btn-xs rev-exporter" title="Enregistrer le projet de cette révision (.json)">Exporter</button> <button class="btn btn-xs rev-restaurer" title="Remplacer le projet actuel par celui de cette révision (les révisions sont gardées ; annulable)">Restaurer</button>${PROJET.roleSuivant(r) ? ` <button class="btn btn-xs rev-viser" title="Ajouter le visa suivant du circuit de validation">Viser…</button>` : ''}${i === revs.length - 1 && PROJET.statutRevision(r) !== 'approuve' ? ' <button class="btn btn-xs btn-ghost rev-suppr" title="Supprimer la dernière révision (annulable)" aria-label="Supprimer la dernière révision">✕</button>' : ''}</td></tr>`;
+      h.push(html`<tr data-i="${i}"><td><b>${(r.indice)}</b><br><small class="rev-court${intacte === false ? ' t-err' : ''}" title="Empreinte du contenu (SHA-256)${intacte === false ? ' : contenu modifié en dehors de l’application' : ''}">${((r.empreinte || '').slice(0, 8) || '—')}${intacte === false ? ' ✗' : ''}</small></td><td><small>${(revDate(r.date))}${r.auteur ? html`<br>${r.auteur}` : ''}<br>moteur ${(r.moteur || '?')}</small></td><td>${revStatutTxt(r)}</td><td><small>${(ob.slice(0, 3).join(' · '))}${ob.length > 3 ? ` · … (${ob.length - 3} autre(s))` : ''}</small></td><td><small>${L.length}${etat.length ? html` : ${joindre(etat, ', ')}` : ''}</small></td><td class="rev-actions"><button class="btn btn-xs rev-voir">Résultats</button> <button class="btn btn-xs rev-comparer" title="Modifications entre cette révision et le projet actuel">Comparer</button> <button class="btn btn-xs rev-exporter" title="Enregistrer le projet de cette révision (.json)">Exporter</button> <button class="btn btn-xs rev-restaurer" title="Remplacer le projet actuel par celui de cette révision (les révisions sont gardées ; annulable)">Restaurer</button>${PROJET.roleSuivant(r) ? html` <button class="btn btn-xs rev-viser" title="Ajouter le visa suivant du circuit de validation">Viser…</button>` : ''}${i === revs.length - 1 && PROJET.statutRevision(r) !== 'approuve' ? html` <button class="btn btn-xs btn-ghost rev-suppr" title="Supprimer la dernière révision (annulable)" aria-label="Supprimer la dernière révision">✕</button>` : ''}</td></tr>`);
     }
-    box.innerHTML = h + '</tbody></table>';
+    poser(box, [h, html`</tbody></table>`]);
     const de = (b) => revs[Number(b.closest('tr').dataset.i)];
     $$('.rev-voir', box).forEach((b) => b.addEventListener('click', () => revResultats(de(b))));
     $$('.rev-comparer', box).forEach((b) => b.addEventListener('click', () => revComparer(de(b))));
@@ -5364,11 +5354,11 @@
   function revResultats(r) {
     const box = $('#rev-detail');
     stat('rev_resultats');
-    let h = `<div class="calc-group-title">Circuit de validation de l’indice ${esc(r.indice)} : ${revStatutTxt(r)}</div>${revVisasHtml(r)}${revEmpreinteHtml(r)}<div class="calc-group-title">Résultats figés de l’indice ${esc(r.indice)} (réseau tel que conçu, ciel clair)</div>`;
-    h += r.resultats.liaisons.length ? `<table class="data-table"><thead><tr><th>Liaison</th><th>État</th><th>Débit</th><th>Valeurs par sens</th></tr></thead><tbody>${r.resultats.liaisons.map((l) => `<tr><td>${esc(l.nom)}${Number.isFinite(l.distanceKm) ? `<br><small>${fmt(l.distanceKm, 2)} km</small>` : ''}</td><td>${revStatut(l.statut)}</td><td class="num">${l.debitMbps === null ? '—' : fmt(l.debitMbps, 0) + ' Mbit/s'}</td><td>${revValeursHtml(l)}</td></tr>`).join('')}</tbody></table>` : '<p class="small-muted">Aucune liaison radio.</p>';
-    if (r.resultats.services.length) h += `<table class="data-table" style="margin-top:6px"><thead><tr><th>Service</th><th>État</th><th>Débit écoulé</th><th>RTT</th></tr></thead><tbody>${r.resultats.services.map((f) => `<tr><td>${esc(f.nom)}</td><td>${revStatut(f.statut)}</td><td class="num">${f.debitMbps === null ? '—' : fmt(f.debitMbps, 1) + ' Mbit/s'}</td><td class="num">${f.rttMs === null ? '—' : fmt(f.rttMs, 1) + ' ms'}</td></tr>`).join('')}</tbody></table>`;
-    h += `<p class="small-muted">Moteur ${esc(r.moteur || '?')} · ${esc(Object.entries(r.methodes || {}).slice(0, 4).map(([, v]) => v).join(' ; '))}…</p>`;
-    box.innerHTML = h;
+    const h = [html`<div class="calc-group-title">Circuit de validation de l’indice ${(r.indice)} : ${revStatutTxt(r)}</div>${revVisasHtml(r)}${revEmpreinteHtml(r)}<div class="calc-group-title">Résultats figés de l’indice ${(r.indice)} (réseau tel que conçu, ciel clair)</div>`];
+    h.push(r.resultats.liaisons.length ? html`<table class="data-table"><thead><tr><th>Liaison</th><th>État</th><th>Débit</th><th>Valeurs par sens</th></tr></thead><tbody>${r.resultats.liaisons.map((l) => html`<tr><td>${(l.nom)}${Number.isFinite(l.distanceKm) ? html`<br><small>${fmt(l.distanceKm, 2)} km</small>` : ''}</td><td>${revStatut(l.statut)}</td><td class="num">${l.debitMbps === null ? '—' : fmt(l.debitMbps, 0) + ' Mbit/s'}</td><td>${revValeursHtml(l)}</td></tr>`)}</tbody></table>` : html`<p class="small-muted">Aucune liaison radio.</p>`);
+    if (r.resultats.services.length) h.push(html`<table class="data-table" style="margin-top:6px"><thead><tr><th>Service</th><th>État</th><th>Débit écoulé</th><th>RTT</th></tr></thead><tbody>${r.resultats.services.map((f) => html`<tr><td>${(f.nom)}</td><td>${revStatut(f.statut)}</td><td class="num">${f.debitMbps === null ? '—' : fmt(f.debitMbps, 1) + ' Mbit/s'}</td><td class="num">${f.rttMs === null ? '—' : fmt(f.rttMs, 1) + ' ms'}</td></tr>`)}</tbody></table>`);
+    h.push(html`<p class="small-muted">Moteur ${(r.moteur || '?')} · ${(Object.entries(r.methodes || {}).slice(0, 4).map(([, v]) => v).join(' ; '))}…</p>`);
+    poser(box, h);
     box.dataset.vue = 'resultats';
     box.dataset.indice = r.indice;
   }
@@ -5378,14 +5368,14 @@
     const role = PROJET.roleSuivant(r);
     if (!role) return;
     const etabli = (r.visas || [])[0];
-    $('#rev-detail').innerHTML = `<div class="calc-group-title">Visa de l’indice ${esc(r.indice)} : ${esc(PROJET.ROLE_LIBELLE[role].toLowerCase())}</div>
+    poser($('#rev-detail'), html`<div class="calc-group-title">Visa de l’indice ${(r.indice)} : ${(PROJET.ROLE_LIBELLE[role].toLowerCase())}</div>
       ${revVisasHtml(r)}
-      <p class="small-muted">${role === 'approuve' ? 'Une fois approuvée, la révision ne peut plus être visée ni supprimée : elle fait foi.' : role === 'verifie' ? `Le vérificateur contrôle les hypothèses et les résultats ; il doit être une autre personne que celle qui a établi la révision${etabli ? ` (${esc(etabli.nom)})` : ''}.` : 'Visa de la personne qui a établi la révision.'}</p>
+      <p class="small-muted">${role === 'approuve' ? 'Une fois approuvée, la révision ne peut plus être visée ni supprimée : elle fait foi.' : role === 'verifie' ? `Le vérificateur contrôle les hypothèses et les résultats ; il doit être une autre personne que celle qui a établi la révision${etabli ? ' (' + etabli.nom + ')' : ''}.` : 'Visa de la personne qui a établi la révision.'}</p>
       <div class="field"><label for="rev-v-nom">Nom</label><input type="text" id="rev-v-nom" maxlength="120"></div>
       <div class="field"><label for="rev-v-fonction">Fonction</label><input type="text" id="rev-v-fonction" maxlength="120"></div>
       <div class="field"><label for="rev-v-obs">Observation</label><textarea id="rev-v-obs" rows="2" maxlength="2000" placeholder="facultative : réserves, points à reprendre"></textarea></div>
       <div id="rev-v-signer-zone"></div>
-      <div class="inline"><button class="btn btn-xs btn-accent" id="rev-v-ok">${esc(PROJET.ROLE_LIBELLE[role])} : viser l’indice ${esc(r.indice)}</button><span class="small-muted" id="rev-v-msg"></span></div>`;
+      <div class="inline"><button class="btn btn-xs btn-accent" id="rev-v-ok">${(PROJET.ROLE_LIBELLE[role])} : viser l’indice ${(r.indice)}</button><span class="small-muted" id="rev-v-msg"></span></div>`);
     $('#rev-detail').dataset.vue = 'viser';
     if (SIGN) SIGN.cle().then((c) => SIGN.zone('#rev-v-signer-zone', '#rev-v-nom', '#rev-v-fonction', 'Signer ce visa avec ma clé', c)).catch(() => {});
     $('#rev-v-ok').addEventListener('click', async () => {
@@ -5393,13 +5383,13 @@
       const v = { nom: cle ? cle.nom : $('#rev-v-nom').value, fonction: cle ? cle.fonction : $('#rev-v-fonction').value, observation: $('#rev-v-obs').value, idCle: cle ? cle.id : undefined };
       const essai = JSON.parse(JSON.stringify(r));
       const err = PROJET.viserRevision(essai, v);
-      if (err) return void ($('#rev-v-msg').innerHTML = `<span class="t-err">${esc(err)}</span>`);
+      if (err) return void poser($('#rev-v-msg'), html`<span class="t-err">${(err)}</span>`);
       if (cle)
         try {
           await SIGN.signer(essai, cle);
           stat('rev_signer');
         } catch (e) {
-          return void ($('#rev-v-msg').innerHTML = `<span class="t-err">Signature impossible : ${esc(e.message)}.</span>`);
+          return void poser($('#rev-v-msg'), html`<span class="t-err">Signature impossible : ${(e.message)}.</span>`);
         }
       pushHistory();
       r.visas = essai.visas;
@@ -5430,58 +5420,68 @@
     }
   }
   const VERIF_VERDICT = { conforme: ['t-ok', '✔ conforme'], 'a-examiner': ['t-warn', '! à examiner'], 'non-conforme': ['t-err', '✗ non conforme'], illisible: ['t-err', '✗ fichier illisible'] };
-  const VERIF_SIGNE = { valide: '<span class="t-ok">✔ signature valide</span>', invalide: '<span class="t-err">✗ signature invalide</span>', 'non vérifiée': '<span class="t-warn">signature non vérifiée</span>' };
+  const VERIF_SIGNE = { valide: html`<span class="t-ok">✔ signature valide</span>`, invalide: html`<span class="t-err">✗ signature invalide</span>`, 'non vérifiée': html`<span class="t-warn">signature non vérifiée</span>` };
   const verifVal = (v) => (v === null || v === undefined ? '—' : typeof v === 'number' ? String(v).replace('.', ',') : String(v));
-  /** Rapport de vérification (MBV.Moteur.verifierProjet) en HTML. */
+  /** Un indice du rapport de vérification (fragment sûr : tout texte du fichier est échappé). */
+  function verifIndiceHtml(x, r) {
+    const [c2, t2] = VERIF_VERDICT[x.verdict];
+    const contenu = x.empreinte ? html`<code>${PROJET.empreinteTxt(x.empreinte)}</code> · ${x.intacte ? html`<span class="t-ok">intact</span>` : html`<span class="t-err">modifié</span>`}` : html`<span class="t-warn">sans empreinte</span>`;
+    const parties = [html`<b>Indice ${x.indice}</b> · ${PROJET.STATUT_LIBELLE[x.statut]} · ${revDate(x.date)} : <span class="${c2}">${t2}</span>
+        <div class="rev-empreinte"><small>Indice visé : <code>${PROJET.empreinteTxt(x.empreinteVisee)}</code><br>Contenu figé : ${contenu}</small></div>`];
+    const signature = (v) => (v.signature ? html`${VERIF_SIGNE[v.signature]}<br><small>clé ${PROJET.empreinteTxt(v.cle, true)}${v.reconnue ? html` · <span class="${v.nomConcorde ? 't-ok' : 't-err'}">clé de ${v.reconnue}</span>` : ' · clé inconnue de ce poste'}</small>` : html`<small class="small-muted">non signé</small>`);
+    if (x.visas.length) parties.push(html`<table class="data-table"><thead><tr><th>Visa</th><th>Nom</th><th>Date</th><th>Signature électronique</th></tr></thead><tbody>${x.visas.map((v) => html`<tr><td>${PROJET.ROLE_LIBELLE[v.role]}</td><td>${v.nom}${v.fonction ? html`<br><small>${v.fonction}</small>` : ''}</td><td><small>${revDate(v.date)}</small></td><td>${signature(v)}</td></tr>`)}</tbody></table>`);
+    else parties.push(html`<p class="small-muted">Aucun visa.</p>`);
+    const au = x.authenticite;
+    if (au) {
+      const integrite = x.intacte ? html`<span class="t-ok">contenu intact</span>` : x.intacte === false ? html`<span class="t-err">contenu modifié</span>` : html`<span class="t-warn">non vérifiable</span>`;
+      parties.push(html`<p><b>Intégrité</b> : ${integrite} · <b>Authenticité</b> : ${au.etablie ? html`<span class="t-ok">établie</span>` : html`<span class="t-warn">non établie</span>`} <small>(${au.reconnus} visa(s) sur ${au.visas} signé(s) par une clé reconnue)</small>${au.etablie ? '' : html`<br><small class="small-muted">L’empreinte prouve que le contenu n’a pas changé depuis qu’il a été scellé, pas qui l’a scellé : seule la signature d’une clé connue de ce poste établit l’identité d’un signataire.</small>`}</p>`);
+      parties.push(au.notes.map((t) => html`<p class="small-muted"><small>· ${t}</small></p>`));
+    }
+    if (x.recalcul) {
+      const rc = x.recalcul;
+      const nb = rc.ecarts.length ? html`<span class="${x.problemes.some((p) => /écart/.test(p)) ? 't-err' : 't-warn'}">${rc.ecarts.length} écart(s)</span>` : html`<span class="t-ok">résultats identiques aux valeurs figées</span>`;
+      parties.push(html`<p><b>Recalcul</b> : ${nb}${rc.memeMoteur ? '' : ` · moteur ${x.moteur} → ${r.moteur}`}${rc.methodesChangees.length ? ` · méthodes changées : ${rc.methodesChangees.join(', ')}` : ''}</p>`);
+      if (rc.ecarts.length) parties.push(html`<table class="data-table"><thead><tr><th>Élément</th><th>Valeur</th><th>Figée</th><th>Recalculée</th></tr></thead><tbody>${rc.ecarts.slice(0, 30).map((e) => html`<tr><td>${e.quoi + ' ' + e.nom}</td><td>${e.cle || '—'}</td><td>${verifVal(e.fige)}</td><td>${verifVal(e.calcule)}</td></tr>`)}</tbody></table>${rc.ecarts.length > 30 ? html`<p class="small-muted">… et ${rc.ecarts.length - 30} autre(s).</p>` : ''}`);
+      parties.push(rc.avertissements.map((a) => html`<p class="t-warn"><small>! ${a}</small></p>`));
+    }
+    parties.push(x.problemes.map((p) => html`<p class="t-err">✗ ${p}</p>`));
+    parties.push(x.remarques.map((p) => html`<p class="t-warn">! ${p}</p>`));
+    return html`<div class="verif-indice">${parties}</div>`;
+  }
+  /** Rapport de vérification (MBV.Moteur.verifierProjet) : fragment sûr. */
   function verifHtml(r, nom) {
     const [cls, txt] = VERIF_VERDICT[r.verdict];
-    let h = `<div class="calc-group-title">${esc(nom)} : <span class="${cls}">${txt}</span></div>`;
-    if (r.verdict === 'illisible') return h + `<p class="t-err">${esc(r.erreur)}</p>`;
-    h += `<p class="small-muted">« ${esc(r.fichier.titre)} » · format ${esc(String(r.fichier.version))}${r.fichier.application && r.fichier.application.moteur ? ` · enregistré par le moteur ${esc(r.fichier.application.moteur)}` : ''} · vérifié par le moteur ${esc(r.moteur)} de ce poste.</p>`;
-    for (const a of r.avertissements) h += `<p class="t-warn">! ${esc(a)}</p>`;
-    if (r.ecartees) h += `<p class="t-err">✗ ${r.ecartees} révision(s) écartée(s) à la lecture (illisibles ou hors d’ordre).</p>`;
-    if (!r.revisions.length) h += '<p class="small-muted">Aucune révision : rien n’est figé ni visé dans ce projet.</p>';
-    for (const x of r.revisions.slice().reverse()) {
-      const [c2, t2] = VERIF_VERDICT[x.verdict];
-      h += `<div class="verif-indice"><b>Indice ${esc(x.indice)}</b> · ${esc(PROJET.STATUT_LIBELLE[x.statut])} · ${esc(revDate(x.date))} : <span class="${c2}">${t2}</span>
-        <div class="rev-empreinte"><small>Indice visé : <code>${esc(PROJET.empreinteTxt(x.empreinteVisee))}</code><br>Contenu figé : ${x.empreinte ? `<code>${esc(PROJET.empreinteTxt(x.empreinte))}</code> · ${x.intacte ? '<span class="t-ok">intact</span>' : '<span class="t-err">modifié</span>'}` : '<span class="t-warn">sans empreinte</span>'}</small></div>`;
-      if (x.visas.length) h += `<table class="data-table"><thead><tr><th>Visa</th><th>Nom</th><th>Date</th><th>Signature électronique</th></tr></thead><tbody>${x.visas.map((v) => `<tr><td>${esc(PROJET.ROLE_LIBELLE[v.role])}</td><td>${esc(v.nom)}${v.fonction ? `<br><small>${esc(v.fonction)}</small>` : ''}</td><td><small>${esc(revDate(v.date))}</small></td><td>${v.signature ? `${VERIF_SIGNE[v.signature]}<br><small>clé ${esc(PROJET.empreinteTxt(v.cle, true))}${v.reconnue ? ` · <span class="${v.nomConcorde ? 't-ok' : 't-err'}">clé de ${esc(v.reconnue)}</span>` : ' · clé inconnue de ce poste'}</small>` : '<small class="small-muted">non signé</small>'}</td></tr>`).join('')}</tbody></table>`;
-      else h += '<p class="small-muted">Aucun visa.</p>';
-      const au = x.authenticite;
-      if (au) h += `<p><b>Intégrité</b> : ${x.intacte ? '<span class="t-ok">contenu intact</span>' : x.intacte === false ? '<span class="t-err">contenu modifié</span>' : '<span class="t-warn">non vérifiable</span>'} · <b>Authenticité</b> : ${au.etablie ? '<span class="t-ok">établie</span>' : '<span class="t-warn">non établie</span>'} <small>(${au.reconnus} visa(s) sur ${au.visas} signé(s) par une clé reconnue)</small>${au.etablie ? '' : '<br><small class="small-muted">L’empreinte prouve que le contenu n’a pas changé depuis qu’il a été scellé, pas qui l’a scellé : seule la signature d’une clé connue de ce poste établit l’identité d’un signataire.</small>'}</p>${au.notes.map((t) => `<p class="small-muted"><small>· ${esc(t)}</small></p>`).join('')}`;
-      if (x.recalcul) {
-        const rc = x.recalcul;
-        h += `<p><b>Recalcul</b> : ${rc.ecarts.length ? `<span class="${x.problemes.some((p) => /écart/.test(p)) ? 't-err' : 't-warn'}">${rc.ecarts.length} écart(s)</span>` : '<span class="t-ok">résultats identiques aux valeurs figées</span>'}${rc.memeMoteur ? '' : ` · moteur ${esc(x.moteur)} → ${esc(r.moteur)}`}${rc.methodesChangees.length ? ` · méthodes changées : ${esc(rc.methodesChangees.join(', '))}` : ''}</p>`;
-        if (rc.ecarts.length) h += `<table class="data-table"><thead><tr><th>Élément</th><th>Valeur</th><th>Figée</th><th>Recalculée</th></tr></thead><tbody>${rc.ecarts.slice(0, 30).map((e) => `<tr><td>${esc(e.quoi + ' ' + e.nom)}</td><td>${esc(e.cle || '—')}</td><td>${esc(verifVal(e.fige))}</td><td>${esc(verifVal(e.calcule))}</td></tr>`).join('')}</tbody></table>${rc.ecarts.length > 30 ? `<p class="small-muted">… et ${rc.ecarts.length - 30} autre(s).</p>` : ''}`;
-        for (const a of rc.avertissements) h += `<p class="t-warn"><small>! ${esc(a)}</small></p>`;
-      }
-      for (const p of x.problemes) h += `<p class="t-err">✗ ${esc(p)}</p>`;
-      for (const p of x.remarques) h += `<p class="t-warn">! ${esc(p)}</p>`;
-      h += '</div>';
-    }
-    if (r.projet) h += `<p><b>Projet</b> : ${r.projet.derniere ? (r.projet.modifications ? `${r.projet.modifications} modification(s) depuis l’indice ${esc(r.projet.derniere)}` : `identique à l’indice ${esc(r.projet.derniere)}`) : 'aucun indice'}<br><small>Empreinte du projet tel que conçu : <code>${esc(PROJET.empreinteTxt(r.projet.empreinte))}</code></small></p>`;
-    if (r.projet && r.projet.modifications) h += `<ul class="rev-diff">${r.projet.texte.slice(0, 15).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>`;
-    return h;
+    const titre = html`<div class="calc-group-title">${nom} : <span class="${cls}">${txt}</span></div>`;
+    if (r.verdict === 'illisible') return html`${titre}<p class="t-err">${r.erreur}</p>`;
+    const app = r.fichier.application;
+    const parties = [titre, html`<p class="small-muted">« ${r.fichier.titre} » · format ${String(r.fichier.version)}${app && app.moteur ? ` · enregistré par le moteur ${app.moteur}` : ''} · vérifié par le moteur ${r.moteur} de ce poste.</p>`];
+    parties.push(r.avertissements.map((a) => html`<p class="t-warn">! ${a}</p>`));
+    if (r.ecartees) parties.push(html`<p class="t-err">✗ ${r.ecartees} révision(s) écartée(s) à la lecture (illisibles ou hors d’ordre).</p>`);
+    if (!r.revisions.length) parties.push(html`<p class="small-muted">Aucune révision : rien n’est figé ni visé dans ce projet.</p>`);
+    parties.push(r.revisions.slice().reverse().map((x) => verifIndiceHtml(x, r)));
+    if (r.projet) parties.push(html`<p><b>Projet</b> : ${r.projet.derniere ? (r.projet.modifications ? `${r.projet.modifications} modification(s) depuis l’indice ${r.projet.derniere}` : `identique à l’indice ${r.projet.derniere}`) : 'aucun indice'}<br><small>Empreinte du projet tel que conçu : <code>${PROJET.empreinteTxt(r.projet.empreinte)}</code></small></p>`);
+    if (r.projet && r.projet.modifications) parties.push(html`<ul class="rev-diff">${r.projet.texte.slice(0, 15).map((t) => html`<li>${t}</li>`)}</ul>`);
+    return joindre(parties);
   }
   let VERIF = null; // dernier rapport : { nom, rapport }
   function verifClesHtml() {
     const l = clesConnues();
-    return l.length ? `<table class="data-table"><tbody>${l.map((k, i) => `<tr><td>${esc(k.nom)}${k.fonction ? ` <small>(${esc(k.fonction)})</small>` : ''}</td><td><code>${esc(PROJET.empreinteTxt(k.id, true))}</code></td><td><button class="btn btn-xs btn-ghost verif-cle-suppr" data-i="${i}" title="Oublier cette clé">✕</button></td></tr>`).join('')}</tbody></table>` : '<p class="small-muted">Aucune clé connue : les signatures se vérifient quand même, mais sans le nom de la personne à qui appartient la clé.</p>';
+    return l.length ? html`<table class="data-table"><tbody>${l.map((k, i) => html`<tr><td>${k.nom}${k.fonction ? html` <small>(${k.fonction})</small>` : ''}</td><td><code>${PROJET.empreinteTxt(k.id, true)}</code></td><td><button class="btn btn-xs btn-ghost verif-cle-suppr" data-i="${i}" title="Oublier cette clé">✕</button></td></tr>`)}</tbody></table>` : html`<p class="small-muted">Aucune clé connue : les signatures se vérifient quand même, mais sans le nom de la personne à qui appartient la clé.</p>`;
   }
   function verifCherche() {
     const box = $('#verif-emp-res');
     const t = $('#verif-emp').value;
     if (!box) return;
-    if (!t.trim()) return void (box.innerHTML = '');
-    if (!PROJET.lireEmpreinteSaisie(t)) return void (box.innerHTML = '<span class="t-err">Empreinte illisible : 8 à 64 caractères hexadécimaux (0-9, a-f).</span>');
-    if (!VERIF) return void (box.innerHTML = '<span class="small-muted">Vérifiez d’abord un projet.</span>');
+    if (!t.trim()) return void poser(box, '');
+    if (!PROJET.lireEmpreinteSaisie(t)) return void poser(box, html`<span class="t-err">Empreinte illisible : 8 à 64 caractères hexadécimaux (0-9, a-f).</span>`);
+    if (!VERIF) return void poser(box, html`<span class="small-muted">Vérifiez d’abord un projet.</span>`);
     const res = MBV.Moteur.chercherEmpreinte(VERIF.rapport, t);
     if (res.length) stat('verif_empreinte');
-    box.innerHTML = res.length ? `<span class="t-ok">✔ Correspond à : ${esc(res.map((x) => `${x.genre === 'projet (dossier de travail)' ? 'projet tel que conçu (document de travail)' : x.genre}${x.indice ? ` de l’indice ${x.indice} (${PROJET.STATUT_LIBELLE[x.statut]})` : ''}`).join(' ; '))}</span>` : `<span class="t-err">✗ Aucune empreinte de « ${esc(VERIF.nom)} » ne commence ainsi : le dossier imprimé ne correspond à aucun indice de ce projet.</span>`;
+    poser(box, res.length ? html`<span class="t-ok">✔ Correspond à : ${res.map((x) => `${x.genre === 'projet (dossier de travail)' ? 'projet tel que conçu (document de travail)' : x.genre}${x.indice ? ` de l’indice ${x.indice} (${PROJET.STATUT_LIBELLE[x.statut]})` : ''}`).join(' ; ')}</span>` : html`<span class="t-err">✗ Aucune empreinte de « ${VERIF.nom} » ne commence ainsi : le dossier imprimé ne correspond à aucun indice de ce projet.</span>`);
   }
   async function verifLancer(json, nom) {
     const box = $('#verif-rapport');
-    box.innerHTML = '<p class="small-muted">Vérification en cours (signatures, recalcul de chaque indice)…</p>';
+    poser(box, html`<p class="small-muted">Vérification en cours (signatures, recalcul de chaque indice)…</p>`);
     await new Promise((ok) => setTimeout(ok, 20));
     let r;
     try {
@@ -5492,7 +5492,7 @@
     VERIF = { nom, rapport: r, json };
     stat('verifier');
     if (!$('#verif-rapport')) return;
-    box.innerHTML = verifHtml(r, nom);
+    poser(box, verifHtml(r, nom));
     log(`Vérification de « ${nom} » : ${VERIF_VERDICT[r.verdict][1].replace(/^\S+ /, '')}${r.revisions.length ? ` (${r.revisions.length} indice(s))` : ''}.`, r.verdict === 'conforme' ? 'ok' : 'warn');
     verifCherche();
   }
@@ -5514,7 +5514,7 @@
       [{ label: 'Fermer', cls: 'btn-accent' }]
     );
     const majCles = () => {
-      $('#verif-cles').innerHTML = verifClesHtml();
+      poser($('#verif-cles'), verifClesHtml());
       document.querySelectorAll('.verif-cle-suppr').forEach((b) =>
         b.addEventListener('click', () => {
           const l = clesConnues();
@@ -5534,7 +5534,7 @@
       try {
         json = JSON.parse((await f.text()).replace(/^\uFEFF/, ''));
       } catch (e) {
-        return void ($('#verif-rapport').innerHTML = verifHtml({ verdict: 'illisible', erreur: 'Fichier JSON illisible : ' + e.message }, f.name));
+        return void poser($('#verif-rapport'), verifHtml({ verdict: 'illisible', erreur: 'Fichier JSON illisible : ' + e.message }, f.name));
       }
       verifLancer(json, f.name);
     });
@@ -5557,7 +5557,7 @@
       }
       ev.target.value = '';
       enregistrerCles(l);
-      $('#verif-cle-msg').innerHTML = `${n} clé(s) ajoutée(s)${refus.length ? ` · <span class="t-err">non reconnue(s) : ${esc(refus.join(', '))}</span>` : ''}`;
+      poser($('#verif-cle-msg'), html`${n} clé(s) ajoutée(s)${refus.length ? html` · <span class="t-err">non reconnue(s) : ${refus.join(', ')}</span>` : ''}`);
       majCles();
       if (VERIF && n) verifLancer(VERIF.json || serialize(), VERIF.nom);
     });
@@ -5566,7 +5566,7 @@
     stat('rev_comparer');
     $('#rev-detail').dataset.vue = 'comparer';
     const d = MBV.Projet.differences(MBV.Moteur.normaliser(r.projet), MBV.Moteur.normaliser(serialize()));
-    $('#rev-detail').innerHTML = `<div class="calc-group-title">Modifications entre l’indice ${esc(r.indice)} et le projet actuel</div>${d.length ? `<ul class="rev-diff">${PROJET.texteDifferences(d, 60).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="small-muted">Aucune : le projet actuel est celui de cette révision.</p>'}`;
+    poser($('#rev-detail'), html`<div class="calc-group-title">Modifications entre l’indice ${(r.indice)} et le projet actuel</div>${d.length ? html`<ul class="rev-diff">${PROJET.texteDifferences(d, 60).map((x) => html`<li>${(x)}</li>`)}</ul>` : html`<p class="small-muted">Aucune : le projet actuel est celui de cette révision.</p>`}`);
   }
   function revExporter(r) {
     telechargerTexte(`${nomFichierProjet()}-indice-${r.indice}.json`, JSON.stringify(r.projet, null, 2), 'application/json');
@@ -5622,7 +5622,7 @@
     const { stats } = MOT.comparaisonMesures();
     const g = stats.global;
     const nb = new Set(stats.groupes.map((x) => x.lien)).size;
-    box.innerHTML = `${n} relevé${n > 1 ? 's' : ''} RSL sur ${nb} bond${nb > 1 ? 's' : ''} FH${g.n ? ` · écart moyen mesure − calcul ${ecartTxt(g.moyenne)} : ${esc(g.verdict.code === 'conforme' ? 'calcul confirmé' : g.verdict.code === 'disperse' ? 'relevés dispersés' : 'écart à expliquer')}` : ''}.`;
+    box.textContent = `${n} relevé${n > 1 ? 's' : ''} RSL sur ${nb} bond${nb > 1 ? 's' : ''} FH${g.n ? ` · écart moyen mesure − calcul ${ecartTxt(g.moyenne)} : ${(g.verdict.code === 'conforme' ? 'calcul confirmé' : g.verdict.code === 'disperse' ? 'relevés dispersés' : 'écart à expliquer')}` : ''}.`;
   }
   /** Fichier de relevés (CSV, TXT, Excel .xlsx) → { releves, erreurs } lus (pas encore rattachés). */
   async function lireFichierMesures(file) {
@@ -5645,9 +5645,9 @@
       const erreurs = lu.erreurs.concat(r.erreurs);
       for (const m of erreurs) log('Relevés RSL : ' + m, 'warn');
       const etat = $('#mes-etat');
-      const liste = (t) => `<ul class="mes-erreurs">${t.slice(0, 12).map((x) => `<li>${esc(x)}</li>`).join('')}${t.length > 12 ? `<li>… et ${t.length - 12} autre(s), voir le journal.</li>` : ''}</ul>`;
+      const liste = (t) => html`<ul class="mes-erreurs">${t.slice(0, 12).map((x) => html`<li>${(x)}</li>`)}${t.length > 12 ? html`<li>… et ${t.length - 12} autre(s), voir le journal.</li>` : ''}</ul>`;
       if (!r.releves.length) {
-        if (etat) etat.innerHTML = `<span class="t-err">« ${esc(file.name)} » : aucun relevé rattaché à un bond FH du projet.</span>` + liste(erreurs);
+        if (etat) poser(etat, [html`<span class="t-err">« ${file.name} » : aucun relevé rattaché à un bond FH du projet.</span>`, liste(erreurs)]);
         return;
       }
       pushHistory();
@@ -5656,7 +5656,7 @@
       stat('mesures_import');
       log(`Relevés RSL (${file.name}) : ${f.ajoutes} relevé(s) ajouté(s)${f.doublons ? `, ${f.doublons} déjà présent(s)` : ''}${erreurs.length ? `, ${erreurs.length} ligne(s) signalée(s)` : ''}.`, erreurs.length ? 'warn' : 'ok');
       mesListe();
-      if (etat) etat.innerHTML = `<span class="t-ok">${f.ajoutes} relevé(s) ajouté(s)${f.doublons ? `, ${f.doublons} déjà présent(s)` : ''}.</span>` + (erreurs.length ? liste(erreurs) : '');
+      if (etat) poser(etat, [html`<span class="t-ok">${f.ajoutes} relevé(s) ajouté(s)${f.doublons ? `, ${f.doublons} déjà présent(s)` : ''}.</span>`, erreurs.length ? liste(erreurs) : '']);
       mesResume();
       renderInspector();
     });
@@ -5673,17 +5673,17 @@
   }
   function openMesures(lien) {
     const bonds = MOT.bondsMesurables();
-    const opts = bonds.map((b) => `<option value="${esc(b.id)}:ab" ${b.id === lien ? 'selected' : ''}>${esc(b.a)} → ${esc(b.b)}</option><option value="${esc(b.id)}:ba">${esc(b.b)} → ${esc(b.a)}</option>`).join('');
+    const opts = bonds.map((b) => html`<option value="${(b.id)}:ab" ${b.id === lien ? 'selected' : ''}>${(b.a)} → ${(b.b)}</option><option value="${(b.id)}:ba">${(b.b)} → ${(b.a)}</option>`);
     openDialog(
       'Mesures de terrain : relevés RSL des bonds FH',
-      `<div class="mnt mesures">
+      html`<div class="mnt mesures">
       <p>Relevés du <b>niveau reçu (RSL)</b> faits sur le terrain (logiciel de gestion de l’IDU, recette, visite de maintenance), comparés au <b>RSL calculé en ciel clair</b> par le simulateur. Fichier CSV ou Excel (.xlsx) avec une ligne d’en-tête : <code>date ; site_emission ; site_reception ; rsl_dbm</code> et, facultatives, <code>ptx_dbm ; pluie_mm_h ; source ; remarque</code> (ou une colonne <code>liaison</code>). Les sites sont reconnus par leur <b>nom dans le projet</b>. Puissance d’émission relevée : le calcul est corrigé de l’écart à celle du projet. Relevé sous la pluie : affiché, mais exclu des moyennes. Les relevés sont enregistrés <b>dans le projet</b> ; rien n’est envoyé.</p>
       <div class="inline"><button class="btn btn-xs btn-accent" id="mes-import">Importer des relevés…</button><input type="file" id="mes-file" accept=".csv,.txt,.xlsx" hidden><button class="btn btn-xs" id="mes-modele" title="Fichier CSV à remplir dans un tableur">Modèle de fichier</button><button class="btn btn-xs" id="mes-export" title="Relevés avec le calcul et l’écart (CSV)">Exporter la comparaison</button></div>
       <div class="small-muted" id="mes-etat" style="margin-top:6px"></div>
       ${
         bonds.length
-          ? `<div class="mes-saisie inline" style="margin-top:8px;flex-wrap:wrap;gap:6px"><select id="mes-bond" aria-label="Bond et sens">${opts}</select><input type="text" id="mes-date" placeholder="AAAA-MM-JJ HH:MM" style="width:9.5em" aria-label="Date"><input type="text" id="mes-rsl" inputmode="decimal" placeholder="RSL dBm" style="width:6em" aria-label="RSL mesuré (dBm)"><input type="text" id="mes-ptx" inputmode="decimal" placeholder="Ptx dBm" style="width:5.5em" aria-label="Puissance d’émission relevée (dBm)"><input type="text" id="mes-pluie" inputmode="decimal" placeholder="pluie mm/h" style="width:7.5em" aria-label="Pluie (mm/h)"><button class="btn btn-xs" id="mes-ajout">Ajouter le relevé</button></div>`
-          : '<p class="small-muted">Le projet n’a aucun bond FH calculé : ajoutez un bond avant d’importer des relevés.</p>'
+          ? html`<div class="mes-saisie inline" style="margin-top:8px;flex-wrap:wrap;gap:6px"><select id="mes-bond" aria-label="Bond et sens">${opts}</select><input type="text" id="mes-date" placeholder="AAAA-MM-JJ HH:MM" style="width:9.5em" aria-label="Date"><input type="text" id="mes-rsl" inputmode="decimal" placeholder="RSL dBm" style="width:6em" aria-label="RSL mesuré (dBm)"><input type="text" id="mes-ptx" inputmode="decimal" placeholder="Ptx dBm" style="width:5.5em" aria-label="Puissance d’émission relevée (dBm)"><input type="text" id="mes-pluie" inputmode="decimal" placeholder="pluie mm/h" style="width:7.5em" aria-label="Pluie (mm/h)"><button class="btn btn-xs" id="mes-ajout">Ajouter le relevé</button></div>`
+          : html`<p class="small-muted">Le projet n’a aucun bond FH calculé : ajoutez un bond avant d’importer des relevés.</p>`
       }
       <div id="mes-liste" style="margin:10px 0"></div></div>`,
       [{ label: 'Fermer', cls: 'btn-accent', action: mesResume }]
@@ -5711,13 +5711,13 @@
         const pluie = nb($('#mes-pluie').value);
         const P = MES.PLAGES;
         const err = date === null ? 'date illisible (AAAA-MM-JJ HH:MM ou JJ/MM/AAAA HH:MM)' : !(rsl >= P.rslDbm[0] && rsl <= P.rslDbm[1]) ? `RSL entre ${P.rslDbm[0]} et ${P.rslDbm[1]} dBm` : ptx !== null && !(ptx >= P.ptxDbm[0] && ptx <= P.ptxDbm[1]) ? 'puissance d’émission illisible' : pluie !== null && !(pluie >= 0 && pluie <= P.pluieMmH[1]) ? 'pluie illisible' : '';
-        if (err) return void ($('#mes-etat').innerHTML = `<span class="t-err">Relevé refusé : ${esc(err)}.</span>`);
+        if (err) return void poser($('#mes-etat'), html`<span class="t-err">Relevé refusé : ${(err)}.</span>`);
         const r = MES.releveDeFiche({ lien: id, sens, date, rslDbm: rsl, ptxDbm: ptx === null ? undefined : ptx, pluieMmH: pluie === null ? undefined : pluie, source: 'saisie' });
         pushHistory();
         const f = MES.fusionner(mesRsl(), [r]);
         majMesures({ rsl: f.liste });
         stat('mesures_saisie');
-        $('#mes-etat').innerHTML = f.ajoutes ? '<span class="t-ok">Relevé ajouté.</span>' : 'Relevé déjà présent.';
+        poser($('#mes-etat'), f.ajoutes ? html`<span class="t-ok">Relevé ajouté.</span>` : 'Relevé déjà présent.');
         $('#mes-rsl').value = '';
         mesListe();
         renderInspector();
@@ -5729,21 +5729,21 @@
     const box = $('#mes-liste');
     if (!box) return;
     const { lignes, stats } = MOT.comparaisonMesures();
-    if (!lignes.length) return void (box.innerHTML = '<p class="small-muted">Aucun relevé dans le projet.</p>');
+    if (!lignes.length) return void poser(box, html`<p class="small-muted">Aucun relevé dans le projet.</p>`);
     const g = stats.global;
     const tol = fmt(MES.TOLERANCE_DB, 0);
-    let h = `<div class="verdict ${verdictCls(g.verdict.code)}">Ensemble du projet : ${g.n} relevé${g.n > 1 ? 's' : ''} exploitable${g.n > 1 ? 's' : ''}${g.exclus ? ` (${g.exclus} exclu${g.exclus > 1 ? 's' : ''})` : ''}${g.n ? ` · écart moyen ${ecartTxt(g.moyenne)}${g.ecartType !== null ? ` · écart-type ${fmt(g.ecartType, 1)} dB` : ''}` : ''} : ${esc(g.verdict.texte)}.</div>`;
-    h += `<div class="calc-group-title">Par bond et par sens (critère : écart moyen dans ± ${tol} dB)</div><table class="data-table mes-groupes"><thead><tr><th>Bond · réception</th><th>Calcul</th><th>n</th><th>Écart moyen</th><th>Écart-type</th><th>Conclusion</th></tr></thead><tbody>`;
-    for (const x of stats.groupes) h += `<tr><td>${esc(x.nom || '?')}<br><small>reçu à ${esc(x.recepteur || '?')}</small></td><td class="num">${x.calc === null ? '—' : fmt(x.calc, 1) + ' dBm'}</td><td class="num">${x.n}${x.exclus ? `<br><small>+${x.exclus} exclu${x.exclus > 1 ? 's' : ''}</small>` : ''}</td><td class="num">${ecartTxt(x.moyenne)}</td><td class="num">${x.ecartType === null ? '—' : fmt(x.ecartType, 1) + ' dB'}</td><td class="st-${verdictCls(x.verdict.code)}"><small>${esc(x.verdict.texte)}</small></td></tr>`;
-    h += `</tbody></table><div class="calc-group-title">Relevés (${lignes.length})</div><table class="data-table mes-releves"><thead><tr><th>Date</th><th>Bond · réception</th><th>Mesure</th><th>Calcul</th><th>Écart</th><th></th></tr></thead><tbody>`;
+    const h = [html`<div class="verdict ${verdictCls(g.verdict.code)}">Ensemble du projet : ${g.n} relevé${g.n > 1 ? 's' : ''} exploitable${g.n > 1 ? 's' : ''}${g.exclus ? ` (${g.exclus} exclu${g.exclus > 1 ? 's' : ''})` : ''}${g.n ? ` · écart moyen ${ecartTxt(g.moyenne)}${g.ecartType !== null ? ` · écart-type ${fmt(g.ecartType, 1)} dB` : ''}` : ''} : ${(g.verdict.texte)}.</div>`];
+    h.push(html`<div class="calc-group-title">Par bond et par sens (critère : écart moyen dans ± ${tol} dB)</div><table class="data-table mes-groupes"><thead><tr><th>Bond · réception</th><th>Calcul</th><th>n</th><th>Écart moyen</th><th>Écart-type</th><th>Conclusion</th></tr></thead><tbody>`);
+    for (const x of stats.groupes) h.push(html`<tr><td>${(x.nom || '?')}<br><small>reçu à ${(x.recepteur || '?')}</small></td><td class="num">${x.calc === null ? '—' : fmt(x.calc, 1) + ' dBm'}</td><td class="num">${x.n}${x.exclus ? html`<br><small>+${x.exclus} exclu${x.exclus > 1 ? 's' : ''}</small>` : ''}</td><td class="num">${ecartTxt(x.moyenne)}</td><td class="num">${x.ecartType === null ? '—' : fmt(x.ecartType, 1) + ' dB'}</td><td class="st-${verdictCls(x.verdict.code)}"><small>${(x.verdict.texte)}</small></td></tr>`);
+    h.push(html`</tbody></table><div class="calc-group-title">Relevés (${lignes.length})</div><table class="data-table mes-releves"><thead><tr><th>Date</th><th>Bond · réception</th><th>Mesure</th><th>Calcul</th><th>Écart</th><th></th></tr></thead><tbody>`);
     const tri = lignes.slice().sort((a, b) => (a.nom + a.sens + a.date).localeCompare(b.nom + b.sens + b.date));
     for (const l of tri.slice(0, 500)) {
-      const ex = l.exclu === 'pluie' ? `<br><small>pluie ${fmt(l.pluieMmH, 0)} mm/h : exclu</small>` : l.exclu ? '<br><small>calcul indisponible</small>' : '';
-      const corr = l.corrPtx ? `<br><small>Ptx ${fmt(l.ptxMes, 1)} dBm : ${l.corrPtx > 0 ? '+' : '−'}${fmt(Math.abs(l.corrPtx), 1)} dB</small>` : '';
-      h += `<tr data-id="${esc(l.id)}"><td>${esc(dateTxt(l.date))}${l.source ? `<br><small>${esc(l.source)}</small>` : ''}</td><td>${esc(l.nom || '?')}<br><small>reçu à ${esc(l.recepteur || '?')}</small></td><td class="num">${fmt(l.mesure, 1)} dBm</td><td class="num">${l.attendu === null ? '—' : fmt(l.attendu, 1) + ' dBm'}${corr}</td><td class="num ${l.exclu ? '' : Math.abs(l.ecart) <= MES.TOLERANCE_DB ? 'st-ok' : 'st-err'}">${ecartTxt(l.ecart)}${ex}</td><td><button class="btn btn-xs btn-ghost mes-suppr" title="Supprimer ce relevé" aria-label="Supprimer ce relevé">✕</button></td></tr>`;
+      const ex = l.exclu === 'pluie' ? html`<br><small>pluie ${fmt(l.pluieMmH, 0)} mm/h : exclu</small>` : l.exclu ? html`<br><small>calcul indisponible</small>` : '';
+      const corr = l.corrPtx ? html`<br><small>Ptx ${fmt(l.ptxMes, 1)} dBm : ${l.corrPtx > 0 ? '+' : '−'}${fmt(Math.abs(l.corrPtx), 1)} dB</small>` : '';
+      h.push(html`<tr data-id="${(l.id)}"><td>${(dateTxt(l.date))}${l.source ? html`<br><small>${(l.source)}</small>` : ''}</td><td>${(l.nom || '?')}<br><small>reçu à ${(l.recepteur || '?')}</small></td><td class="num">${fmt(l.mesure, 1)} dBm</td><td class="num">${l.attendu === null ? '—' : fmt(l.attendu, 1) + ' dBm'}${corr}</td><td class="num ${l.exclu ? '' : Math.abs(l.ecart) <= MES.TOLERANCE_DB ? 'st-ok' : 'st-err'}">${ecartTxt(l.ecart)}${ex}</td><td><button class="btn btn-xs btn-ghost mes-suppr" title="Supprimer ce relevé" aria-label="Supprimer ce relevé">✕</button></td></tr>`);
     }
-    h += `</tbody></table>${lignes.length > 500 ? `<p class="small-muted">500 premiers relevés affichés ; tous sont dans l’export.</p>` : ''}<div class="inline"><button class="btn btn-xs btn-ghost" id="mes-tout-suppr">Supprimer tous les relevés</button></div>`;
-    box.innerHTML = h;
+    h.push(html`</tbody></table>${lignes.length > 500 ? html`<p class="small-muted">500 premiers relevés affichés ; tous sont dans l’export.</p>` : ''}<div class="inline"><button class="btn btn-xs btn-ghost" id="mes-tout-suppr">Supprimer tous les relevés</button></div>`);
+    poser(box, h);
     $$('.mes-suppr', box).forEach((b) =>
       b.addEventListener('click', () => {
         const id = b.closest('tr').dataset.id;
@@ -5787,7 +5787,7 @@
       mode === 'ecart'
         ? ['mesure > calcul + 6 dB', '+3 à +6 dB', 'écart dans ± 3 dB', '−3 à −6 dB', 'mesure < calcul − 6 dB']
         : [`${g} ≥ ${fmt(s[0], 0)} dBm`, `${fmt(s[1], 0)} à ${fmt(s[0], 0)}`, `${fmt(s[2], 0)} à ${fmt(s[1], 0)}`, `${fmt(s[3], 0)} à ${fmt(s[2], 0)}`, `< ${fmt(s[3], 0)} dBm`];
-    box.innerHTML = `<b>${esc(p.nom)}</b> · ${mode === 'ecart' ? 'écart mesure − calcul' : g + ' mesuré'}<br>` + lib.map((t, k) => `<span class="dt-cle dt-${mode === 'ecart' ? 'e' : 'c'}${k}"></span>${esc(t)}`).join('<br>');
+    poser(box, html`<b>${p.nom}</b> · ${mode === 'ecart' ? 'écart mesure − calcul' : g + ' mesuré'}<br>${joindre(lib.map((t, k) => html`<span class="dt-cle dt-${mode === 'ecart' ? 'e' : 'c'}${k}"></span>${t}`), '<br>')}`);
     box.hidden = false;
   }
   /** Points du parcours affiché, dessinés sur le plan (appelé par renderBackground). */
@@ -5845,17 +5845,17 @@
     const MS = MBV.Mesures;
     const R = MOT.recalagesEmetteur(em.id);
     const retenu = ((S.topo.mesures && S.topo.mesures.recalages) || []).find((r) => r.emetteur === em.id);
-    let h = `<div class="calc-group-title" style="margin-top:12px">Recalage du modèle : ${esc(em.nom)}</div><p class="small-muted">Correction C(d) de l’écart mesure − calcul, ajustée sur les ${R.pts.length.toLocaleString('fr-FR')} points comparés de ${R.parcours > 1 ? `ses ${R.parcours} parcours` : 'son parcours'}. <b>Erreur de contrôle</b> : chaque cinquième du trajet est prévu par le recalage des quatre autres (validation croisée en blocs contigus, plus sévère qu’un tirage au hasard : des points voisins se ressemblent).</p>`;
-    h += `<table class="data-table dt-recal"><thead><tr><th>Modèle</th><th>Correction</th><th>Erreur avant</th><th>Erreur après ajustement</th><th>Erreur de contrôle</th><th>Conclusion</th><th></th></tr></thead><tbody>`;
+    const h = [html`<div class="calc-group-title" style="margin-top:12px">Recalage du modèle : ${(em.nom)}</div><p class="small-muted">Correction C(d) de l’écart mesure − calcul, ajustée sur les ${R.pts.length.toLocaleString('fr-FR')} points comparés de ${R.parcours > 1 ? `ses ${R.parcours} parcours` : 'son parcours'}. <b>Erreur de contrôle</b> : chaque cinquième du trajet est prévu par le recalage des quatre autres (validation croisée en blocs contigus, plus sévère qu’un tirage au hasard : des points voisins se ressemblent).</p>`];
+    h.push(html`<table class="data-table dt-recal"><thead><tr><th>Modèle</th><th>Correction</th><th>Erreur avant</th><th>Erreur après ajustement</th><th>Erreur de contrôle</th><th>Conclusion</th><th></th></tr></thead><tbody>`);
     for (const k of ['decalage', 'pente']) {
       const r = R[k];
       const cons = R.conseil === k;
-      if (r.erreur) h += `<tr><td>${esc(MS.MODELES_RECALAGE[k])}</td><td colspan="5" class="small-muted">impossible : ${esc(r.erreur)}</td><td></td></tr>`;
-      else h += `<tr data-modele="${k}" class="${cons ? 'active-row' : ''}"><td>${esc(MS.MODELES_RECALAGE[k])}${cons ? '<br><small class="t-ok">conseillé</small>' : ''}</td><td><small>${esc(MS.texteRecalage(r))}</small></td><td class="num">${fmt(r.rmsAvant, 1)} dB</td><td class="num">${fmt(r.rmsApres, 1)} dB</td><td class="num">${fmt(r.rmsValidation, 1)} dB</td><td class="st-${r.utile ? 'ok' : 'warn'}"><small>${esc(r.texte)}</small></td><td><button class="btn btn-xs dt-retenir">Retenir</button></td></tr>`;
+      if (r.erreur) h.push(html`<tr><td>${(MS.MODELES_RECALAGE[k])}</td><td colspan="5" class="small-muted">impossible : ${(r.erreur)}</td><td></td></tr>`);
+      else h.push(html`<tr data-modele="${k}" class="${cons ? 'active-row' : ''}"><td>${(MS.MODELES_RECALAGE[k])}${cons ? html`<br><small class="t-ok">conseillé</small>` : ''}</td><td><small>${(MS.texteRecalage(r))}</small></td><td class="num">${fmt(r.rmsAvant, 1)} dB</td><td class="num">${fmt(r.rmsApres, 1)} dB</td><td class="num">${fmt(r.rmsValidation, 1)} dB</td><td class="st-${r.utile ? 'ok' : 'warn'}"><small>${(r.texte)}</small></td><td><button class="btn btn-xs dt-retenir">Retenir</button></td></tr>`);
     }
-    h += '</tbody></table>';
-    if (retenu) h += `<div class="verdict ok" style="margin-top:6px">Recalage retenu (${esc(MS.MODELES_RECALAGE[retenu.modele])}${retenu.date ? `, ${esc(retenu.date.replace('T', ' '))}` : ''}) : ${esc(MS.texteRecalage(retenu))} · ${retenu.n.toLocaleString('fr-FR')} points · erreur de contrôle ${fmt(retenu.rmsAvant, 1)} → ${fmt(retenu.rmsValidation, 1)} dB. <button class="btn btn-xs btn-ghost" id="dt-retirer">Retirer</button></div>`;
-    h += `<div style="margin-top:10px"><div class="inline" style="gap:8px;justify-content:flex-start"><input type="checkbox" id="dt-recale-actif" ${S.topo.settings.modeleRecale ? 'checked' : ''}><label for="dt-recale-actif"><b>Utiliser les modèles recalés dans les calculs du projet</b></label></div><p class="small-muted" style="margin-top:4px">Couverture des cellules 4G (RSRP) et bilans BLR (montant et descendant) des émetteurs recalés : la correction apparaît comme une étape du bilan. Elle est bornée à la plage de distances mesurée : au-delà, le recalage n’est pas extrapolé. Les comparaisons ci-dessus restent faites avec le modèle <b>sans</b> recalage.</p></div>`;
+    h.push(html`</tbody></table>`);
+    if (retenu) h.push(html`<div class="verdict ok" style="margin-top:6px">Recalage retenu (${(MS.MODELES_RECALAGE[retenu.modele])}${retenu.date ? ', ' + retenu.date.replace('T', ' ') : ''}) : ${(MS.texteRecalage(retenu))} · ${retenu.n.toLocaleString('fr-FR')} points · erreur de contrôle ${fmt(retenu.rmsAvant, 1)} → ${fmt(retenu.rmsValidation, 1)} dB. <button class="btn btn-xs btn-ghost" id="dt-retirer">Retirer</button></div>`);
+    h.push(html`<div style="margin-top:10px"><div class="inline" style="gap:8px;justify-content:flex-start"><input type="checkbox" id="dt-recale-actif" ${S.topo.settings.modeleRecale ? 'checked' : ''}><label for="dt-recale-actif"><b>Utiliser les modèles recalés dans les calculs du projet</b></label></div><p class="small-muted" style="margin-top:4px">Couverture des cellules 4G (RSRP) et bilans BLR (montant et descendant) des émetteurs recalés : la correction apparaît comme une étape du bilan. Elle est bornée à la plage de distances mesurée : au-delà, le recalage n’est pas extrapolé. Les comparaisons ci-dessus restent faites avec le modèle <b>sans</b> recalage.</p></div>`);
     return h;
   }
   function dtRecalageBrancher(em, p) {
@@ -5916,10 +5916,10 @@
       const erreurs = lu.erreurs.concat(g.erreurs);
       for (const m of erreurs) log('Mesures en roulant : ' + m, 'warn');
       const etat = $('#dt-etat');
-      const liste = (t) => `<ul class="mes-erreurs">${t.slice(0, 10).map((x) => `<li>${esc(x)}</li>`).join('')}${t.length > 10 ? `<li>… et ${t.length - 10} autre(s), voir le journal.</li>` : ''}</ul>`;
+      const liste = (t) => html`<ul class="mes-erreurs">${t.slice(0, 10).map((x) => html`<li>${(x)}</li>`)}${t.length > 10 ? html`<li>… et ${t.length - 10} autre(s), voir le journal.</li>` : ''}</ul>`;
       const total = mesParcours().reduce((s, p) => s + p.points.length, 0) + g.parcours.reduce((s, p) => s + p.points.length, 0);
       if (!g.parcours.length || total > MS.MAX_POINTS_PROJET) {
-        if (etat) etat.innerHTML = `<span class="t-err">« ${esc(file.name)} » : ${total > MS.MAX_POINTS_PROJET ? `le projet dépasserait ${MS.MAX_POINTS_PROJET.toLocaleString('fr-FR')} points (supprimez un parcours ou allégez le fichier)` : 'aucun point rattaché à un émetteur du projet'}.</span>` + liste(erreurs);
+        if (etat) poser(etat, [html`<span class="t-err">« ${(file.name)} » : ${total > MS.MAX_POINTS_PROJET ? `le projet dépasserait ${MS.MAX_POINTS_PROJET.toLocaleString('fr-FR')} points (supprimez un parcours ou allégez le fichier)` : 'aucun point rattaché à un émetteur du projet'}.</span>`, liste(erreurs)]);
         return;
       }
       pushHistory();
@@ -5930,7 +5930,7 @@
       dtVue = { id: g.parcours[0].id, mode: 'mesure' };
       dtVoir(g.parcours[0].id);
       dtListe(g.parcours[0].id);
-      if (etat) etat.innerHTML = `<span class="t-ok">${g.parcours.length} parcours importé${g.parcours.length > 1 ? 's' : ''}, ${n.toLocaleString('fr-FR')} points.</span>` + (erreurs.length ? liste(erreurs) : '');
+      if (etat) poser(etat, [html`<span class="t-ok">${g.parcours.length} parcours importé${g.parcours.length > 1 ? 's' : ''}, ${n.toLocaleString('fr-FR')} points.</span>`, erreurs.length ? liste(erreurs) : '']);
       renderBackground();
       dtResume();
     });
@@ -5940,13 +5940,13 @@
     const ems = MOT.emetteursMesurables();
     openDialog(
       'Mesures en roulant : couverture BLR et 4G',
-      `<div class="mnt mesures">
+      html`<div class="mnt mesures">
       <p>Points relevés <b>en roulant</b> (drive test) avec un téléphone de mesure ou un scanner : position GPS et niveau reçu d’une <b>cellule 4G</b> (RSRP) ou d’une <b>station BLR</b> (RSL, RSSI). Chaque point est comparé au <b>niveau médian calculé</b> par le simulateur au même endroit (cellule 4G : Okumura-Hata / COST-231 sans marge d’ombrage ; BLR : espace libre, gaz, secteur et profil du terrain). Fichier CSV, TXT (tabulations) ou Excel (.xlsx) : <code>date ; latitude ; longitude ; rsrp</code> (ou <code>rssi</code>, <code>rsl</code>, <code>level</code>…) et, facultative, <code>cellule</code> (nom de l’émetteur dans le projet). Les points sont enregistrés <b>dans le projet</b> ; rien n’est envoyé.</p>
       ${
         ems.length
-          ? `<div class="mes-saisie inline" style="flex-wrap:wrap;gap:6px"><select id="dt-emetteur" aria-label="Émetteur"><option value="">Émetteur : d’après la colonne « cellule »</option>${ems.map((e) => `<option value="${esc(e.id)}">${esc(e.nom)}</option>`).join('')}</select><input type="text" id="dt-nom" placeholder="Nom du parcours" style="width:11em" aria-label="Nom du parcours"><label class="small-muted inline" style="gap:4px">antenne <input type="text" id="dt-hauteur" inputmode="decimal" value="1,5" style="width:3.5em" aria-label="Hauteur de l’antenne de mesure (m)"> m</label><label class="small-muted inline" style="gap:4px">gain <input type="text" id="dt-gain" inputmode="decimal" value="0" style="width:3em" aria-label="Gain de l’antenne de mesure (dBi)"> dBi</label><label class="small-muted inline" style="gap:4px">pertes <input type="text" id="dt-pertes" inputmode="decimal" value="0" style="width:3em" aria-label="Pertes du véhicule et du câble (dB)"> dB</label></div>
+          ? html`<div class="mes-saisie inline" style="flex-wrap:wrap;gap:6px"><select id="dt-emetteur" aria-label="Émetteur"><option value="">Émetteur : d’après la colonne « cellule »</option>${ems.map((e) => html`<option value="${(e.id)}">${(e.nom)}</option>`)}</select><input type="text" id="dt-nom" placeholder="Nom du parcours" style="width:11em" aria-label="Nom du parcours"><label class="small-muted inline" style="gap:4px">antenne <input type="text" id="dt-hauteur" inputmode="decimal" value="1,5" style="width:3.5em" aria-label="Hauteur de l’antenne de mesure (m)"> m</label><label class="small-muted inline" style="gap:4px">gain <input type="text" id="dt-gain" inputmode="decimal" value="0" style="width:3em" aria-label="Gain de l’antenne de mesure (dBi)"> dBi</label><label class="small-muted inline" style="gap:4px">pertes <input type="text" id="dt-pertes" inputmode="decimal" value="0" style="width:3em" aria-label="Pertes du véhicule et du câble (dB)"> dB</label></div>
       <div class="inline" style="margin-top:6px"><button class="btn btn-xs btn-accent" id="dt-import">Importer un parcours…</button><input type="file" id="dt-file" accept=".csv,.txt,.xlsx" hidden><button class="btn btn-xs" id="dt-modele" title="Fichier CSV à remplir">Modèle de fichier</button></div>`
-          : '<p class="small-muted">Le projet n’a ni cellule 4G (BTS/gNodeB) ni station BLR : ajoutez l’émetteur mesuré avant d’importer un parcours.</p>'
+          : html`<p class="small-muted">Le projet n’a ni cellule 4G (BTS/gNodeB) ni station BLR : ajoutez l’émetteur mesuré avant d’importer un parcours.</p>`
       }
       <div class="small-muted" id="dt-etat" style="margin-top:6px"></div>
       <div id="dt-liste" style="margin:10px 0"></div>
@@ -5970,18 +5970,18 @@
     if (!box) return;
     const ps = mesParcours();
     if (!ps.length) {
-      box.innerHTML = '<p class="small-muted">Aucun parcours dans le projet.</p>';
-      $('#dt-analyse').innerHTML = '';
+      poser(box, html`<p class="small-muted">Aucun parcours dans le projet.</p>`);
+      poser($('#dt-analyse'), '');
       return;
     }
-    let h = `<table class="data-table dt-table"><thead><tr><th>Parcours · émetteur</th><th>Points</th><th>Écart moyen</th><th>Écart-type</th><th>Conclusion</th><th></th></tr></thead><tbody>`;
+    const h = [html`<table class="data-table dt-table"><thead><tr><th>Parcours · émetteur</th><th>Points</th><th>Écart moyen</th><th>Écart-type</th><th>Conclusion</th><th></th></tr></thead><tbody>`];
     for (const p of ps) {
       const c = MOT.comparaisonParcours(p);
       const s = c ? c.stats : null;
       const vu = dtVue && dtVue.id === p.id;
-      h += `<tr data-id="${esc(p.id)}" class="${p.id === choisi ? 'active-row' : ''}"><td>${esc(p.nom)}<br><small>${esc(c && c.emetteur ? c.emetteur.nom : '?')} · ${esc(MBV.Mesures.GRANDEURS[p.grandeur])}</small></td><td class="num">${p.points.length.toLocaleString('fr-FR')}${s && s.exclus ? `<br><small>${s.exclus} exclu${s.exclus > 1 ? 's' : ''}</small>` : ''}</td><td class="num">${s ? ecartTxt(s.moyenne) : '—'}</td><td class="num">${s && s.ecartType !== null ? fmt(s.ecartType, 1) + ' dB' : '—'}</td><td class="st-${s ? verdictCls(s.verdict.code) : ''}"><small>${s ? esc(s.verdict.texte) : ''}</small></td><td><button class="btn btn-xs dt-voir">Analyser</button> <button class="btn btn-xs dt-plan" title="Afficher les points sur le plan">${vu ? 'Masquer' : 'Sur le plan'}</button> <button class="btn btn-xs btn-ghost dt-suppr" title="Supprimer ce parcours" aria-label="Supprimer ce parcours">✕</button></td></tr>`;
+      h.push(html`<tr data-id="${(p.id)}" class="${p.id === choisi ? 'active-row' : ''}"><td>${(p.nom)}<br><small>${(c && c.emetteur ? c.emetteur.nom : '?')} · ${(MBV.Mesures.GRANDEURS[p.grandeur])}</small></td><td class="num">${p.points.length.toLocaleString('fr-FR')}${s && s.exclus ? html`<br><small>${s.exclus} exclu${s.exclus > 1 ? 's' : ''}</small>` : ''}</td><td class="num">${s ? ecartTxt(s.moyenne) : '—'}</td><td class="num">${s && s.ecartType !== null ? fmt(s.ecartType, 1) + ' dB' : '—'}</td><td class="st-${s ? verdictCls(s.verdict.code) : ''}"><small>${s ? (s.verdict.texte) : ''}</small></td><td><button class="btn btn-xs dt-voir">Analyser</button> <button class="btn btn-xs dt-plan" title="Afficher les points sur le plan">${vu ? 'Masquer' : 'Sur le plan'}</button> <button class="btn btn-xs btn-ghost dt-suppr" title="Supprimer ce parcours" aria-label="Supprimer ce parcours">✕</button></td></tr>`);
     }
-    box.innerHTML = h + '</tbody></table>';
+    poser(box, [h, html`</tbody></table>`]);
     $$('.dt-voir', box).forEach((b) => b.addEventListener('click', () => dtListe(b.closest('tr').dataset.id)));
     $$('.dt-plan', box).forEach((b) =>
       b.addEventListener('click', () => {
@@ -6029,13 +6029,13 @@
     if (!box) return;
     const p = id && mesParcours().find((x) => x.id === id);
     const c = p && MOT.comparaisonParcours(p);
-    if (!c) return void (box.innerHTML = '');
+    if (!c) return void poser(box, '');
     stat('dt_analyse');
     const MS = MBV.Mesures;
     const s = c.stats;
     const ok = c.lignes.filter((l) => !l.exclu);
     const g = MS.GRANDEURS[p.grandeur];
-    let h = `<div class="calc-group-title">Analyse : ${esc(p.nom)}</div><div class="verdict ${verdictCls(s.verdict.code)}">${s.n.toLocaleString('fr-FR')} points comparés${s.exclus ? ` (${s.exclus} exclu${s.exclus > 1 ? 's' : ''} : à moins de ${fmt(MS.DISTANCE_MIN_KM * 1000, 0)} m de l’émetteur ou sans calcul)` : ''}${s.n ? ` de ${fmt(s.dMinKm, 2)} à ${fmt(s.dMaxKm, 2)} km · écart moyen ${ecartTxt(s.moyenne)} · écart-type ${s.ecartType === null ? '—' : fmt(s.ecartType, 1) + ' dB'} · erreur quadratique ${fmt(s.rms, 1)} dB${s.correlation !== null ? ` · corrélation ${fmt(s.correlation, 2)}` : ''}${s.penteDbDecade !== null ? ` · pente de l’écart ${fmt(s.penteDbDecade, 1)} dB par décade de distance` : ''}` : ''} : ${esc(s.verdict.texte)}.</div>`;
+    const h = [html`<div class="calc-group-title">Analyse : ${p.nom}</div><div class="verdict ${verdictCls(s.verdict.code)}">${s.n.toLocaleString('fr-FR')} points comparés${s.exclus ? ` (${s.exclus} exclu${s.exclus > 1 ? 's' : ''} : à moins de ${fmt(MS.DISTANCE_MIN_KM * 1000, 0)} m de l’émetteur ou sans calcul)` : ''}${s.n ? ` de ${fmt(s.dMinKm, 2)} à ${fmt(s.dMaxKm, 2)} km · écart moyen ${ecartTxt(s.moyenne)} · écart-type ${s.ecartType === null ? '—' : fmt(s.ecartType, 1) + ' dB'} · erreur quadratique ${fmt(s.rms, 1)} dB${s.correlation !== null ? ` · corrélation ${fmt(s.correlation, 2)}` : ''}${s.penteDbDecade !== null ? ` · pente de l’écart ${fmt(s.penteDbDecade, 1)} dB par décade de distance` : ''}` : ''} : ${s.verdict.texte}.</div>`];
     if (ok.length) {
       // Nuage de points : calcul en abscisse, mesure en ordonnée, droite y = x et bande ± 6 dB
       const W = 300, H = 260, m = { g: 44, d: 10, h: 10, b: 34 };
@@ -6064,13 +6064,13 @@
       barres += `<text x="${m.g - 4}" y="${HY(nmax) + 3}" text-anchor="end">${nmax}</text><text x="${m.g - 4}" y="${H - m.b}" text-anchor="end">0</text>`;
       const moy = s.moyenne;
       const histo = `<svg class="dt-graphe" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Histogramme des écarts">${barres}${0 >= e0 && 0 <= e1 ? `<line x1="${HX(0)}" y1="${m.h}" x2="${HX(0)}" y2="${H - m.b}" class="dt-diag"/>` : ''}<line x1="${HX(moy)}" y1="${m.h}" x2="${HX(moy)}" y2="${H - m.b}" class="dt-moy"/><text x="${(m.g + W - m.d) / 2}" y="${H - 4}" text-anchor="middle">écart mesure − calcul (dB)</text><text x="11" y="${(m.h + H - m.b) / 2}" text-anchor="middle" transform="rotate(-90 11 ${(m.h + H - m.b) / 2})">points</text></svg>`;
-      h += `<div class="inline dt-graphes" style="gap:14px;flex-wrap:wrap;align-items:flex-start">${nuage}${histo}</div><p class="small-muted">À gauche : chaque point du parcours (calcul en abscisse, mesure en ordonnée) ; diagonale = accord parfait, bande grisée = ± 6 dB. À droite : répartition des écarts par classes de 2 dB (vert : dans ± ${fmt(MS.TOLERANCE_DB, 0)} dB) ; trait plein = écart moyen. Une mesure en roulant varie de plusieurs dB d’un point à l’autre (évanouissements, ombrage) : c’est l’écart moyen qui juge le modèle, l’écart-type mesure l’ombrage du lieu.</p>`;
+      h.push(html`<div class="inline dt-graphes" style="gap:14px;flex-wrap:wrap;align-items:flex-start">${brut(nuage)}${brut(histo)}</div><p class="small-muted">À gauche : chaque point du parcours (calcul en abscisse, mesure en ordonnée) ; diagonale = accord parfait, bande grisée = ± 6 dB. À droite : répartition des écarts par classes de 2 dB (vert : dans ± ${fmt(MS.TOLERANCE_DB, 0)} dB) ; trait plein = écart moyen. Une mesure en roulant varie de plusieurs dB d’un point à l’autre (évanouissements, ombrage) : c’est l’écart moyen qui juge le modèle, l’écart-type mesure l’ombrage du lieu.</p>`);
     }
     const vu = dtVue && dtVue.id === p.id;
     const em = c.emetteur;
-    h += `<div class="btn-row"><button class="btn btn-xs" id="dt-carte-mesure">${vu && dtVue.mode === 'mesure' ? '✓ ' : ''}Plan : ${esc(g)} mesuré</button><button class="btn btn-xs" id="dt-carte-ecart">${vu && dtVue.mode === 'ecart' ? '✓ ' : ''}Plan : écart au calcul</button><button class="btn btn-xs" id="dt-export">Exporter la comparaison</button></div>`;
-    if (em) h += dtRecalageHtml(em);
-    box.innerHTML = h;
+    h.push(html`<div class="btn-row"><button class="btn btn-xs" id="dt-carte-mesure">${vu && dtVue.mode === 'mesure' ? '✓ ' : ''}Plan : ${g} mesuré</button><button class="btn btn-xs" id="dt-carte-ecart">${vu && dtVue.mode === 'ecart' ? '✓ ' : ''}Plan : écart au calcul</button><button class="btn btn-xs" id="dt-export">Exporter la comparaison</button></div>`);
+    if (em) h.push(dtRecalageHtml(em));
+    poser(box, h);
     if (em) dtRecalageBrancher(em, p);
     const montrer = (mode) => {
       const nouveau = !dtVue || dtVue.id !== p.id;
@@ -6093,10 +6093,10 @@
     const { lignes, stats } = MOT.comparaisonMesures();
     const g = stats.groupes.find((x) => x.lien === l.id && x.sens === dir);
     const autre = lignes.filter((x) => x.lien === l.id && x.sens !== dir).length;
-    let h = `<div class="calc-group-title">Relevés de terrain (RSL mesuré − calculé en ciel clair)</div>`;
-    if (!g) h += `<p class="small-muted">Aucun relevé dans ce sens${autre ? ` (${autre} dans l’autre sens)` : ''}.</p>`;
-    else h += `<div class="verdict ${verdictCls(g.verdict.code)}">${g.n} relevé${g.n > 1 ? 's' : ''}${g.exclus ? ` (+${g.exclus} exclu${g.exclus > 1 ? 's' : ''})` : ''} reçu${g.n > 1 ? 's' : ''} à ${esc(g.recepteur)} · calcul ${g.calc === null ? '—' : fmt(g.calc, 1) + ' dBm'}${g.n ? ` · écart moyen ${ecartTxt(g.moyenne)}${g.ecartType !== null ? ` (écart-type ${fmt(g.ecartType, 1)} dB, de ${ecartTxt(g.min)} à ${ecartTxt(g.max)})` : ''}` : ''} : ${esc(g.verdict.texte)}.</div>`;
-    return h + `<div class="btn-row"><button class="btn btn-xs mes-ouvrir" data-lien="${esc(l.id)}">Relevés RSL…</button></div>` + journauxBilanHtml(l, dir);
+    const h = [html`<div class="calc-group-title">Relevés de terrain (RSL mesuré − calculé en ciel clair)</div>`];
+    if (!g) h.push(html`<p class="small-muted">Aucun relevé dans ce sens${autre ? ` (${autre} dans l’autre sens)` : ''}.</p>`);
+    else h.push(html`<div class="verdict ${verdictCls(g.verdict.code)}">${g.n} relevé${g.n > 1 ? 's' : ''}${g.exclus ? ` (+${g.exclus} exclu${g.exclus > 1 ? 's' : ''})` : ''} reçu${g.n > 1 ? 's' : ''} à ${(g.recepteur)} · calcul ${g.calc === null ? '—' : fmt(g.calc, 1) + ' dBm'}${g.n ? ` · écart moyen ${ecartTxt(g.moyenne)}${g.ecartType !== null ? ` (écart-type ${fmt(g.ecartType, 1)} dB, de ${ecartTxt(g.min)} à ${ecartTxt(g.max)})` : ''}` : ''} : ${(g.verdict.texte)}.</div>`);
+    return html`${h}${html`<div class="btn-row"><button class="btn btn-xs mes-ouvrir" data-lien="${(l.id)}">Relevés RSL…</button></div>`}${journauxBilanHtml(l, dir)}`;
   }
 
   /* --- Journaux de supervision des bonds FH (phase 5, étape 5) --- */
@@ -6134,9 +6134,9 @@
       const erreurs = lu.erreurs.concat(g.erreurs);
       for (const m of erreurs) log('Journaux de supervision : ' + m, 'warn');
       const etat = $('#jrn-etat');
-      const liste = (t) => `<ul class="mes-erreurs">${t.slice(0, 12).map((x) => `<li>${esc(x)}</li>`).join('')}${t.length > 12 ? `<li>… et ${t.length - 12} autre(s), voir le journal.</li>` : ''}</ul>`;
+      const liste = (t) => html`<ul class="mes-erreurs">${t.slice(0, 12).map((x) => html`<li>${(x)}</li>`)}${t.length > 12 ? html`<li>… et ${t.length - 12} autre(s), voir le journal.</li>` : ''}</ul>`;
       if (!g.journaux.length) {
-        if (etat) etat.innerHTML = `<span class="t-err">« ${esc(file.name)} » : aucun journal rattaché à un bond FH du projet.</span>` + liste(erreurs);
+        if (etat) poser(etat, [html`<span class="t-err">« ${(file.name)} » : aucun journal rattaché à un bond FH du projet.</span>`, liste(erreurs)]);
         return;
       }
       const f = MES.fusionnerJournaux(mesJournaux(), g.journaux);
@@ -6149,7 +6149,7 @@
       }
       const n = g.journaux.filter((j) => f.liste.includes(j)).reduce((s, j) => s + j.points.length, 0);
       log(`Journaux de supervision (${file.name}) : ${f.ajoutes} journal(aux) ajouté(s), ${n.toLocaleString('fr-FR')} lignes${f.doublons ? `, ${f.doublons} déjà présent(s)` : ''}.`, erreurs.length ? 'warn' : 'ok');
-      if (etat) etat.innerHTML = `<span class="${f.ajoutes ? 't-ok' : 't-warn'}">${f.ajoutes} journal(aux) ajouté(s) (${esc(MES.GENRES_JOURNAL[lu.genre])}, ${n.toLocaleString('fr-FR')} lignes)${f.doublons ? `, ${f.doublons} déjà présent(s)` : ''}.</span>` + (erreurs.length ? liste(erreurs) : '');
+      if (etat) poser(etat, [html`<span class="${f.ajoutes ? 't-ok' : 't-warn'}">${f.ajoutes} journal(aux) ajouté(s) (${(MES.GENRES_JOURNAL[lu.genre])}, ${n.toLocaleString('fr-FR')} lignes)${f.doublons ? `, ${f.doublons} déjà présent(s)` : ''}.</span>`, erreurs.length ? liste(erreurs) : '']);
       jrnListe();
       jrnResume();
       renderInspector();
@@ -6195,17 +6195,17 @@
     if (!box) return;
     const js = mesJournaux();
     if (!js.length) {
-      box.innerHTML = '<p class="small-muted">Aucun journal dans le projet.</p>';
-      $('#jrn-analyse').innerHTML = '';
+      poser(box, html`<p class="small-muted">Aucun journal dans le projet.</p>`);
+      poser($('#jrn-analyse'), '');
       return;
     }
     if (!js.some((j) => j.id === jrnChoisi)) jrnChoisi = js[0].id;
-    let h = `<table class="data-table jrn-table"><thead><tr><th>Journal · bond</th><th>Période</th><th>Lignes</th><th>Référence − calcul</th><th>Conclusion</th><th></th></tr></thead><tbody>`;
+    const h = [html`<table class="data-table jrn-table"><thead><tr><th>Journal · bond</th><th>Période</th><th>Lignes</th><th>Référence − calcul</th><th>Conclusion</th><th></th></tr></thead><tbody>`];
     for (const j of js) {
       const a = MOT.comparaisonJournal(j);
-      h += `<tr data-id="${esc(j.id)}" class="${j.id === jrnChoisi ? 'active-row' : ''}"><td>${esc(j.nom)}<br><small>${a && a.nom ? esc(a.nom) + ' · reçu à ' + esc(a.recepteur) : '?'} · ${esc(MES.GENRES_JOURNAL[j.genre])}</small></td><td><small>${a ? `${dateTxt(a.debut.slice(0, 16))} → ${dateTxt(a.fin.slice(0, 16))}<br>pas ${periodeTxt(j.periodeS)}` : ''}</small></td><td class="num">${j.points.length.toLocaleString('fr-FR')}</td><td class="num st-${a ? verdictCls(a.niveau.code) : ''}">${a ? ecartTxt(a.ecartRef) : '—'}</td><td class="st-${a ? jrnCls(a.comparaison.code) : ''}"><small>${a ? esc(a.comparaison.texte) : 'bond absent'}</small></td><td><button class="btn btn-xs jrn-voir">Analyser</button> <button class="btn btn-xs btn-ghost jrn-suppr" title="Supprimer ce journal" aria-label="Supprimer ce journal">✕</button></td></tr>`;
+      h.push(html`<tr data-id="${(j.id)}" class="${j.id === jrnChoisi ? 'active-row' : ''}"><td>${(j.nom)}<br><small>${a && a.nom ? (a.nom) + ' · reçu à ' + (a.recepteur) : '?'} · ${(MES.GENRES_JOURNAL[j.genre])}</small></td><td><small>${a ? html`${dateTxt(a.debut.slice(0, 16))} → ${dateTxt(a.fin.slice(0, 16))}<br>pas ${periodeTxt(j.periodeS)}` : ''}</small></td><td class="num">${j.points.length.toLocaleString('fr-FR')}</td><td class="num st-${a ? verdictCls(a.niveau.code) : ''}">${a ? ecartTxt(a.ecartRef) : '—'}</td><td class="st-${a ? jrnCls(a.comparaison.code) : ''}"><small>${a ? (a.comparaison.texte) : 'bond absent'}</small></td><td><button class="btn btn-xs jrn-voir">Analyser</button> <button class="btn btn-xs btn-ghost jrn-suppr" title="Supprimer ce journal" aria-label="Supprimer ce journal">✕</button></td></tr>`);
     }
-    box.innerHTML = h + '</tbody></table>';
+    poser(box, [h, html`</tbody></table>`]);
     $$('.jrn-voir', box).forEach((b) =>
       b.addEventListener('click', () => {
         jrnChoisi = b.closest('tr').dataset.id;
@@ -6283,23 +6283,23 @@
     if (!box) return;
     const j = id && mesJournaux().find((x) => x.id === id);
     const a = j && MOT.comparaisonJournal(j);
-    if (!a) return void (box.innerHTML = '');
+    if (!a) return void poser(box, '');
     stat(a.genre === 'echantillons' ? 'jrn_analyse_ech' : 'jrn_analyse');
     const ech = a.genre === 'echantillons';
     const unite = ech ? 'échantillons' : 'intervalles';
-    let h = `<div class="calc-group-title">Analyse : ${esc(j.nom)}${a.nom ? ' · ' + esc(a.nom) + ', reçu à ' + esc(a.recepteur) : ''}</div>`;
-    h += `<p class="small-muted">${a.n.toLocaleString('fr-FR')} ${unite} au pas de ${periodeTxt(a.periodeS)}, du ${dateTxt(a.debut.slice(0, 16))} au ${dateTxt(a.fin.slice(0, 16))} (${fmt(a.dureeJours, a.dureeJours < 10 ? 1 : 0)} jours, couverture ${fmt(a.couverture * 100, 0)} %). Mois ${a.moisPartiels ? 'tous partiels (moins de la moitié couverte) : courbe du mois le plus défavorable indicative' : 'retenus : ' + a.mois.filter((x) => x.retenu).map((x) => x.mois.replace(/^(\d{4})-(\d{2})$/, '$2/$1')).join(', ')}.</p>`;
-    if (a.calcDbm === null) h += `<div class="verdict">Le bond n’a pas de bilan calculé : comparaison impossible.</div>`;
+    const h = [html`<div class="calc-group-title">Analyse : ${(j.nom)}${a.nom ? ' · ' + (a.nom) + ', reçu à ' + (a.recepteur) : ''}</div>`];
+    h.push(html`<p class="small-muted">${a.n.toLocaleString('fr-FR')} ${unite} au pas de ${periodeTxt(a.periodeS)}, du ${dateTxt(a.debut.slice(0, 16))} au ${dateTxt(a.fin.slice(0, 16))} (${fmt(a.dureeJours, a.dureeJours < 10 ? 1 : 0)} jours, couverture ${fmt(a.couverture * 100, 0)} %). Mois ${a.moisPartiels ? 'tous partiels (moins de la moitié couverte) : courbe du mois le plus défavorable indicative' : 'retenus : ' + a.mois.filter((x) => x.retenu).map((x) => x.mois.replace(/^(\d{4})-(\d{2})$/, '$2/$1')).join(', ')}.</p>`);
+    if (a.calcDbm === null) h.push(html`<div class="verdict">Le bond n’a pas de bilan calculé : comparaison impossible.</div>`);
     else {
-      h += `<div class="verdict ${verdictCls(a.niveau.code)}">Niveau de référence ${fmt(a.ref, 1)} dBm (médiane des ${{ echantillons: 'échantillons', moyens: 'RSL moyens', maximums: 'RSL maximums', minimums: 'RSL minimums : sous-estimée' }[a.refSource]}) · calcul en ciel clair ${fmt(a.calcDbm, 1)} dBm · écart ${ecartTxt(a.ecartRef)} : ${esc(a.niveau.texte)}.</div>`;
-      h += `<div class="verdict ${jrnCls(a.comparaison.code)}">Évanouissement le plus profond ${fmt(a.Amax, 1)} dB (marge de la liaison ${fmt(a.margeLien, 1)} dB${a.sousSeuil ? ` ; ${a.sousSeuil.toLocaleString('fr-FR')} ${unite} sous le seuil` : ''}) · ${esc(a.methode)}, p0 = ${fmt(a.p0Calc, 3)} %${a.comparaison.deltaDb !== null && a.comparaison.deltaDb !== undefined ? ` · écart des courbes ${ecartTxt(a.comparaison.deltaDb)}, p0 équivalent ${fmt(a.comparaison.p0Eq, 3)} %` : ''} : ${esc(a.comparaison.texte)}.</div>`;
+      h.push(html`<div class="verdict ${verdictCls(a.niveau.code)}">Niveau de référence ${fmt(a.ref, 1)} dBm (médiane des ${{ echantillons: 'échantillons', moyens: 'RSL moyens', maximums: 'RSL maximums', minimums: 'RSL minimums : sous-estimée' }[a.refSource]}) · calcul en ciel clair ${fmt(a.calcDbm, 1)} dBm · écart ${ecartTxt(a.ecartRef)} : ${(a.niveau.texte)}.</div>`);
+      h.push(html`<div class="verdict ${jrnCls(a.comparaison.code)}">Évanouissement le plus profond ${fmt(a.Amax, 1)} dB (marge de la liaison ${fmt(a.margeLien, 1)} dB${a.sousSeuil ? ` ; ${a.sousSeuil.toLocaleString('fr-FR')} ${unite} sous le seuil` : ''}) · ${(a.methode)}, p0 = ${fmt(a.p0Calc, 3)} %${a.comparaison.deltaDb !== null && a.comparaison.deltaDb !== undefined ? ` · écart des courbes ${ecartTxt(a.comparaison.deltaDb)}, p0 équivalent ${fmt(a.comparaison.p0Eq, 3)} %` : ''} : ${(a.comparaison.texte)}.</div>`);
     }
-    if (a.uas) h += `<div class="verdict">Compteurs UIT-T G.826 sur ${a.uas.intervalles.toLocaleString('fr-FR')} intervalles : ${a.uas.uasS.toLocaleString('fr-FR')} s indisponibles (UAS), soit ${pctTxt(a.uas.indispoPct)} % du temps observé${a.calcDbm !== null ? ` ; calcul : ${pctTxt(a.indispoMoisCalcPct)} % au mois le plus défavorable, ${pctTxt(a.indispoCalcPct)} % sur l’année` : ''}${a.uas.esr !== null ? ` · ESR ${pctTxt(a.uas.esr * 100)} %` : ''}${a.uas.sesr !== null ? ` · SESR ${pctTxt(a.uas.sesr * 100)} %` : ''}.${a.dureeJours < 365 ? ' Moins d’un an observé : l’indisponibilité mesurée se compare au mois le plus défavorable plutôt qu’à l’année.' : ''}</div>`;
-    if (a.diversite) h += `<p class="small-muted">Bond protégé par diversité : la courbe calculée est celle d’un récepteur seul (le journal doit être celui du récepteur principal).</p>`;
-    h += `<div class="inline dt-graphes" style="gap:14px;flex-wrap:wrap;align-items:flex-start">${jrnSerieSvg(j, a)}${jrnCourbesSvg(a)}</div>`;
-    h += `<p class="small-muted">À gauche : ${ech ? 'RSL échantillonné' : 'enveloppe des RSL minimum et maximum de chaque intervalle'} dans le temps ; traits : calcul en ciel clair, niveau de référence mesuré, seuil de la modulation la plus robuste. À droite (échelle logarithmique) : part ${ech ? 'du temps' : 'des intervalles'} où la profondeur A est dépassée, sur toute la période (gris) et au <b>mois le plus défavorable</b> observé (bleu, points comparés au-delà de ${MES.A_MIN_COMPARAISON} dB) ; P.530 au mois le plus défavorable (orange, trajets multiples et pluie) et sur l’année (orange pointillé). La pente de 10 dB par décade des évanouissements profonds est celle des trajets multiples (loi de Rayleigh).${ech ? '' : ' Intervalles : la courbe mesurée est un majorant ; si la courbe orange passe nettement au-dessus, le calcul est pessimiste.'}</p>`;
-    h += `<div class="btn-row"><button class="btn btn-xs" id="jrn-export">Exporter les courbes</button></div>`;
-    box.innerHTML = h;
+    if (a.uas) h.push(html`<div class="verdict">Compteurs UIT-T G.826 sur ${a.uas.intervalles.toLocaleString('fr-FR')} intervalles : ${a.uas.uasS.toLocaleString('fr-FR')} s indisponibles (UAS), soit ${pctTxt(a.uas.indispoPct)} % du temps observé${a.calcDbm !== null ? ` ; calcul : ${pctTxt(a.indispoMoisCalcPct)} % au mois le plus défavorable, ${pctTxt(a.indispoCalcPct)} % sur l’année` : ''}${a.uas.esr !== null ? ` · ESR ${pctTxt(a.uas.esr * 100)} %` : ''}${a.uas.sesr !== null ? ` · SESR ${pctTxt(a.uas.sesr * 100)} %` : ''}.${a.dureeJours < 365 ? ' Moins d’un an observé : l’indisponibilité mesurée se compare au mois le plus défavorable plutôt qu’à l’année.' : ''}</div>`);
+    if (a.diversite) h.push(html`<p class="small-muted">Bond protégé par diversité : la courbe calculée est celle d’un récepteur seul (le journal doit être celui du récepteur principal).</p>`);
+    h.push(html`<div class="inline dt-graphes" style="gap:14px;flex-wrap:wrap;align-items:flex-start">${brut(jrnSerieSvg(j, a))}${brut(jrnCourbesSvg(a))}</div>`);
+    h.push(html`<p class="small-muted">À gauche : ${ech ? 'RSL échantillonné' : 'enveloppe des RSL minimum et maximum de chaque intervalle'} dans le temps ; traits : calcul en ciel clair, niveau de référence mesuré, seuil de la modulation la plus robuste. À droite (échelle logarithmique) : part ${ech ? 'du temps' : 'des intervalles'} où la profondeur A est dépassée, sur toute la période (gris) et au <b>mois le plus défavorable</b> observé (bleu, points comparés au-delà de ${MES.A_MIN_COMPARAISON} dB) ; P.530 au mois le plus défavorable (orange, trajets multiples et pluie) et sur l’année (orange pointillé). La pente de 10 dB par décade des évanouissements profonds est celle des trajets multiples (loi de Rayleigh).${ech ? '' : ' Intervalles : la courbe mesurée est un majorant ; si la courbe orange passe nettement au-dessus, le calcul est pessimiste.'}</p>`);
+    h.push(html`<div class="btn-row"><button class="btn btn-xs" id="jrn-export">Exporter les courbes</button></div>`);
+    poser(box, h);
     $('#jrn-export').addEventListener('click', () => {
       telechargerTexte(nomFichierProjet() + '-' + j.nom.replace(/[^\p{L}\p{N}_-]+/gu, '_') + '-courbes.csv', MES.ecrireJournalCsv(a));
       log(`Journal « ${j.nom} » : courbes mesurées et calculées exportées.`, 'ok');
@@ -6310,14 +6310,14 @@
     const js = mesJournaux().filter((j) => j.lien === l.id);
     if (!js.length) return '';
     const ici = js.filter((j) => j.sens === dir);
-    let h = `<div class="calc-group-title">Journaux de supervision (distribution des évanouissements)</div>`;
-    if (!ici.length) h += `<p class="small-muted">Aucun journal dans ce sens (${js.length} dans l’autre sens).</p>`;
+    const h = [html`<div class="calc-group-title">Journaux de supervision (distribution des évanouissements)</div>`];
+    if (!ici.length) h.push(html`<p class="small-muted">Aucun journal dans ce sens (${js.length} dans l’autre sens).</p>`);
     for (const j of ici) {
       const a = MOT.comparaisonJournal(j);
       if (!a) continue;
-      h += `<div class="verdict ${jrnCls(a.comparaison.code)}">${esc(j.nom)} : ${a.n.toLocaleString('fr-FR')} ${a.genre === 'echantillons' ? 'échantillons' : 'intervalles'} sur ${fmt(a.dureeJours, a.dureeJours < 10 ? 1 : 0)} jours · référence ${ecartTxt(a.ecartRef)} du calcul · évanouissement max ${fmt(a.Amax, 1)} dB${a.uas ? ` · UAS ${pctTxt(a.uas.indispoPct)} %` : ''} : ${esc(a.comparaison.texte)}.</div>`;
+      h.push(html`<div class="verdict ${jrnCls(a.comparaison.code)}">${(j.nom)} : ${a.n.toLocaleString('fr-FR')} ${a.genre === 'echantillons' ? 'échantillons' : 'intervalles'} sur ${fmt(a.dureeJours, a.dureeJours < 10 ? 1 : 0)} jours · référence ${ecartTxt(a.ecartRef)} du calcul · évanouissement max ${fmt(a.Amax, 1)} dB${a.uas ? ` · UAS ${pctTxt(a.uas.indispoPct)} %` : ''} : ${(a.comparaison.texte)}.</div>`);
     }
-    return h + `<div class="btn-row"><button class="btn btn-xs jrn-ouvrir" data-lien="${esc(l.id)}">Journaux de supervision…</button></div>`;
+    return html`${h}${html`<div class="btn-row"><button class="btn btn-xs jrn-ouvrir" data-lien="${(l.id)}">Journaux de supervision…</button></div>`}`;
   }
 
   /* --- Bilan de liaison --- */
@@ -6326,28 +6326,27 @@
     if (unit === 'Mbit/s' || unit === 'K' || unit === 'm' || unit === '%') d = 1;
     if (unit === 'bit/symbole') d = 2;
     if (unit === 'points' || unit === 'éléments') d = 0;
-    return `${fmt(v, d)} <small>${esc(unit || '')}</small>`;
+    return html`${fmt(v, d)} <small>${unit || ''}</small>`;
   }
   function stepsHtml(steps) {
-    return (
-      '<div class="calc-steps">' +
-      steps
-        .map(
-          (s) => `<div class="calc-step${s.niveau ? ' lvl-' + s.niveau : ''}"><div class="cs-head"><span class="cs-label">${s.niveau && s.niveau !== 'bac' ? `<span class="lvl-tag">${LEVEL_LABEL[s.niveau]}</span>` : ''}${esc(s.label)}</span><span class="cs-value">${fmtVal(s.value, s.unit)}</span></div>${s.formula ? `<div class="cs-formula">${esc(s.formula)}</div>` : ''}${s.substituted ? `<div class="cs-subst">${esc(s.substituted)}</div>` : ''}${s.note ? `<div class="cs-note">${esc(s.note)}</div>` : ''}</div>`
-        )
-        .join('') +
-      '</div>'
-    );
+    return html`<div class="calc-steps">${steps.map(
+      (s) =>
+        html`<div class="calc-step${s.niveau ? ' lvl-' + s.niveau : ''}"><div class="cs-head"><span class="cs-label">${s.niveau && s.niveau !== 'bac' ? html`<span class="lvl-tag">${LEVEL_LABEL[s.niveau]}</span>` : ''}${s.label}</span><span class="cs-value">${fmtVal(s.value, s.unit)}</span></div>${s.formula ? html`<div class="cs-formula">${s.formula}</div>` : ''}${s.substituted ? html`<div class="cs-subst">${s.substituted}</div>` : ''}${s.note ? html`<div class="cs-note">${s.note}</div>` : ''}</div>`
+    )}</div>`;
   }
+
   function kpi(label, value, unit, cls = '', wide = false) {
-    return `<div class="kpi ${cls} ${wide ? 'wide' : ''}"><div class="k-label">${esc(label)}</div><div class="k-value">${value}${unit ? ` <small>${esc(unit)}</small>` : ''}</div></div>`;
+    return html`<div class="kpi ${cls} ${wide ? 'wide' : ''}"><div class="k-label">${label}</div><div class="k-value">${value}${unit ? html` <small>${unit}</small>` : ''}</div></div>`;
   }
   const marginCls = (m) => (m >= 25 ? 'ok' : m >= 10 ? 'warn' : 'err');
 
   function renderBudget(l, selNode) {
     if (!l || !l.state) {
       const radio = S.topo.links.some((x) => RADIO_MEDIA.includes(x.medium));
-      ipaneBudget.innerHTML = '<div class="empty-state"><p>Sélectionnez une liaison radio (FH, BLR, VSAT ou Direct-to-Device), ou un équipement qui en fait partie, pour afficher son bilan détaillé pas à pas.</p></div>' + (radio ? recetteFicheHtml() : '');
+      poser(ipaneBudget, [
+      html`<div class="empty-state"><p>Sélectionnez une liaison radio (FH, BLR, VSAT ou Direct-to-Device), ou un équipement qui en fait partie, pour afficher son bilan détaillé pas à pas.</p></div>`,
+      radio ? brut(recetteFicheHtml()) : '',
+    ]);
       if (radio) bindRecetteFiche(ipaneBudget);
       return;
     }
@@ -6359,7 +6358,7 @@
     if (st.kind === 'd2d' && st.result) return renderD2dBudget(l, st);
     if (st.kind === 'cell') return renderCellBudget(l, st);
     if (st.kind === 'feeder') return renderFeederBudget(l, st);
-    ipaneBudget.innerHTML = `<p><span class="status-pill down">Coupure</span></p>`;
+    poser(ipaneBudget, html`<p><span class="status-pill down">Coupure</span></p>`);
     if (st.issues && st.issues.length) ipaneBudget.appendChild(issuesBlock(st.issues));
   }
 
@@ -6383,7 +6382,7 @@
     const nB = siteOf(B) ? siteOf(B).name : B.name;
     const bud = S.budgetDir === 'ba' ? st.budgets.ba : st.budgets.ab;
     const av = st.availability ? st.availability[S.budgetDir === 'ba' ? 'ba' : 'ab'] : null;
-    ipaneBudget.innerHTML = '';
+    poser(ipaneBudget, '');
     ipaneBudget.appendChild(
       dirSwitch(
         [
@@ -6399,40 +6398,41 @@
     );
     const box = document.createElement('div');
     const act = bud.activeModulation;
-    box.innerHTML =
-      `<p><span class="status-pill ${st.status}">${esc(RP.statusLabel(st.status))}</span> <span class="small-muted">${esc(st.band.label)} · canal ${st.channelMHz} MHz${st.dualPol ? ' · V+H' : ''}</span></p>` +
-      '<div class="kpi-grid">' +
-      kpi('Distance', fmt(st.distanceKm, 2), 'km') +
-      kpi('Fréquence', fmt(st.fGHz, 1), 'GHz') +
-      kpi('RSL', fmt(bud.rsl, 1), 'dBm', bud.status === 'down' ? 'err' : '') +
-      kpi('Marge au fading', fmt(bud.fadeMarginRef, 1), 'dB', marginCls(bud.fadeMarginRef)) +
-      kpi('Modulation active', act ? act.id : 'COUPÉ', '', bud.status === 'optimal' ? 'ok' : bud.status === 'degraded' ? 'warn' : 'err') +
-      kpi('Capacité', fmt(bud.capacityMbps, 0), 'Mbit/s') +
-      kpi('Atténuation pluie', fmt(bud.rain, 1), 'dB', bud.rain > 10 ? 'warn' : '') +
-      kpi('Marge avant coupure', fmt(bud.marginToCut, 1), 'dB', marginCls(bud.marginToCut + 15)) +
-      (av ? kpi('Disponibilité ' + av.nominal.id, fmt(av.nominal.availPct, 4), '%', av.meets ? 'ok' : 'err') + kpi('Coupure du débit nominal', RP.downtimeText(av.nominal.downtimeS), 'par an', av.meets ? 'ok' : 'err') : '') +
-      (bud.ciExtDb !== null && bud.ciExtDb !== undefined ? kpi('C/I (brouillage)', fmt(bud.ciExtDb, 1), 'dB', bud.ciExtDb >= 30 ? 'ok' : bud.ciExtDb >= 15 ? 'warn' : 'err') : '') +
-      '</div>';
+    poser(box, [
+      html`<p><span class="status-pill ${st.status}">${(RP.statusLabel(st.status))}</span> <span class="small-muted">${(st.band.label)} · canal ${st.channelMHz} MHz${st.dualPol ? ' · V+H' : ''}</span></p>`,
+      html`<div class="kpi-grid">`,
+      kpi('Distance', fmt(st.distanceKm, 2), 'km'),
+      kpi('Fréquence', fmt(st.fGHz, 1), 'GHz'),
+      kpi('RSL', fmt(bud.rsl, 1), 'dBm', bud.status === 'down' ? 'err' : ''),
+      kpi('Marge au fading', fmt(bud.fadeMarginRef, 1), 'dB', marginCls(bud.fadeMarginRef)),
+      kpi('Modulation active', act ? act.id : 'COUPÉ', '', bud.status === 'optimal' ? 'ok' : bud.status === 'degraded' ? 'warn' : 'err'),
+      kpi('Capacité', fmt(bud.capacityMbps, 0), 'Mbit/s'),
+      kpi('Atténuation pluie', fmt(bud.rain, 1), 'dB', bud.rain > 10 ? 'warn' : ''),
+      kpi('Marge avant coupure', fmt(bud.marginToCut, 1), 'dB', marginCls(bud.marginToCut + 15)),
+      av ? [kpi('Disponibilité ' + av.nominal.id, fmt(av.nominal.availPct, 4), '%', av.meets ? 'ok' : 'err'), kpi('Coupure du débit nominal', RP.downtimeText(av.nominal.downtimeS), 'par an', av.meets ? 'ok' : 'err')] : '',
+      bud.ciExtDb !== null && bud.ciExtDb !== undefined ? kpi('C/I (brouillage)', fmt(bud.ciExtDb, 1), 'dB', bud.ciExtDb >= 30 ? 'ok' : bud.ciExtDb >= 15 ? 'warn' : 'err') : '',
+      html`</div>`,
+    ]);
     ipaneBudget.appendChild(box);
     if (st.issues.length) ipaneBudget.appendChild(issuesBlock(st.issues));
     const g = document.createElement('div');
-    g.innerHTML = `<div class="calc-group-title">Calcul pas à pas</div>${stepsHtml([RP.dishGainStep(st.ends.A.ant.diameterM, st.fGHz)].concat(bud.steps))}<div class="calc-group-title">Seuils de réception & ACM (canal ${st.channelMHz} MHz)</div>${modTable(bud)}`;
+    poser(g, html`<div class="calc-group-title">Calcul pas à pas</div>${stepsHtml([RP.dishGainStep(st.ends.A.ant.diameterM, st.fGHz)].concat(bud.steps))}<div class="calc-group-title">Seuils de réception & ACM (canal ${st.channelMHz} MHz)</div>${modTable(bud)}`);
     ipaneBudget.appendChild(g);
     if (av) {
       const h = document.createElement('div');
-      h.innerHTML = availabilityHtml(st, av, S.budgetDir === 'ba' ? 'ba' : 'ab', nA, nB);
+      poser(h, availabilityHtml(st, av, S.budgetDir === 'ba' ? 'ba' : 'ab', nA, nB));
       ipaneBudget.appendChild(h);
     }
     if (st.freq) {
       const h = document.createElement('div');
-      h.innerHTML = freqPlanHtml(st, S.budgetDir === 'ba' ? 'ba' : 'ab', nA, nB, bud);
+      poser(h, freqPlanHtml(st, S.budgetDir === 'ba' ? 'ba' : 'ab', nA, nB, bud));
       ipaneBudget.appendChild(h);
     }
     const mh = mesuresBilanHtml(l, S.budgetDir === 'ba' ? 'ba' : 'ab');
-    if (mh) {
+    if (String(mh)) {
       const h = document.createElement('div');
       h.className = 'mes-bilan';
-      h.innerHTML = mh;
+      poser(h, mh);
       ipaneBudget.appendChild(h);
       if ($('.mes-ouvrir', h)) $('.mes-ouvrir', h).addEventListener('click', () => openMesures(l.id));
       if ($('.jrn-ouvrir', h)) $('.jrn-ouvrir', h).addEventListener('click', () => openJournaux(l.id));
@@ -6446,32 +6446,32 @@
     const rows = av.rows
       .slice()
       .reverse()
-      .map((r) => `<tr class="${r === av.nominal ? 'active-row' : ''} ${r.availPct < av.objective ? 'ko' : ''}"><td>${r.id}</td><td class="num">${fmt(r.margin, 1)}</td><td class="num">${r.margin <= 0 ? '—' : pct(r.multipathPct)}</td><td class="num">${r.margin <= 0 ? '—' : pct(r.rainPct)}</td><td class="num">${fmt(r.availPct, 4)}</td><td class="num">${r.margin <= 0 ? 'jamais disponible' : RP.downtimeText(r.downtimeS)}</td></tr>`)
-      .join('');
-    return `<div class="calc-group-title">Disponibilité annuelle (UIT-R P.530)</div>
-      <p class="small-muted">Climat : ${esc(cl.label)} · dN1 = ${cl.dN1} N/km · R0,01 = ${cl.r001} mm/h · objectif ${fmt(cl.objective, 3)} %${dv ? ` · <b>diversité d’espace</b> S = ${fmt(st.diversity.sM, 0)} m (antenne basse à ${fmt(dv.h2, 0)} m, I = ${fmt(av.nominal.div ? av.nominal.div.I : 1, 1)})` : ''}.</p>
-      <div class="verdict ${av.meets ? 'ok' : 'err'}">${esc(dir === 'ba' ? nB + ' → ' + nA : nA + ' → ' + nB)} : débit nominal (${av.nominal.id}) disponible ${fmt(av.nominal.availPct, 4)} % du temps, soit ${RP.downtimeText(av.nominal.downtimeS)} de dégradation par an. ${av.meets ? 'Objectif atteint.' : 'Objectif non atteint.'}${av.link !== av.nominal ? ` Coupure totale (sous le seuil ${av.link.id}) : ${RP.downtimeText(av.link.downtimeS)} par an.` : ''}</div>
+      .map((r) => html`<tr class="${r === av.nominal ? 'active-row' : ''} ${r.availPct < av.objective ? 'ko' : ''}"><td>${r.id}</td><td class="num">${fmt(r.margin, 1)}</td><td class="num">${r.margin <= 0 ? '—' : pct(r.multipathPct)}</td><td class="num">${r.margin <= 0 ? '—' : pct(r.rainPct)}</td><td class="num">${fmt(r.availPct, 4)}</td><td class="num">${r.margin <= 0 ? 'jamais disponible' : RP.downtimeText(r.downtimeS)}</td></tr>`)
+      ;
+    return html`<div class="calc-group-title">Disponibilité annuelle (UIT-R P.530)</div>
+      <p class="small-muted">Climat : ${(cl.label)} · dN1 = ${cl.dN1} N/km · R0,01 = ${cl.r001} mm/h · objectif ${fmt(cl.objective, 3)} %${dv ? html` · <b>diversité d’espace</b> S = ${fmt(st.diversity.sM, 0)} m (antenne basse à ${fmt(dv.h2, 0)} m, I = ${fmt(av.nominal.div ? av.nominal.div.I : 1, 1)})` : ''}.</p>
+      <div class="verdict ${av.meets ? 'ok' : 'err'}">${(dir === 'ba' ? nB + ' → ' + nA : nA + ' → ' + nB)} : débit nominal (${av.nominal.id}) disponible ${fmt(av.nominal.availPct, 4)} % du temps, soit ${RP.downtimeText(av.nominal.downtimeS)} de dégradation par an. ${av.meets ? 'Objectif atteint.' : 'Objectif non atteint.'}${av.link !== av.nominal ? ` Coupure totale (sous le seuil ${av.link.id}) : ${RP.downtimeText(av.link.downtimeS)} par an.` : ''}</div>
       <table class="data-table"><thead><tr><th>Modulation</th><th>Marge (dB)</th><th>Trajets multiples (%)</th><th>Pluie (%)</th><th>Disponibilité (%)</th><th>Coupure / an</th></tr></thead><tbody>${rows}</tbody></table>
       ${stepsHtml(av.steps)}`;
   }
   /** Plan de fréquences du bond et brouilleurs reçus. */
   function freqPlanHtml(st, dir, nA, nB, bud) {
     const fq = st.freq;
-    let h = `<div class="calc-group-title">Plan de fréquences</div><table class="data-table"><thead><tr><th>Extrémité</th><th>Demi-bande</th><th>Canal</th><th>Émission</th><th>Réception</th></tr></thead><tbody>
-      <tr><td>${esc(nA)}</td><td>${HALF_TXT[fq.A.half]}</td><td class="num">${fq.A.ch}</td><td class="num">${fmt(fq.A.txGHz * 1000, 0)} MHz</td><td class="num">${fmt(fq.B.txGHz * 1000, 0)} MHz</td></tr>
-      <tr><td>${esc(nB)}</td><td>${HALF_TXT[fq.B.half]}</td><td class="num">${fq.B.ch}</td><td class="num">${fmt(fq.B.txGHz * 1000, 0)} MHz</td><td class="num">${fmt(fq.A.txGHz * 1000, 0)} MHz</td></tr></tbody></table>`;
-    if (!st.interference) return h + '<p class="small-muted">Calcul des interférences désactivé (réglages du projet : cliquez sur le fond du canevas).</p>';
+    const h = [html`<div class="calc-group-title">Plan de fréquences</div><table class="data-table"><thead><tr><th>Extrémité</th><th>Demi-bande</th><th>Canal</th><th>Émission</th><th>Réception</th></tr></thead><tbody>
+      <tr><td>${(nA)}</td><td>${HALF_TXT[fq.A.half]}</td><td class="num">${fq.A.ch}</td><td class="num">${fmt(fq.A.txGHz * 1000, 0)} MHz</td><td class="num">${fmt(fq.B.txGHz * 1000, 0)} MHz</td></tr>
+      <tr><td>${(nB)}</td><td>${HALF_TXT[fq.B.half]}</td><td class="num">${fq.B.ch}</td><td class="num">${fmt(fq.B.txGHz * 1000, 0)} MHz</td><td class="num">${fmt(fq.A.txGHz * 1000, 0)} MHz</td></tr></tbody></table>`];
+    if (!st.interference) return joindre([h, html`<p class="small-muted">Calcul des interférences désactivé (réglages du projet : cliquez sur le fond du canevas).</p>`]);
     const at = dir === 'ba' ? st.interference.atA : st.interference.atB;
     const rx = dir === 'ba' ? nA : nB;
-    if (!at.list.length) return h + `<div class="verdict ok">Aucun émetteur sur la fréquence reçue par ${esc(rx)} ni sur les canaux adjacents : pas de brouillage.</div>`;
-    h += `<div class="calc-group-title">Brouilleurs reçus par ${esc(rx)}</div><table class="data-table"><thead><tr><th>Émetteur</th><th>Géométrie</th><th>Discrimination</th><th>C/I</th></tr></thead><tbody>`;
+    if (!at.list.length) return joindre([h, html`<div class="verdict ok">Aucun émetteur sur la fréquence reçue par ${(rx)} ni sur les canaux adjacents : pas de brouillage.</div>`]);
+    h.push(html`<div class="calc-group-title">Brouilleurs reçus par ${(rx)}</div><table class="data-table"><thead><tr><th>Émetteur</th><th>Géométrie</th><th>Discrimination</th><th>C/I</th></tr></thead><tbody>`);
     for (const x of at.list.slice(0, 6)) {
       const ci = bud.rsl - x.iDbm;
-      h += `<tr class="${ci < 30 ? 'ko' : ''}"><td>${esc(x.from)} → ${esc(x.to)}<br><small>${HALF_TXT[x.half]}, canal ${x.ch}</small></td><td>${x.coloc ? 'même pylône' : fmt(x.dKm, 1) + ' km'}<br><small>Tx ${fmt(x.offTx, 0)}° · Rx ${fmt(x.offRx, 0)}° hors axe</small></td><td>${esc(x.nfd)}${x.nfdDb ? ' −' + x.nfdDb + ' dB' : ''}${x.xpdDb ? `<br><small>polar. croisée −${x.xpdDb} dB</small>` : ''}</td><td class="num">${fmt(ci, 1)} dB<br><small>I ${fmt(x.iDbm, 1)} dBm</small></td></tr>`;
+      h.push(html`<tr class="${ci < 30 ? 'ko' : ''}"><td>${(x.from)} → ${(x.to)}<br><small>${HALF_TXT[x.half]}, canal ${x.ch}</small></td><td>${x.coloc ? 'même pylône' : fmt(x.dKm, 1) + ' km'}<br><small>Tx ${fmt(x.offTx, 0)}° · Rx ${fmt(x.offRx, 0)}° hors axe</small></td><td>${(x.nfd)}${x.nfdDb ? ' −' + x.nfdDb + ' dB' : ''}${x.xpdDb ? html`<br><small>polar. croisée −${x.xpdDb} dB</small>` : ''}</td><td class="num">${fmt(ci, 1)} dB<br><small>I ${fmt(x.iDbm, 1)} dBm</small></td></tr>`);
     }
-    h += `</tbody></table><div class="verdict ${bud.ciExtDb >= 30 ? 'ok' : bud.ciExtDb >= 15 ? 'warn' : 'err'}">Brouillage total I = ${fmt(at.iDbm, 1)} dBm · C/I = ${fmt(bud.ciExtDb, 1)} dB ${bud.ciExtDb >= 30 ? '(suffisant)' : '(trop faible : changez de canal, de polarisation, ou respectez la règle haut / bas)'}.</div>
-      <p class="small-muted">I = Ptx − pertes + G_Tx(angle) − FSL − pluie + G_Rx(angle) − discrimination de filtrage − découplage de polarisation. Diagramme d’antenne de référence UIT-R F.699 ; antennes d’un même pylône : couplage latéral (90°) à 10 m.</p>`;
-    return h;
+    h.push(html`</tbody></table><div class="verdict ${bud.ciExtDb >= 30 ? 'ok' : bud.ciExtDb >= 15 ? 'warn' : 'err'}">Brouillage total I = ${fmt(at.iDbm, 1)} dBm · C/I = ${fmt(bud.ciExtDb, 1)} dB ${bud.ciExtDb >= 30 ? '(suffisant)' : '(trop faible : changez de canal, de polarisation, ou respectez la règle haut / bas)'}.</div>
+      <p class="small-muted">I = Ptx − pertes + G_Tx(angle) − FSL − pluie + G_Rx(angle) − discrimination de filtrage − découplage de polarisation. Diagramme d’antenne de référence UIT-R F.699 ; antennes d’un même pylône : couplage latéral (90°) à 10 m.</p>`);
+    return joindre(h);
   }
   function modTable(bud) {
     const act = bud.activeModulation;
@@ -6480,22 +6480,21 @@
     const ptx = bud.thresholds.some((t) => t.deltaTxDb);
     const fiche = bud.thresholds.some((t) => t.fiche);
     const ko = (t) => (t.deltaTxDb ? RP.combineSnrDb(bud.snr + t.deltaTxDb, bud.ciXpolDb, bud.ciExtDb === null ? null : bud.ciExtDb + t.deltaTxDb) : bud.sinr) < t.snr;
-    return (
-      `<table class="data-table"><thead><tr><th>Modulation</th><th>C/N requis</th><th>Seuil${fiche ? ' (fiche)' : ''}</th>${ptx ? '<th>Ptx</th>' : ''}<th>Débit</th></tr></thead><tbody>` +
+    return joindre([
+      html`<table class="data-table"><thead><tr><th>Modulation</th><th>C/N requis</th><th>Seuil${fiche ? ' (fiche)' : ''}</th>${ptx ? html`<th>Ptx</th>` : ''}<th>Débit</th></tr></thead><tbody>`,
       bud.thresholds
         .map((t, i) => {
           const cls = act && t.id === act.id ? 'active-row' : i > maxIdx || ko(t) ? 'ko' : '';
-          return `<tr class="${cls}"><td>${esc(t.id)}</td><td class="num">${fmt(t.snr, 1)} dB</td><td class="num">${fmt(t.thresholdDbm, 1)} dBm</td>${ptx ? `<td class="num">${t.deltaTxDb ? (t.deltaTxDb > 0 ? '+' : '−') + fmt(Math.abs(t.deltaTxDb), 1) + ' dB' : '—'}</td>` : ''}<td class="num">${fmt(t.capacityMbps * (bud.capacityMbps && act ? bud.capacityMbps / act.capacityMbps : 1), 0)}</td></tr>`;
-        })
-        .join('') +
-      '</tbody></table>' +
-      (fiche || ptx ? '<p class="small-muted">Seuils, débits et puissances de la fiche radio du constructeur ; Ptx : écart de puissance d’émission de la modulation par rapport à la modulation maximale.</p>' : '')
-    );
+          return html`<tr class="${cls}"><td>${(t.id)}</td><td class="num">${fmt(t.snr, 1)} dB</td><td class="num">${fmt(t.thresholdDbm, 1)} dBm</td>${ptx ? html`<td class="num">${t.deltaTxDb ? (t.deltaTxDb > 0 ? '+' : '−') + fmt(Math.abs(t.deltaTxDb), 1) + ' dB' : '—'}</td>` : ''}<td class="num">${fmt(t.capacityMbps * (bud.capacityMbps && act ? bud.capacityMbps / act.capacityMbps : 1), 0)}</td></tr>`;
+        }),
+      html`</tbody></table>`,
+      (fiche || ptx ? html`<p class="small-muted">Seuils, débits et puissances de la fiche radio du constructeur ; Ptx : écart de puissance d’émission de la modulation par rapport à la modulation maximale.</p>` : '')
+    ]);
   }
 
   function renderBlrBudget(l, st) {
     const bud = S.budgetDir === 'ba' ? st.budgets.ul : st.budgets.dl;
-    ipaneBudget.innerHTML = '';
+    poser(ipaneBudget, '');
     ipaneBudget.appendChild(
       dirSwitch(
         [
@@ -6511,21 +6510,22 @@
     );
     const box = document.createElement('div');
     const act = bud.activeModulation;
-    box.innerHTML =
-      `<p><span class="status-pill ${st.status}">${esc(RP.statusLabel(st.status))}</span> <span class="small-muted">${esc(st.band.label)} · ${st.channelMHz} MHz · TDD 70/30 · ${st.nCpe} CPE sur la BTS</span></p>` +
-      '<div class="kpi-grid">' +
-      kpi('Distance', fmt(st.distanceKm, 2), 'km') +
-      kpi('Écart au secteur', fmt(st.offAxisDeg, 0), '°', Math.abs(st.offAxisDeg) > num(st.bts.props.sectorDeg) / 2 ? 'warn' : '') +
-      kpi('RSL', fmt(bud.rsl, 1), 'dBm') +
-      kpi('Marge (MCS réf.)', fmt(bud.fadeMarginRef, 1), 'dB', marginCls(bud.fadeMarginRef + 10)) +
-      kpi('MCS actif', act ? act.id : 'COUPÉ', '', bud.status === 'optimal' ? 'ok' : bud.status === 'degraded' ? 'warn' : 'err') +
-      kpi('Débit par abonné', fmt(S.budgetDir === 'ba' ? st.ulCap : st.dlCap, 1), 'Mbit/s') +
-      kpi('Gain BTS / CPE', fmt(st.gains.gBts, 1) + ' / ' + fmt(st.gains.gCpe, 0), 'dBi', '', true) +
-      '</div>';
+    poser(box, [
+      html`<p><span class="status-pill ${st.status}">${(RP.statusLabel(st.status))}</span> <span class="small-muted">${(st.band.label)} · ${st.channelMHz} MHz · TDD 70/30 · ${st.nCpe} CPE sur la BTS</span></p>`,
+      html`<div class="kpi-grid">`,
+      kpi('Distance', fmt(st.distanceKm, 2), 'km'),
+      kpi('Écart au secteur', fmt(st.offAxisDeg, 0), '°', Math.abs(st.offAxisDeg) > num(st.bts.props.sectorDeg) / 2 ? 'warn' : ''),
+      kpi('RSL', fmt(bud.rsl, 1), 'dBm'),
+      kpi('Marge (MCS réf.)', fmt(bud.fadeMarginRef, 1), 'dB', marginCls(bud.fadeMarginRef + 10)),
+      kpi('MCS actif', act ? act.id : 'COUPÉ', '', bud.status === 'optimal' ? 'ok' : bud.status === 'degraded' ? 'warn' : 'err'),
+      kpi('Débit par abonné', fmt(S.budgetDir === 'ba' ? st.ulCap : st.dlCap, 1), 'Mbit/s'),
+      kpi('Gain BTS / CPE', fmt(st.gains.gBts, 1) + ' / ' + fmt(st.gains.gCpe, 0), 'dBi', '', true),
+      html`</div>`,
+    ]);
     ipaneBudget.appendChild(box);
     if (st.issues.length) ipaneBudget.appendChild(issuesBlock(st.issues));
     const g = document.createElement('div');
-    g.innerHTML = `<div class="calc-group-title">Calcul pas à pas</div>${stepsHtml(bud.steps)}<div class="calc-group-title">Partage de la cellule</div>${stepsHtml([
+    poser(g, html`<div class="calc-group-title">Calcul pas à pas</div>${stepsHtml(bud.steps)}<div class="calc-group-title">Partage de la cellule</div>${stepsHtml([
       U.step('Débit radio du MCS actif', 'D = débit symbole OFDM × bits utiles', '', bud.capacityMbps, 'Mbit/s'),
       U.step(
         'Débit par abonné (' + (S.budgetDir === 'ba' ? 'montant' : 'descendant') + ')',
@@ -6535,14 +6535,14 @@
         'Mbit/s',
         'La BLR est point-à-multipoint : la capacité du secteur est partagée entre les abonnés.'
       ),
-    ])}<div class="calc-group-title">Seuils & MCS</div>${modTable(bud)}`;
+    ])}<div class="calc-group-title">Seuils & MCS</div>${modTable(bud)}`);
     ipaneBudget.appendChild(g);
   }
 
   function renderVsatBudget(l, st) {
     const r = st.result;
     const dir = S.satDir === 'ret' ? r.ret : r.forward;
-    ipaneBudget.innerHTML = '';
+    poser(ipaneBudget, '');
     ipaneBudget.appendChild(
       dirSwitch(
         [
@@ -6557,42 +6557,39 @@
       )
     );
     const box = document.createElement('div');
-    box.innerHTML =
-      `<p><span class="status-pill ${st.status}">${esc(RP.statusLabel(st.status))}</span> <span class="small-muted">${esc(r.band.label)} · ${esc(r.orbit.label)}</span></p>` +
-      '<div class="kpi-grid">' +
-      kpi('PIRE VSAT', fmt(r.remoteRf.eirp, 1), 'dBW') +
-      kpi('G/T VSAT', fmt(r.remoteGt.gt, 1), 'dB/K') +
-      kpi('Eb/N0 aller', r.forward.ebn0 !== null ? fmt(r.forward.ebn0, 1) : '—', 'dB', r.forward.status === 'down' ? 'err' : r.forward.status === 'degraded' ? 'warn' : 'ok') +
-      kpi('Eb/N0 retour', r.ret.ebn0 !== null ? fmt(r.ret.ebn0, 1) : '—', 'dB', r.ret.status === 'down' ? 'err' : r.ret.status === 'degraded' ? 'warn' : 'ok') +
-      kpi('MODCOD aller', r.forward.modcod ? r.forward.modcod.id : 'COUPÉ', '') +
-      kpi('MODCOD retour', r.ret.modcod ? r.ret.modcod.id : 'COUPÉ', '') +
-      kpi('Débit ↓ / ↑', fmt(st.fwdCap, 1) + ' / ' + fmt(st.retCap, 1), 'Mbit/s') +
-      kpi('Latence RTT', fmt(r.latency.rttMs, 0), 'ms', r.latency.rttMs > 400 ? 'warn' : 'ok') +
-      '</div>';
+    poser(box, [
+      html`<p><span class="status-pill ${st.status}">${(RP.statusLabel(st.status))}</span> <span class="small-muted">${(r.band.label)} · ${(r.orbit.label)}</span></p>`,
+      html`<div class="kpi-grid">`,
+      kpi('PIRE VSAT', fmt(r.remoteRf.eirp, 1), 'dBW'),
+      kpi('G/T VSAT', fmt(r.remoteGt.gt, 1), 'dB/K'),
+      kpi('Eb/N0 aller', r.forward.ebn0 !== null ? fmt(r.forward.ebn0, 1) : '—', 'dB', r.forward.status === 'down' ? 'err' : r.forward.status === 'degraded' ? 'warn' : 'ok'),
+      kpi('Eb/N0 retour', r.ret.ebn0 !== null ? fmt(r.ret.ebn0, 1) : '—', 'dB', r.ret.status === 'down' ? 'err' : r.ret.status === 'degraded' ? 'warn' : 'ok'),
+      kpi('MODCOD aller', r.forward.modcod ? r.forward.modcod.id : 'COUPÉ', ''),
+      kpi('MODCOD retour', r.ret.modcod ? r.ret.modcod.id : 'COUPÉ', ''),
+      kpi('Débit ↓ / ↑', fmt(st.fwdCap, 1) + ' / ' + fmt(st.retCap, 1), 'Mbit/s'),
+      kpi('Latence RTT', fmt(r.latency.rttMs, 0), 'ms', r.latency.rttMs > 400 ? 'warn' : 'ok'),
+      html`</div>`,
+    ]);
     ipaneBudget.appendChild(box);
     if (st.issues.length) ipaneBudget.appendChild(issuesBlock(st.issues));
     const g = document.createElement('div');
-    let html = '';
-    if (!r.remoteGeometry.tracking) html += `<div class="calc-group-title">Pointage de l’antenne VSAT</div>${stepsHtml(r.remoteGeometry.steps.concat(r.pointing.steps))}`;
-    else html += `<div class="calc-group-title">Géométrie (satellite défilant)</div>${stepsHtml(r.remoteGeometry.steps)}`;
-    html += `<div class="calc-group-title">Bilan ${S.satDir === 'ret' ? 'retour (VSAT → satellite → Hub)' : 'aller (Hub → satellite → VSAT)'}</div>${stepsHtml(dir.steps)}`;
-    html += `<div class="calc-group-title">Latence</div>${stepsHtml(r.latency.steps)}`;
-    g.innerHTML = html;
+    const hh = [];
+    if (!r.remoteGeometry.tracking) hh.push(html`<div class="calc-group-title">Pointage de l’antenne VSAT</div>${stepsHtml(r.remoteGeometry.steps.concat(r.pointing.steps))}`);
+    else hh.push(html`<div class="calc-group-title">Géométrie (satellite défilant)</div>${stepsHtml(r.remoteGeometry.steps)}`);
+    hh.push(html`<div class="calc-group-title">Bilan ${S.satDir === 'ret' ? 'retour (VSAT → satellite → Hub)' : 'aller (Hub → satellite → VSAT)'}</div>${stepsHtml(dir.steps)}`);
+    hh.push(html`<div class="calc-group-title">Latence</div>${stepsHtml(r.latency.steps)}`);
+    poser(g, hh);
     ipaneBudget.appendChild(g);
   }
   function renderHubBudget(l, st) {
-    ipaneBudget.innerHTML =
-      `<p><span class="status-pill ${st.status}">${esc(RP.statusLabel(st.status))}</span> <span class="small-muted">Liaison Hub ↔ satellite</span></p>` +
-      (st.remotes.length
-        ? '<table class="data-table"><thead><tr><th>Station</th><th>Aller</th><th>Retour</th><th>RTT</th></tr></thead><tbody>' +
-          st.remotes
+    poser(ipaneBudget, [html`<p><span class="status-pill ${st.status}">${RP.statusLabel(st.status)}</span> <span class="small-muted">Liaison Hub ↔ satellite</span></p>`,
+      st.remotes.length
+        ? html`<table class="data-table"><thead><tr><th>Station</th><th>Aller</th><th>Retour</th><th>RTT</th></tr></thead><tbody>${st.remotes
             .map(
               (r) =>
-                `<tr><td>${esc(r.chain.ant.name)}</td><td>${r.result.forward.modcod ? r.result.forward.modcod.id : 'COUPÉ'}</td><td>${r.result.ret.modcod ? r.result.ret.modcod.id : 'COUPÉ'}</td><td class="num">${fmt(r.result.latency.rttMs, 0)} ms</td></tr>`
-            )
-            .join('') +
-          '</tbody></table><p class="small-muted">Sélectionnez la liaison d’une station distante pour son bilan détaillé.</p>'
-        : '<p class="small-muted">Aucune station VSAT distante n’est reliée à ce satellite.</p>');
+                html`<tr><td>${(r.chain.ant.name)}</td><td>${r.result.forward.modcod ? r.result.forward.modcod.id : 'COUPÉ'}</td><td>${r.result.ret.modcod ? r.result.ret.modcod.id : 'COUPÉ'}</td><td class="num">${fmt(r.result.latency.rttMs, 0)} ms</td></tr>`
+            )}</tbody></table><p class="small-muted">Sélectionnez la liaison d’une station distante pour son bilan détaillé.</p>`
+        : html`<p class="small-muted">Aucune station VSAT distante n’est reliée à ce satellite.</p>`]);
     if (st.issues.length) ipaneBudget.appendChild(issuesBlock(st.issues));
   }
 
@@ -6606,7 +6603,7 @@
   function levelSwitch(onChange) {
     const d = document.createElement('div');
     d.className = 'level-switch';
-    d.innerHTML = `<label>Niveau des calculs</label><select class="level-select">${Object.entries(LEVEL_LABEL).map(([k, t]) => `<option value="${k}"${k === calcLevel() ? ' selected' : ''}>${t}</option>`).join('')}</select><span class="small-muted">Bac Pro : bilan essentiel · Licence : G/T, RSRP, empreinte · Master / ingénieur : modèles 3GPP complets</span>`;
+    poser(d, html`<label>Niveau des calculs</label><select class="level-select">${Object.entries(LEVEL_LABEL).map(([k, t]) => html`<option value="${k}"${k === calcLevel() ? ' selected' : ''}>${t}</option>`)}</select><span class="small-muted">Bac Pro : bilan essentiel · Licence : G/T, RSRP, empreinte · Master / ingénieur : modèles 3GPP complets</span>`);
     d.querySelector('select').addEventListener('change', (e) => {
       lsSetE('mbv-niveau', e.target.value);
       stat('levelChange');
@@ -6622,98 +6619,100 @@
       if (!g) groups.push((g = { name: s.group || 'Calculs', steps: [] }));
       g.steps.push(s);
     }
-    return groups.map((g) => `<div class="calc-group-title">${esc(g.name)}</div>${stepsHtml(g.steps)}`).join('');
+    return joindre(groups.map((g) => html`<div class="calc-group-title">${g.name}</div>${stepsHtml(g.steps)}`));
   }
   const SERVICE_STATE = { ok: ['ok', 'disponible'], differe: ['warn', 'différé'], ko: ['err', 'indisponible'] };
   function servicesTableHtml(services) {
-    return (
-      '<table class="data-table services-table"><thead><tr><th>Phase</th><th>Service</th><th>État</th></tr></thead><tbody>' +
+    return joindre([
+      html`<table class="data-table services-table"><thead><tr><th>Phase</th><th>Service</th><th>État</th></tr></thead><tbody>`,
       services
         .map((sv) => {
           const [cls, txt] = SERVICE_STATE[sv.state];
-          return `<tr><td class="num">${sv.phase}</td><td>${esc(sv.label)}${sv.reasons.length ? `<div class="small-muted">${esc(sv.reasons.join(' ; '))}</div>` : ''}</td><td><span class="status-pill ${cls}">${txt}</span></td></tr>`;
-        })
-        .join('') +
-      '</tbody></table>'
-    );
+          return html`<tr><td class="num">${sv.phase}</td><td>${(sv.label)}${sv.reasons.length ? html`<div class="small-muted">${(sv.reasons.join(' ; '))}</div>` : ''}</td><td><span class="status-pill ${cls}">${txt}</span></td></tr>`;
+        }),
+      html`</tbody></table>`
+    ]);
   }
   function accessVerdictHtml(acc) {
     if (!acc) return '';
     const cls = acc.access === 'terrestre' ? 'ok' : acc.access === 'satellite' ? 'warn' : 'err';
     const head = acc.access === 'terrestre' ? '📶 Réseau terrestre' : acc.access === 'satellite' ? '📡 Cellule satellite' : '⛔ Aucun réseau';
-    return `<div class="verdict ${cls}"><b>${head}</b> — ${esc(acc.reason)}</div>`;
+    return html`<div class="verdict ${cls}"><b>${head}</b> — ${(acc.reason)}</div>`;
   }
   const d2dStatusLabel = (st) => (st.status === 'optimal' ? 'Voix et données' : st.status === 'degraded' ? 'Service réduit (messages, faible débit)' : 'Pas de service');
   function renderD2dBudget(l, st) {
     const r = st.result;
-    ipaneBudget.innerHTML = '';
+    poser(ipaneBudget, '');
     ipaneBudget.appendChild(levelSwitch(() => renderBudget(l)));
     const box = document.createElement('div');
     const perUserDl = r.dl.rate.kbps / Math.max(1, st.users);
     const dz = r.design || null; // bilan calculé (sans pertes cachées) : la mesure s'en écarte
     const dopTxt = r.doppler.method === 'aucune' ? '≈ 0' : `±${fmt(r.doppler.maxKHz, 1)} kHz`;
-    box.innerHTML =
-      `<p><span class="status-pill ${st.standby ? 'warn' : st.status}">${st.standby ? 'En veille' : d2dStatusLabel(st)}</span> <span class="small-muted">${esc(r.profile.label)} · ${esc(r.band.label)} · ${esc(r.tech.label)}</span></p>` +
-      accessVerdictHtml(st.access) +
-      '<div class="kpi-grid">' +
-      kpi('Élévation', fmt(r.geometry.elevation, 1), '°', r.geometry.visible ? 'ok' : 'err') +
-      kpi('Distance', fmt(r.geometry.slantKm, 0), 'km') +
-      (r.dl.rsrpDbm !== null ? kpi(dz ? 'RSRP calculé / mesuré' : 'RSRP', dz ? fmt(dz.dl.rsrpDbm, 1) + ' / ' + fmt(r.dl.rsrpDbm, 1) : fmt(r.dl.rsrpDbm, 1), 'dBm', r.dl.rsrpDbm >= -120 ? 'ok' : r.dl.rsrpDbm >= -128 ? 'warn' : 'err', !!dz) : kpi(dz ? 'Puissance reçue calculée / mesurée' : 'Puissance reçue', dz ? fmt(dz.dl.cDbm, 1) + ' / ' + fmt(r.dl.cDbm, 1) : fmt(r.dl.cDbm, 1), 'dBm', '', !!dz)) +
-      kpi('SINR descendant', fmt(r.dl.sinrDb, 1), 'dB', r.dl.sinrDb >= 0 ? 'ok' : r.dl.rate.kbps > 0 ? 'warn' : 'err') +
-      kpi('Débit du faisceau ↓', rateTxt(r.dl.rate.kbps), '', r.dl.rate.kbps > 0 ? 'ok' : 'err') +
-      kpi('Par utilisateur ↓ (' + st.users + ' actifs)', rateTxt(perUserDl), '') +
-      kpi('Montant optimal ↑', rateTxt(r.ul.best.kbps), '', r.ul.best.kbps > 0 && r.ulOk ? 'ok' : 'err') +
-      kpi('Doppler', dopTxt, '', r.doppler.ulOk ? 'ok' : 'err') +
-      kpi('RTT application', fmt(r.timing.rttAppMs, 0), 'ms', r.timing.rttAppMs > 400 ? 'warn' : 'ok') +
-      (Number.isFinite(r.instDopplerKHz) ? kpi('Doppler instantané', fmt(r.instDopplerKHz, 1), 'kHz') : '') +
-      '</div>';
+    poser(box, [
+      html`<p><span class="status-pill ${st.standby ? 'warn' : st.status}">${st.standby ? 'En veille' : d2dStatusLabel(st)}</span> <span class="small-muted">${(r.profile.label)} · ${(r.band.label)} · ${(r.tech.label)}</span></p>`,
+      accessVerdictHtml(st.access),
+      html`<div class="kpi-grid">`,
+      kpi('Élévation', fmt(r.geometry.elevation, 1), '°', r.geometry.visible ? 'ok' : 'err'),
+      kpi('Distance', fmt(r.geometry.slantKm, 0), 'km'),
+      r.dl.rsrpDbm !== null ? kpi(dz ? 'RSRP calculé / mesuré' : 'RSRP', dz ? fmt(dz.dl.rsrpDbm, 1) + ' / ' + fmt(r.dl.rsrpDbm, 1) : fmt(r.dl.rsrpDbm, 1), 'dBm', r.dl.rsrpDbm >= -120 ? 'ok' : r.dl.rsrpDbm >= -128 ? 'warn' : 'err', !!dz) : kpi(dz ? 'Puissance reçue calculée / mesurée' : 'Puissance reçue', dz ? fmt(dz.dl.cDbm, 1) + ' / ' + fmt(r.dl.cDbm, 1) : fmt(r.dl.cDbm, 1), 'dBm', '', !!dz),
+      kpi('SINR descendant', fmt(r.dl.sinrDb, 1), 'dB', r.dl.sinrDb >= 0 ? 'ok' : r.dl.rate.kbps > 0 ? 'warn' : 'err'),
+      kpi('Débit du faisceau ↓', rateTxt(r.dl.rate.kbps), '', r.dl.rate.kbps > 0 ? 'ok' : 'err'),
+      kpi('Par utilisateur ↓ (' + st.users + ' actifs)', rateTxt(perUserDl), ''),
+      kpi('Montant optimal ↑', rateTxt(r.ul.best.kbps), '', r.ul.best.kbps > 0 && r.ulOk ? 'ok' : 'err'),
+      kpi('Doppler', dopTxt, '', r.doppler.ulOk ? 'ok' : 'err'),
+      kpi('RTT application', fmt(r.timing.rttAppMs, 0), 'ms', r.timing.rttAppMs > 400 ? 'warn' : 'ok'),
+      Number.isFinite(r.instDopplerKHz) ? kpi('Doppler instantané', fmt(r.instDopplerKHz, 1), 'kHz') : '',
+      html`</div>`,
+    ]);
     ipaneBudget.appendChild(box);
     if (st.issues && st.issues.length) ipaneBudget.appendChild(issuesBlock(st.issues));
     const g = document.createElement('div');
-    g.innerHTML = `<div class="calc-group-title">Services progressifs</div>${servicesTableHtml(st.services)}<p class="small-muted">Phase 1 : SMS et alertes · 2 : messagerie et IoT · 3 : voix et données · 4 : haut débit. « Différé » : service possible seulement pendant le passage d’un satellite (couverture intermittente).</p>` + (dz ? '<p class="small-muted">Le calcul ci-dessous est le bilan théorique ; le terminal mesure un niveau différent : cherchez l’origine de l’écart.</p>' : '') + groupedStepsHtml((dz || r).steps);
+    poser(g, [
+      html`<div class="calc-group-title">Services progressifs</div>${servicesTableHtml(st.services)}<p class="small-muted">Phase 1 : SMS et alertes · 2 : messagerie et IoT · 3 : voix et données · 4 : haut débit. « Différé » : service possible seulement pendant le passage d’un satellite (couverture intermittente).</p>`,
+      dz ? html`<p class="small-muted">Le calcul ci-dessous est le bilan théorique ; le terminal mesure un niveau différent : cherchez l’origine de l’écart.</p>` : '',
+      groupedStepsHtml((dz || r).steps),
+    ]);
     ipaneBudget.appendChild(g);
   }
   function renderCellBudget(l, st) {
     const c = st.cell;
-    ipaneBudget.innerHTML = '';
+    poser(ipaneBudget, '');
     if (!c) {
-      ipaneBudget.innerHTML = '<p><span class="status-pill down">Hors service</span></p>';
+      poser(ipaneBudget, html`<p><span class="status-pill down">Hors service</span></p>`);
       if (st.issues && st.issues.length) ipaneBudget.appendChild(issuesBlock(st.issues));
       return;
     }
     ipaneBudget.appendChild(levelSwitch(() => renderBudget(l)));
     const thr = coreThreshold();
     const box = document.createElement('div');
-    box.innerHTML =
-      `<p><span class="status-pill ${st.up ? st.status : st.standby ? 'warn' : 'down'}">${st.up ? (st.status === 'optimal' ? 'Bonne couverture' : 'Couverture faible') : st.standby ? 'En veille' : 'Pas de service'}</span> <span class="small-muted">${c.nr ? 'Cellule 5G NR à antenne active' : 'Cellule 4G'} ${esc(c.band.label)} · ${esc(st.bts.name)}</span></p>` +
-      accessVerdictHtml(st.access) +
-      '<div class="kpi-grid">' +
-      kpi('Distance à la BTS', fmt(distKm(st.term, st.bts), 1), 'km') +
-      (c.design ? kpi(`${c.nr ? 'SS-RSRP' : 'RSRP terrestre'} calculé / mesuré`, fmt(c.design.rsrp, 1) + ' / ' + fmt(c.rsrp, 1), 'dBm', c.rsrp >= -100 ? 'ok' : c.rsrp >= thr ? 'warn' : 'err', true) : kpi(c.nr ? 'SS-RSRP' : 'RSRP terrestre', fmt(c.rsrp, 1), 'dBm', c.rsrp >= -100 ? 'ok' : c.rsrp >= thr ? 'warn' : 'err')) +
-      kpi('Seuil de bascule', fmt(thr, 0), 'dBm') +
-      kpi('Rayon de couverture', fmt(c.radiusKm, 1), 'km') +
-      kpi('SNR', fmt(c.snr, 1), 'dB') +
-      kpi('Débit de la cellule ↓', rateTxt(c.rate.kbps), '') +
-      (c.nr ? kpi('Gain du faisceau de trafic / SSB', fmt(c.gains.traficDbi, 1) + ' / ' + fmt(c.gains.ssbDbi, 1), 'dBi') + kpi('Couches', c.rate.couches, '') : '') +
-      (c.mu ? kpi('Précodage', c.mu.mode === 'aucun' ? 'sans MU-MIMO' : c.mu.mode.toUpperCase(), '') + kpi('Terminaux du panneau / servis ensemble', `${c.mu.K} / ${c.mu.mode === 'aucun' ? 1 : c.mu.kg}`, '') + (c.mu.mode === 'aucun' ? '' : kpi('SINR (MU-MIMO)', fmt(c.mu.sinrDb, 1), 'dB', c.mu.sinrDb >= 20 ? 'ok' : c.mu.sinrDb >= 5 ? 'warn' : 'err')) + kpi('Débit seul / partagé', rateTxt(c.rateSeul.kbps) + ' / ' + rateTxt(c.rate.kbps), '', '', true) : '') +
-      '</div>' +
-      (c.mu && c.mu.autres.length ? `<p class="small-muted">Servi en même temps que : ${c.mu.autres.map(esc).join(', ')}.</p>` : '');
+    poser(box, [
+      html`<p><span class="status-pill ${st.up ? st.status : st.standby ? 'warn' : 'down'}">${st.up ? (st.status === 'optimal' ? 'Bonne couverture' : 'Couverture faible') : st.standby ? 'En veille' : 'Pas de service'}</span> <span class="small-muted">${c.nr ? 'Cellule 5G NR à antenne active' : 'Cellule 4G'} ${(c.band.label)} · ${(st.bts.name)}</span></p>`,
+      accessVerdictHtml(st.access),
+      html`<div class="kpi-grid">`,
+      kpi('Distance à la BTS', fmt(distKm(st.term, st.bts), 1), 'km'),
+      c.design ? kpi(`${c.nr ? 'SS-RSRP' : 'RSRP terrestre'} calculé / mesuré`, fmt(c.design.rsrp, 1) + ' / ' + fmt(c.rsrp, 1), 'dBm', c.rsrp >= -100 ? 'ok' : c.rsrp >= thr ? 'warn' : 'err', true) : kpi(c.nr ? 'SS-RSRP' : 'RSRP terrestre', fmt(c.rsrp, 1), 'dBm', c.rsrp >= -100 ? 'ok' : c.rsrp >= thr ? 'warn' : 'err'),
+      kpi('Seuil de bascule', fmt(thr, 0), 'dBm'),
+      kpi('Rayon de couverture', fmt(c.radiusKm, 1), 'km'),
+      kpi('SNR', fmt(c.snr, 1), 'dB'),
+      kpi('Débit de la cellule ↓', rateTxt(c.rate.kbps), ''),
+      c.nr ? [kpi('Gain du faisceau de trafic / SSB', fmt(c.gains.traficDbi, 1) + ' / ' + fmt(c.gains.ssbDbi, 1), 'dBi'), kpi('Couches', c.rate.couches, '')] : '',
+      c.mu ? [kpi('Précodage', c.mu.mode === 'aucun' ? 'sans MU-MIMO' : c.mu.mode.toUpperCase(), ''), kpi('Terminaux du panneau / servis ensemble', `${c.mu.K} / ${c.mu.mode === 'aucun' ? 1 : c.mu.kg}`, ''), c.mu.mode === 'aucun' ? '' : kpi('SINR (MU-MIMO)', fmt(c.mu.sinrDb, 1), 'dB', c.mu.sinrDb >= 20 ? 'ok' : c.mu.sinrDb >= 5 ? 'warn' : 'err'), kpi('Débit seul / partagé', rateTxt(c.rateSeul.kbps) + ' / ' + rateTxt(c.rate.kbps), '', '', true)] : '',
+      html`</div>`,
+      c.mu && c.mu.autres.length ? html`<p class="small-muted">Servi en même temps que : ${joindre(c.mu.autres, ', ')}.</p>` : '',
+    ]);
     ipaneBudget.appendChild(box);
     if (st.issues && st.issues.length) ipaneBudget.appendChild(issuesBlock(st.issues));
     const g = document.createElement('div');
-    g.innerHTML = `<div class="calc-group-title">Cellule terrestre</div>${stepsHtml((c.design || c).steps.filter(levelVisible))}`;
+    poser(g, html`<div class="calc-group-title">Cellule terrestre</div>${stepsHtml((c.design || c).steps.filter(levelVisible))}`);
     ipaneBudget.appendChild(g);
   }
   function renderFeederBudget(l, st) {
     const prof = st.sat ? d2dProfileOf(st.sat) : null;
-    ipaneBudget.innerHTML =
-      `<p><span class="status-pill ${st.status}">${st.status === 'optimal' ? 'En service' : st.status === 'degraded' ? 'Dégradée (pluie)' : 'Coupée'}</span> <span class="small-muted">Liaison de connexion${st.band ? ' · bande ' + esc(st.band.id) : ''}</span></p>` +
-      '<div class="kpi-grid">' +
-      kpi('C/N feeder', Number.isFinite(st.cnDb) ? fmt(st.cnDb, 1) : '—', 'dB', st.cnDb >= 10 ? 'ok' : st.cnDb >= 3 ? 'warn' : 'err') +
+    poser(ipaneBudget, [html`<p><span class="status-pill ${st.status}">${st.status === 'optimal' ? 'En service' : st.status === 'degraded' ? 'Dégradée (pluie)' : 'Coupée'}</span> <span class="small-muted">Liaison de connexion${st.band ? ' · bande ' + st.band.id : ''}</span></p>`,
+      html`<div class="kpi-grid">${brut(kpi('C/N feeder', Number.isFinite(st.cnDb) ? fmt(st.cnDb, 1) : '—', 'dB', st.cnDb >= 10 ? 'ok' : st.cnDb >= 3 ? 'warn' : 'err') +
       kpi('Atténuation pluie', Number.isFinite(st.rainDb) ? fmt(st.rainDb, 1) : '—', 'dB') +
-      kpi('Charge utile', prof ? (prof.payload === 'transparent' ? 'transparente' : 'régénérative') : '—', '') +
-      '</div>' +
-      `<p class="small-muted">${prof && prof.payload === 'transparent' ? 'Charge utile transparente : le bruit et la pluie du feeder s’ajoutent au bilan de chaque terminal.' : 'Charge utile régénérative : la station de base est à bord ; le feeder ne transporte que le trafic vers le cœur.'} Cochez « Subit la pluie locale » sur la station sol pour étudier un orage.</p>`;
+      kpi('Charge utile', prof ? (prof.payload === 'transparent' ? 'transparente' : 'régénérative') : '—', ''))}</div>`,
+      html`<p class="small-muted">${prof && prof.payload === 'transparent' ? 'Charge utile transparente : le bruit et la pluie du feeder s’ajoutent au bilan de chaque terminal.' : 'Charge utile régénérative : la station de base est à bord ; le feeder ne transporte que le trafic vers le cœur.'} Cochez « Subit la pluie locale » sur la station sol pour étudier un orage.</p>`]);
     if (st.issues && st.issues.length) ipaneBudget.appendChild(issuesBlock(st.issues));
   }
 
@@ -6771,17 +6770,17 @@
   }
   function renderD2dAnalyzers(l, st) {
     const host = ipaneProfile;
-    host.innerHTML = '';
+    poser(host, '');
     host.appendChild(levelSwitch(() => renderProfile(l)));
     const div = document.createElement('div');
-    let html = '';
+    const hh = [];
     if (l.medium === 'cell') {
       const satL = radioLinksOf(st.term).find((x) => x.medium === 'd2d' && x.state && x.state.result);
       const satRsrp = satL ? satL.state.result.dl.rsrpDbm : null;
-      html += `<div class="calc-group-title">Couverture terrestre et bascule vers le satellite</div><div class="chart-box">${cellChartSvg(st.term, st.bts, satRsrp, coreThreshold())}</div>`;
-      html += `<div class="chart-legend"><span><i style="background:#22d3ee"></i>RSRP de la cellule terrestre</span><span><i style="background:#a3e635"></i>RSRP de la cellule satellite</span><span><i style="border-top:2px dashed #ef4444;height:0"></i>Seuil de bascule</span></div>`;
-      html += `<p class="small-muted">Le terminal reste sur la cellule terrestre tant que son RSRP dépasse le seuil ; au-delà du rayon de couverture (${fmt(st.cell.rsrp >= -999 ? st.cell.radiusKm : 0, 1)} km), il bascule sur le satellite.</p>`;
-      div.innerHTML = html;
+      hh.push(html`<div class="calc-group-title">Couverture terrestre et bascule vers le satellite</div><div class="chart-box">${brut(cellChartSvg(st.term, st.bts, satRsrp, coreThreshold()))}</div>`);
+      hh.push(html`<div class="chart-legend"><span><i style="background:#22d3ee"></i>RSRP de la cellule terrestre</span><span><i style="background:#a3e635"></i>RSRP de la cellule satellite</span><span><i style="border-top:2px dashed #ef4444;height:0"></i>Seuil de bascule</span></div>`);
+      hh.push(html`<p class="small-muted">Le terminal reste sur la cellule terrestre tant que son RSRP dépasse le seuil ; au-delà du rayon de couverture (${fmt(st.cell.rsrp >= -999 ? st.cell.radiusKm : 0, 1)} km), il bascule sur le satellite.</p>`);
+      poser(div, hh);
       host.appendChild(div);
       return;
     }
@@ -6789,21 +6788,21 @@
     const prof = r.profile;
     if (prof.orbit !== 'GEO') {
       const pt = D2.passTimeline(prof.id, { band: r.band.id, maxElevationDeg: d2dMoving(st.sat) ? num(st.sat.props.passMaxElevDeg, 80) : Math.max(r.geometry.elevation, prof.minElevationDeg + 1), stepS: 5 });
-      html += `<div class="calc-group-title">Passage d’un satellite : Doppler et élévation</div><div class="chart-box">${passChartSvg(pt)}</div>`;
-      html += `<div class="chart-legend"><span><i style="background:#a3e635"></i>Doppler montant (kHz)</span><span><i style="background:#22d3ee"></i>Élévation (°)</span></div>`;
-      html += `<p class="small-muted">Passage de ${fmt(pt.durationS / 60, 1)} min au-dessus de ${pt.minEl}° : le Doppler passe de +${fmt(Math.abs(pt.points[0].dopplerKHz), 1)} à −${fmt(Math.abs(pt.points[pt.points.length - 1].dopplerKHz), 1)} kHz (courbe en S), le plus vite au point culminant.</p>`;
-    } else html += `<div class="verdict ok">Satellite géostationnaire : élévation ${fmt(r.geometry.elevation, 1)}°, Doppler négligeable, mais ${fmt(r.timing.rttAppMs, 0)} ms d’aller-retour.</div>`;
+      hh.push(html`<div class="calc-group-title">Passage d’un satellite : Doppler et élévation</div><div class="chart-box">${brut(passChartSvg(pt))}</div>`);
+      hh.push(html`<div class="chart-legend"><span><i style="background:#a3e635"></i>Doppler montant (kHz)</span><span><i style="background:#22d3ee"></i>Élévation (°)</span></div>`);
+      hh.push(html`<p class="small-muted">Passage de ${fmt(pt.durationS / 60, 1)} min au-dessus de ${pt.minEl}° : le Doppler passe de +${fmt(Math.abs(pt.points[0].dopplerKHz), 1)} à −${fmt(Math.abs(pt.points[pt.points.length - 1].dopplerKHz), 1)} kHz (courbe en S), le plus vite au point culminant.</p>`);
+    } else hh.push(html`<div class="verdict ok">Satellite géostationnaire : élévation ${fmt(r.geometry.elevation, 1)}°, Doppler négligeable, mais ${fmt(r.timing.rttAppMs, 0)} ms d’aller-retour.</div>`);
     const cov = st.coverage;
-    html += `<div class="calc-group-title">Couverture et constellation</div><div class="kpi-grid">${kpi('Rayon couvert par un satellite', fmt(cov.radiusKm, 0), 'km')}${kpi('Satellites pour un service continu', cov.nContinuous, '')}${kpi('Disponibilité', fmt(cov.availability * 100, 0), '%', cov.availability >= 1 ? 'ok' : 'warn')}${cov.availability < 1 ? kpi('Attente moyenne', fmt(cov.meanGapMin, 0), 'min', 'warn') : ''}</div>${stepsHtml(cov.steps.filter(levelVisible))}`;
+    hh.push(html`<div class="calc-group-title">Couverture et constellation</div><div class="kpi-grid">${kpi('Rayon couvert par un satellite', fmt(cov.radiusKm, 0), 'km')}${kpi('Satellites pour un service continu', cov.nContinuous, '')}${kpi('Disponibilité', fmt(cov.availability * 100, 0), '%', cov.availability >= 1 ? 'ok' : 'warn')}${cov.availability < 1 ? kpi('Attente moyenne', fmt(cov.meanGapMin, 0), 'min', 'warn') : ''}</div>${stepsHtml(cov.steps.filter(levelVisible))}`);
     const load = D2.beamLoad({ beamDiameterKm: Math.min(prof.beamDiameterKm, r.sat.footprintKm), densityPerKm2: 50, penetrationPct: 2, activityPct: 5, capacityKbps: r.dl.rate.kbps });
-    html += `<div class="calc-group-title">Partage du faisceau (zone rurale, 50 hab./km², 2 % d’abonnés satellite, 5 % actifs)</div>${stepsHtml(load.steps.filter(levelVisible))}`;
+    hh.push(html`<div class="calc-group-title">Partage du faisceau (zone rurale, 50 hab./km², 2 % d’abonnés satellite, 5 % actifs)</div>${stepsHtml(load.steps.filter(levelVisible))}`);
     if (st.term.type === 'iotDevice') {
       const tp = st.term.props;
       const bat = D2.iotBattery({ capacityMAh: num(tp.capacityMAh, 5000), reportsPerDay: num(tp.reportsPerDay, 24), payloadBytes: num(tp.payloadBytes, 50), ulKbps: Math.max(0.01, r.ul.rate.kbps || r.ul.best.kbps || 0.01), repetitions: r.ul.rate.reps || 1, gnssFixS: num(tp.gnssFixS, 5), rai: tp.rai !== false });
-      html += `<div class="calc-group-title">Autonomie du capteur IoT</div><div class="kpi-grid">${kpi('Autonomie', fmt(bat.years, 1), 'ans', bat.years >= 10 ? 'ok' : bat.years >= 3 ? 'warn' : 'err')}${kpi('Courant moyen', fmt(bat.iAvgUa, 0), 'µA')}${kpi('Émission d’un message', fmt(bat.txS, 2), 's')}</div>${stepsHtml(bat.steps.filter(levelVisible))}`;
-      if (prof.storeForward && cov.availability < 1) html += `<div class="verdict warn">Stockage et retransmission : un message attend en moyenne ${fmt(cov.storeForwardMin, 0)} min avant d’arriver au serveur.</div>`;
+      hh.push(html`<div class="calc-group-title">Autonomie du capteur IoT</div><div class="kpi-grid">${kpi('Autonomie', fmt(bat.years, 1), 'ans', bat.years >= 10 ? 'ok' : bat.years >= 3 ? 'warn' : 'err')}${kpi('Courant moyen', fmt(bat.iAvgUa, 0), 'µA')}${kpi('Émission d’un message', fmt(bat.txS, 2), 's')}</div>${stepsHtml(bat.steps.filter(levelVisible))}`);
+      if (prof.storeForward && cov.availability < 1) hh.push(html`<div class="verdict warn">Stockage et retransmission : un message attend en moyenne ${fmt(cov.storeForwardMin, 0)} min avant d’arriver au serveur.</div>`);
     }
-    div.innerHTML = html;
+    poser(div, hh);
     host.appendChild(div);
   }
 
@@ -6820,7 +6819,7 @@
   }
   function renderProfile(l) {
     if (!l || !l.state) {
-      ipaneProfile.innerHTML = '<div class="empty-state"><p>Sélectionnez une liaison FH ou BLR pour afficher le profil de terrain et la 1ère zone de Fresnel, ou une liaison VSAT pour l’aide au pointage.</p></div>';
+      poser(ipaneProfile, html`<div class="empty-state"><p>Sélectionnez une liaison FH ou BLR pour afficher le profil de terrain et la 1ère zone de Fresnel, ou une liaison VSAT pour l’aide au pointage.</p></div>`);
       return;
     }
     const st = l.state;
@@ -6833,55 +6832,58 @@
       const nB = siteOf(b) ? siteOf(b).name : b.name;
       const v = profilVerdict(pr);
       const relief = pr.relief
-        ? `<div class="small-muted" id="profil-relief">Relief réel : ${pr.relief.points} points (${esc(pr.relief.source)}) · diffraction UIT-R P.526, méthode delta-Bullington sur tout le profil.</div>`
+        ? html`<div class="small-muted" id="profil-relief">Relief réel : ${pr.relief.points} points (${(pr.relief.source)}) · diffraction UIT-R P.526, méthode delta-Bullington sur tout le profil.</div>`
         : M.reliefReel()
-          ? '<div class="small-muted" id="profil-relief">Relief réel demandé, mais des altitudes manquent sur ce bond : relief dessiné utilisé (voir le bilan).</div>'
+          ? html`<div class="small-muted" id="profil-relief">Relief réel demandé, mais des altitudes manquent sur ce bond : relief dessiné utilisé (voir le bilan).</div>`
           : '';
       const geo = M.geodesiqueEntre(a, b);
-      const geodTxt = geo ? `<div class="small-muted" id="profil-geodesique">Distance géodésique (WGS 84) : ${fmt(geo.km, 3)} km · azimut ${esc(nA)} → ${esc(nB)} : ${fmt(geo.azimutDeg, 2)}° ; ${esc(nB)} → ${esc(nA)} : ${fmt(geo.azimutRetourDeg, 2)}°</div>` : '';
-      const topHtml =
-        geodTxt +
-        relief +
-        `<div class="chart-box">${profileChartSvg(pr, nA, nB)}</div>` +
-        `<div class="chart-legend"><span><i style="background:rgba(146,113,62,.7)"></i>Sol + courbure (k = 4/3)</span><span><svg width="16" height="10" style="vertical-align:middle;margin-right:4px"><use href="#art-relief" width="16" height="10"/></svg>Obstacle (relief, immeuble, forêt)</span><span><svg width="8" height="12" style="vertical-align:middle;margin-right:4px;color:#fbbf24"><use href="#art-pylone" width="8" height="12"/></svg>Pylône et antenne</span><span><i style="background:rgba(34,211,238,.25);border:1px solid #22d3ee"></i>1ère zone de Fresnel</span><span><i style="border-top:2px dashed #e2e8f0;height:0"></i>Ligne de visée</span></div>`;
-      const bottomHtml =
-        `<div class="verdict ${v[0]}">${esc(v[1])}</div>` +
-        '<div class="kpi-grid">' +
-        kpi('Hauteur antenne A', fmt(pr.hA - pr.points[0].ground, 0), 'm') +
-        kpi('Hauteur antenne B', fmt(pr.hB - pr.points[pr.points.length - 1].ground, 0), 'm') +
-        kpi('Rayon F1 (milieu)', fmt(RP.fresnelRadiusM(pr.distanceKm / 2, pr.distanceKm / 2, pr.fGHz), 1), 'm') +
-        kpi('Renflement (milieu)', fmt(RP.earthBulgeM(pr.distanceKm / 2, pr.distanceKm / 2), 1), 'm') +
-        '</div>' +
-        `<div class="calc-group-title">${pr.relief ? 'Calcul sur le relief réel' : 'Calcul au point critique'}</div>${stepsHtml(pr.steps)}`;
+      const geodTxt = geo ? html`<div class="small-muted" id="profil-geodesique">Distance géodésique (WGS 84) : ${fmt(geo.km, 3)} km · azimut ${(nA)} → ${(nB)} : ${fmt(geo.azimutDeg, 2)}° ; ${(nB)} → ${(nA)} : ${fmt(geo.azimutRetourDeg, 2)}°</div>` : '';
+      const topHtml = [
+        geodTxt,
+        relief,
+        html`<div class="chart-box">${brut(profileChartSvg(pr, nA, nB))}</div>`,
+        html`<div class="chart-legend"><span><i style="background:rgba(146,113,62,.7)"></i>Sol + courbure (k = 4/3)</span><span><svg width="16" height="10" style="vertical-align:middle;margin-right:4px"><use href="#art-relief" width="16" height="10"/></svg>Obstacle (relief, immeuble, forêt)</span><span><svg width="8" height="12" style="vertical-align:middle;margin-right:4px;color:#fbbf24"><use href="#art-pylone" width="8" height="12"/></svg>Pylône et antenne</span><span><i style="background:rgba(34,211,238,.25);border:1px solid #22d3ee"></i>1ère zone de Fresnel</span><span><i style="border-top:2px dashed #e2e8f0;height:0"></i>Ligne de visée</span></div>`,
+      ];
+      const bottomHtml = [
+        html`<div class="verdict ${v[0]}">${(v[1])}</div>`,
+        html`<div class="kpi-grid">`,
+        kpi('Hauteur antenne A', fmt(pr.hA - pr.points[0].ground, 0), 'm'),
+        kpi('Hauteur antenne B', fmt(pr.hB - pr.points[pr.points.length - 1].ground, 0), 'm'),
+        kpi('Rayon F1 (milieu)', fmt(RP.fresnelRadiusM(pr.distanceKm / 2, pr.distanceKm / 2, pr.fGHz), 1), 'm'),
+        kpi('Renflement (milieu)', fmt(RP.earthBulgeM(pr.distanceKm / 2, pr.distanceKm / 2), 1), 'm'),
+        html`</div>`,
+        html`<div class="calc-group-title">${pr.relief ? 'Calcul sur le relief réel' : 'Calcul au point critique'}</div>${stepsHtml(pr.steps)}`,
+      ];
       mountProfilePane(l, [a, b], topHtml, bottomHtml);
       return;
     }
     if (st.kind === 'vsat' && st.role === 'remote' && st.result) {
       const r = st.result;
       if (r.remoteGeometry.tracking && st.constellation) {
-        ipaneProfile.innerHTML = constellationPaneHtml(st.sat, r);
+        poser(ipaneProfile, brut(constellationPaneHtml(st.sat, r)));
         return;
       }
       if (r.remoteGeometry.tracking) {
-        ipaneProfile.innerHTML = `<div class="verdict ok">Satellite ${esc(r.orbit.id)} défilant : l’antenne (motorisée ou plate à balayage électronique) poursuit automatiquement le satellite. Élévation de passage : ${fmt(r.remoteGeometry.elevation, 0)}°, distance ${fmt(r.remoteGeometry.slantRangeKm, 0)} km, période orbitale ${periodTxt(r.periodMin)}.</div>${stepsHtml(r.remoteGeometry.steps)}`;
+        poser(ipaneProfile, html`<div class="verdict ok">Satellite ${(r.orbit.id)} défilant : l’antenne (motorisée ou plate à balayage électronique) poursuit automatiquement le satellite. Élévation de passage : ${fmt(r.remoteGeometry.elevation, 0)}°, distance ${fmt(r.remoteGeometry.slantRangeKm, 0)} km, période orbitale ${periodTxt(r.periodMin)}.</div>${stepsHtml(r.remoteGeometry.steps)}`);
         return;
       }
       const ideal = st.ideal;
       const ant = st.chain.ant;
       const set = ant.props.autoPoint === false ? { az: num(ant.props.azimuthDeg), el: num(ant.props.elevationDeg), skew: num(ant.props.skewDeg) } : { az: ideal.azimuth, el: ideal.elevation, skew: ideal.skew };
-      ipaneProfile.innerHTML =
-        `<div class="pointing-box">${compassSvg(ideal.azimuth, set.az)}${elevationSvg(ideal.elevation, set.el)}</div>` +
-        `<div class="chart-legend"><span><i style="background:#22c55e"></i>Direction calculée</span><span><i style="background:#f59e0b"></i>Direction réglée</span></div>` +
-        '<table class="data-table"><thead><tr><th></th><th>Calculé</th><th>Réglé</th><th>Écart</th></tr></thead><tbody>' +
-        `<tr><td>Azimut</td><td class="num">${fmt(ideal.azimuth, 1)}°</td><td class="num">${fmt(set.az, 1)}°</td><td class="num">${fmt(st.errors.azErr, 1)}°</td></tr>` +
-        `<tr><td>Élévation</td><td class="num">${fmt(ideal.elevation, 1)}°</td><td class="num">${fmt(set.el, 1)}°</td><td class="num">${fmt(st.errors.elErr, 1)}°</td></tr>` +
-        `<tr><td>Skew</td><td class="num">${fmt(ideal.skew, 1)}°</td><td class="num">${fmt(set.skew, 1)}°</td><td class="num">${fmt(st.errors.skewErr, 1)}°</td></tr>` +
-        '</tbody></table>' +
-        `<p class="small-muted">Station : ${esc(geoTxt(st.geo))} · Satellite : ${fmt(num(st.sat.props.lonDeg), 1)}° E. Pertes de pointage : ${fmt(r.pointing.lossUpDb, 1)} dB (montant), ${fmt(r.pointing.lossDownDb, 1)} dB (descendant), ${fmt(r.pointing.skewLossDb, 1)} dB (skew).</p>` +
-        `<div class="calc-group-title">Calcul du pointage</div>${stepsHtml(ideal.steps)}`;
+      poser(ipaneProfile, [
+      html`<div class="pointing-box">${brut(compassSvg(ideal.azimuth, set.az))}${brut(elevationSvg(ideal.elevation, set.el))}</div>`,
+      html`<div class="chart-legend"><span><i style="background:#22c55e"></i>Direction calculée</span><span><i style="background:#f59e0b"></i>Direction réglée</span></div>`,
+      html`<table class="data-table"><thead><tr><th></th><th>Calculé</th><th>Réglé</th><th>Écart</th></tr></thead><tbody>`,
+      html`<tr><td>Azimut</td><td class="num">${fmt(ideal.azimuth, 1)}°</td><td class="num">${fmt(set.az, 1)}°</td><td class="num">${fmt(st.errors.azErr, 1)}°</td></tr>`,
+      html`<tr><td>Élévation</td><td class="num">${fmt(ideal.elevation, 1)}°</td><td class="num">${fmt(set.el, 1)}°</td><td class="num">${fmt(st.errors.elErr, 1)}°</td></tr>`,
+      html`<tr><td>Skew</td><td class="num">${fmt(ideal.skew, 1)}°</td><td class="num">${fmt(set.skew, 1)}°</td><td class="num">${fmt(st.errors.skewErr, 1)}°</td></tr>`,
+      html`</tbody></table>`,
+      html`<p class="small-muted">Station : ${(geoTxt(st.geo))} · Satellite : ${fmt(num(st.sat.props.lonDeg), 1)}° E. Pertes de pointage : ${fmt(r.pointing.lossUpDb, 1)} dB (montant), ${fmt(r.pointing.lossDownDb, 1)} dB (descendant), ${fmt(r.pointing.skewLossDb, 1)} dB (skew).</p>`,
+      html`<div class="calc-group-title">Calcul du pointage</div>${stepsHtml(ideal.steps)}`,
+    ]);
       return;
     }
-    ipaneProfile.innerHTML = '<div class="empty-state"><p>Pas de profil disponible pour cette liaison.</p></div>';
+    poser(ipaneProfile, html`<div class="empty-state"><p>Pas de profil disponible pour cette liaison.</p></div>`);
   }
 
   /** Monte l'onglet Profil : graphique, réglage direct des hauteurs, verdict et calculs. */
@@ -6889,18 +6891,17 @@
     let top = $('#profile-top', ipaneProfile);
     if (ipaneProfile.dataset.link !== l.id || !top) {
       ipaneProfile.dataset.link = l.id;
-      ipaneProfile.innerHTML =
-        '<div id="profile-top"></div><div class="section height-ctrls"><div class="section-title">Ajuster les hauteurs</div><div id="profile-ctrls"></div></div><div id="profile-bottom"></div>';
+      poser(ipaneProfile, html`<div id="profile-top"></div><div class="section height-ctrls"><div class="section-title">Ajuster les hauteurs</div><div id="profile-ctrls"></div></div><div id="profile-bottom"></div>`);
       top = $('#profile-top', ipaneProfile);
     }
-    top.innerHTML = topHtml;
-    $('#profile-bottom', ipaneProfile).innerHTML = bottomHtml;
+    poser(top, topHtml);
+    poser($('#profile-bottom', ipaneProfile), bottomHtml);
     if (!S.heightDrag) buildHeightControls($('#profile-ctrls', ipaneProfile), l, ends);
   }
 
   /** Curseurs de hauteur (pylône, mât ou antenne) pour chaque extrémité du bond. */
   function buildHeightControls(host, l, ends) {
-    host.innerHTML = '';
+    poser(host, '');
     const seen = new Set();
     for (const n of ends) {
       const site = siteOf(n);
@@ -6914,7 +6915,7 @@
       const label = tower ? `Pylône « ${site.name} »` : site ? `Mât de « ${n.name} » (toit de ${site.name})` : `Hauteur de « ${n.name} »`;
       const row = document.createElement('div');
       row.className = 'field';
-      row.innerHTML = `<label>${esc(label)}</label><div class="inline"><input type="range" min="${min}" max="${max}" step="1" value="${cur}"><input type="number" class="range-num" min="${min}" max="${max}" step="1" value="${cur}"><span class="unit">m</span></div>`;
+      poser(row, html`<label>${(label)}</label><div class="inline"><input type="range" min="${min}" max="${max}" step="1" value="${cur}"><input type="number" class="range-num" min="${min}" max="${max}" step="1" value="${cur}"><span class="unit">m</span></div>`);
       const [r, nb] = row.querySelectorAll('input');
       const apply = (val, commit) => {
         const v = U.clamp(Math.round(num(val, cur)), min, max);
@@ -7159,31 +7160,31 @@
   function renderNetworkPane() {
     const an = S.analysis;
     if (!an) {
-      ipaneNetwork.innerHTML = '';
+      poser(ipaneNetwork, '');
       return;
     }
-    let h = '';
+    const h = [];
     if (an.warnings.length) {
-      h += '<ul class="issue-list">' + an.warnings.map((w) => `<li class="${w.level}">${esc(w.text)}</li>`).join('') + '</ul>';
+      h.push(html`<ul class="issue-list">${an.warnings.map((w) => html`<li class="${w.level}">${w.text}</li>`)}</ul>`);
     }
-    h += '<div class="section-title">Flux de trafic</div>';
-    if (!an.flows.length) h += '<p class="small-muted">Aucun flux. Utilisez l’outil Flux (F) : cliquez une source puis une destination.</p>';
+    h.push(html`<div class="section-title">Flux de trafic</div>`);
+    if (!an.flows.length) h.push(html`<p class="small-muted">Aucun flux. Utilisez l’outil Flux (F) : cliquez une source puis une destination.</p>`);
     else {
-      h += '<table class="data-table"><thead><tr><th>Flux</th><th>État</th><th>RTT</th><th>Débit</th></tr></thead><tbody>';
+      h.push(html`<table class="data-table"><thead><tr><th>Flux</th><th>État</th><th>RTT</th><th>Débit</th></tr></thead><tbody>`);
       for (const f of an.flows) {
-        h += `<tr class="flow-row ${S.selectedFlow === f.id ? 'selected' : ''}" data-flow="${esc(f.id)}"><td>${esc(f.name)}</td><td><span class="status-pill ${f.status}">${{ ok: 'OK', congested: 'Saturé', down: 'Échec', storm: 'Tempête' }[f.status] || f.status}</span></td><td class="num">${f.path ? fmt(f.rttMs, f.rttMs < 10 ? 1 : 0) + ' ms' : '—'}</td><td class="num">${fmt(f.deliveredMbps, 1)}/${fmt(f.rateMbps, 1)}</td></tr>`;
+        h.push(html`<tr class="flow-row ${S.selectedFlow === f.id ? 'selected' : ''}" data-flow="${(f.id)}"><td>${(f.name)}</td><td><span class="status-pill ${f.status}">${{ ok: 'OK', congested: 'Saturé', down: 'Échec', storm: 'Tempête' }[f.status] || f.status}</span></td><td class="num">${f.path ? fmt(f.rttMs, f.rttMs < 10 ? 1 : 0) + ' ms' : '—'}</td><td class="num">${fmt(f.deliveredMbps, 1)}/${fmt(f.rateMbps, 1)}</td></tr>`);
       }
-      h += '</tbody></table>';
+      h.push(html`</tbody></table>`);
     }
     if (S.selectedFlow) {
       const f = an.flows.find((x) => x.id === S.selectedFlow);
-      if (f) h += flowDetailHtml(f);
+      if (f) h.push(flowDetailHtml(f));
     }
-    h += '<div class="section-title" style="margin-top:14px">Anneaux (ERPS G.8032)</div>';
-    if (!an.rings.length) h += '<p class="small-muted">Aucun anneau Ethernet détecté (les anneaux de routeurs IP/MPLS sont protégés par le routage).</p>';
+    h.push(html`<div class="section-title" style="margin-top:14px">Anneaux (ERPS G.8032)</div>`);
+    if (!an.rings.length) h.push(html`<p class="small-muted">Aucun anneau Ethernet détecté (les anneaux de routeurs IP/MPLS sont protégés par le routage).</p>`);
     for (const r of an.rings) {
       const cls = r.state === 'idle' ? 'ok' : r.state === 'protection' ? 'warn' : r.state === 'loop' ? 'err' : '';
-      h += `<div class="ring-card"><div class="rc-title"><span>Anneau ${r.index}${r.rplAuto ? ' (RPL choisi automatiquement)' : ''}</span><span class="status-pill ${cls}">${{ idle: 'IDLE', protection: 'PROTECTION', loop: 'BOUCLE', open: 'OUVERT' }[r.state]}</span></div><div>${esc(r.stateLabel)}</div><div class="rc-path">${r.nodes.map((id) => esc(nodeName(id))).join(' → ')}</div></div>`;
+      h.push(html`<div class="ring-card"><div class="rc-title"><span>Anneau ${r.index}${r.rplAuto ? ' (RPL choisi automatiquement)' : ''}</span><span class="status-pill ${cls}">${{ idle: 'IDLE', protection: 'PROTECTION', loop: 'BOUCLE', open: 'OUVERT' }[r.state]}</span></div><div>${(r.stateLabel)}</div><div class="rc-path">${r.nodes.map((id) => (nodeName(id))).join(' → ')}</div></div>`);
     }
     // VLAN
     const vl = new Map();
@@ -7194,9 +7195,9 @@
       vl.get(v).push(n.name);
     }
     if (vl.size) {
-      h += '<div class="section-title" style="margin-top:14px">VLAN des terminaux</div>';
+      h.push(html`<div class="section-title" style="margin-top:14px">VLAN des terminaux</div>`);
       for (const [v, names] of [...vl.entries()].sort((a, b) => a[0] - b[0])) {
-        h += `<div style="margin-bottom:5px"><span class="vlan-chip" style="background:${vlanColor(v)}">${v ? 'VLAN ' + v : 'non tagué'}</span> <span class="small-muted">${names.map(esc).join(', ')}</span></div>`;
+        h.push(html`<div style="margin-bottom:5px"><span class="vlan-chip" style="background:${vlanColor(v)}">${v ? 'VLAN ' + v : 'non tagué'}</span> <span class="small-muted">${joindre(names, ', ')}</span></div>`);
       }
     }
     // Charges
@@ -7206,13 +7207,13 @@
       .sort((a, b) => b.ld.utilisation - a.ld.utilisation)
       .slice(0, 8);
     if (loads.length) {
-      h += '<div class="section-title" style="margin-top:14px">Liens les plus chargés</div>';
+      h.push(html`<div class="section-title" style="margin-top:14px">Liens les plus chargés</div>`);
       for (const { l, ld } of loads) {
         const pct = Math.min(100, ld.utilisation * 100);
-        h += `<div style="margin-bottom:6px"><div class="small-muted">${esc(linkName(l))} — ${fmt(ld.utilisation * 100, 0)} %</div><div class="gauge ${pct > 95 ? 'err' : pct > 75 ? 'warn' : ''}"><span style="width:${pct}%"></span></div></div>`;
+        h.push(html`<div style="margin-bottom:6px"><div class="small-muted">${(linkName(l))} — ${fmt(ld.utilisation * 100, 0)} %</div><div class="gauge ${pct > 95 ? 'err' : pct > 75 ? 'warn' : ''}"><span style="width:${pct}%"></span></div></div>`);
       }
     }
-    ipaneNetwork.innerHTML = h;
+    poser(ipaneNetwork, h);
     $$('.flow-row', ipaneNetwork).forEach((tr) =>
       tr.addEventListener('click', () => {
         S.selectedFlow = S.selectedFlow === tr.dataset.flow ? null : tr.dataset.flow;
@@ -7223,26 +7224,26 @@
     );
   }
   function flowDetailHtml(f) {
-    let h = `<div class="flow-card"><b>${esc(f.name)}</b> · ${esc(f.clsLabel)} · ${fmt(f.rateMbps, 1)} Mbit/s`;
-    if (!f.path) return h + `<div class="verdict err" style="margin:6px 0 0">${esc(f.reason)}</div></div>`;
-    h += `<div class="fc-path" style="margin:4px 0">${f.path.nodes.map((id) => esc(nodeName(id))).join(' → ')}</div>`;
-    if (f.reason) h += `<div class="small-muted">${esc(f.reason)}</div>`;
+    const h = [html`<div class="flow-card"><b>${f.name}</b> · ${f.clsLabel} · ${fmt(f.rateMbps, 1)} Mbit/s`];
+    if (!f.path) return joindre([h, html`<div class="verdict err" style="margin:6px 0 0">${f.reason}</div></div>`]);
+    h.push(html`<div class="fc-path" style="margin:4px 0">${f.path.nodes.map((id) => nodeName(id)).join(' → ')}</div>`);
+    if (f.reason) h.push(html`<div class="small-muted">${f.reason}</div>`);
     if (f.lsps.length) {
-      h += '<div class="calc-group-title">LSP MPLS</div><ul style="margin:0;padding-left:18px">';
-      for (const lsp of f.lsps) for (const o of lsp.ops) h += `<li style="font-size:11.5px">${esc(o.text)}</li>`;
-      h += '</ul>';
+      h.push(html`<div class="calc-group-title">LSP MPLS</div><ul style="margin:0;padding-left:18px">`);
+      for (const lsp of f.lsps) for (const o of lsp.ops) h.push(html`<li style="font-size:11.5px">${o.text}</li>`);
+      h.push(html`</ul>`);
     }
     if (f.path.routedAt.length) {
-      h += `<div class="small-muted" style="margin-top:4px">Routage IP sur : ${f.path.routedAt.map((r) => esc(nodeName(r.node)) + (r.fromVlan !== r.toVlan ? ` (VLAN ${r.fromVlan || '—'} → ${r.toVlan || '—'})` : '')).join(', ')}</div>`;
+      h.push(html`<div class="small-muted" style="margin-top:4px">Routage IP sur : ${f.path.routedAt.map((r) => nodeName(r.node) + (r.fromVlan !== r.toVlan ? ` (VLAN ${r.fromVlan || '—'} → ${r.toVlan || '—'})` : '')).join(', ')}</div>`);
     }
-    h += '<div class="calc-group-title">En-têtes sur chaque tronçon</div>';
+    h.push(html`<div class="calc-group-title">En-têtes sur chaque tronçon</div>`);
     for (const hd of f.headers) {
-      h += `<div class="hdr-seg">${esc(nodeName(hd.from))} → ${esc(nodeName(hd.to))}</div><div class="hdr-stack">${hd.stack
-        .map((x) => `<span class="${x.startsWith('802.1Q') ? 'h-vlan' : x.startsWith('MPLS') ? 'h-mpls' : x.startsWith('IP') ? 'h-ip' : ''}">${esc(x)}</span>`)
-        .join('')}</div>`;
+      h.push(html`<div class="hdr-seg">${nodeName(hd.from)} → ${nodeName(hd.to)}</div><div class="hdr-stack">${hd.stack.map((x) => html`<span class="${x.startsWith('802.1Q') ? 'h-vlan' : x.startsWith('MPLS') ? 'h-mpls' : x.startsWith('IP') ? 'h-ip' : ''}">${x}</span>`)}</div>`);
     }
-    return h + '</div>';
+    h.push(html`</div>`);
+    return joindre(h);
   }
+
 
   /* ------------------------------------------------------------------
    * 8. CONSOLE, JOURNAL, FLUX, PING
@@ -7251,7 +7252,7 @@
     const ul = $('#log-list');
     const li = document.createElement('li');
     const t = new Date();
-    li.innerHTML = `<time>${t.toLocaleTimeString('fr-FR')}</time><span class="${level}">${esc(text)}</span>`;
+    poser(li, html`<time>${t.toLocaleTimeString('fr-FR')}</time><span class="${level}">${(text)}</span>`);
     ul.appendChild(li);
     while (ul.children.length > 400) ul.removeChild(ul.firstChild);
     ul.parentElement.scrollTop = ul.parentElement.scrollHeight;
@@ -7328,16 +7329,16 @@
     const host = $('#flows-table');
     const an = S.analysis;
     if (!S.topo.flows.length) {
-      host.innerHTML = '<div class="flows-tbl-wrap small-muted">Aucun flux défini. Outil Flux (F) : cliquez un terminal source puis un terminal destination.</div>';
+      poser(host, html`<div class="flows-tbl-wrap small-muted">Aucun flux défini. Outil Flux (F) : cliquez un terminal source puis un terminal destination.</div>`);
       return;
     }
-    let h = '<div class="flows-tbl-wrap"><table class="data-table"><thead><tr><th>Nom</th><th>Source → Destination</th><th>Classe</th><th>Demandé</th><th>Acheminé</th><th>RTT</th><th>État / cause</th><th></th></tr></thead><tbody>';
+    const h = [html`<div class="flows-tbl-wrap"><table class="data-table"><thead><tr><th>Nom</th><th>Source → Destination</th><th>Classe</th><th>Demandé</th><th>Acheminé</th><th>RTT</th><th>État / cause</th><th></th></tr></thead><tbody>`];
     for (const f of S.topo.flows) {
       const r = an ? an.flows.find((x) => x.id === f.id) : null;
-      h += `<tr class="flow-row ${S.selectedFlow === f.id ? 'selected' : ''}" data-flow="${esc(f.id)}"><td>${esc(f.name)}</td><td>${esc(nodeName(f.src))} → ${esc(nodeName(f.dst))}</td><td>${CLS_LABEL[f.cls] || f.cls}</td><td class="num">${fmt(f.rateMbps, 1)}</td><td class="num">${r ? fmt(r.deliveredMbps, 1) : '—'}</td><td class="num">${r && r.path ? fmt(r.rttMs, 1) + ' ms' : '—'}</td><td>${r ? `<span class="status-pill ${r.status}">${{ ok: 'OK', congested: 'Saturé', down: 'Échec', storm: 'Tempête' }[r.status]}</span> <span class="small-muted">${esc(r.reason || '')}</span>` : ''}</td><td style="white-space:nowrap"><button class="btn btn-xs" data-edit="${esc(f.id)}">Modifier</button> <button class="btn btn-xs btn-danger" data-del="${esc(f.id)}">✕</button></td></tr>`;
+      h.push(html`<tr class="flow-row ${S.selectedFlow === f.id ? 'selected' : ''}" data-flow="${(f.id)}"><td>${(f.name)}</td><td>${(nodeName(f.src))} → ${(nodeName(f.dst))}</td><td>${CLS_LABEL[f.cls] || f.cls}</td><td class="num">${fmt(f.rateMbps, 1)}</td><td class="num">${r ? fmt(r.deliveredMbps, 1) : '—'}</td><td class="num">${r && r.path ? fmt(r.rttMs, 1) + ' ms' : '—'}</td><td>${r ? html`<span class="status-pill ${r.status}">${{ ok: 'OK', congested: 'Saturé', down: 'Échec', storm: 'Tempête' }[r.status]}</span> <span class="small-muted">${(r.reason || '')}</span>` : ''}</td><td style="white-space:nowrap"><button class="btn btn-xs" data-edit="${(f.id)}">Modifier</button> <button class="btn btn-xs btn-danger" data-del="${(f.id)}">✕</button></td></tr>`);
     }
-    h += '</tbody></table></div>';
-    host.innerHTML = h;
+    h.push(html`</tbody></table></div>`);
+    poser(host, h);
     $$('[data-del]', host).forEach((b) =>
       b.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -7850,7 +7851,7 @@
     const V = MBV.Vue3D;
     if (!V) return toast('Module de vue 3D absent.', 'error');
     const sel = $('#v3d-exag');
-    if (!sel.options.length) sel.innerHTML = V.EXAGERATIONS.map((x) => `<option value="${x}">× ${fmt(x, x % 1 ? 1 : 0)}</option>`).join('');
+    if (!sel.options.length) poser(sel, html`${V.EXAGERATIONS.map((x) => html`<option value="${x}">× ${fmt(x, x % 1 ? 1 : 0)}</option>`)}`);
     sel.value = String(v3d.exag);
     $('#v3d-courbure').checked = v3d.courbure;
     openModal('modal-3d');
@@ -7862,7 +7863,7 @@
       } catch (e) {
         v3d.rendu = null;
         v3d.message = 'Vue 3D indisponible : ce navigateur ou cette carte graphique ne permet pas WebGL (essayez Chrome, Edge ou Firefox à jour, accélération matérielle activée).';
-        $('#v3d-info').innerHTML = `<div class="v3d-erreur">${esc(v3d.message)}</div>`;
+        poser($('#v3d-info'), html`<div class="v3d-erreur">${v3d.message}</div>`);
         stat('vue3d');
         return;
       }
@@ -7941,11 +7942,11 @@
     v3d.mvp = mx.mvp;
     const boite = $('#v3d-etiquettes');
     const noms = v3d.scene && v3d.noms ? MBV.Vue3D.etiquettesEcran(v3d.scene.etiquettes, mx.mvp, W, H) : [];
-    boite.innerHTML = noms.map((e) => `<span style="left:${(e.x / dpr).toFixed(1)}px;top:${(e.y / dpr).toFixed(1)}px">${esc(e.texte)}</span>`).join('');
+    poser(boite, html`${noms.map((e) => html`<span style="left:${(e.x / dpr).toFixed(1)}px;top:${(e.y / dpr).toFixed(1)}px">${e.texte}</span>`)}`);
     $('#v3d-nord').style.transform = `rotate(${-v3d.camera.azimutDeg}deg)`;
     const m = v3d.maillage;
     const e = v3d.emprise;
-    $('#v3d-info').innerHTML = `<div>Zone de ${fmt(e.coteM / 1000, 1)} km × ${fmt(e.coteM / 1000, 1)} km · maille ${fmt(m.pasM, 0)} m · ${m.sansRelief ? `sol plat à ${fmt(m.plage.zMin, 0)} m` : `altitudes de ${fmt(m.plage.zMin, 0)} à ${fmt(m.plage.zMax, 0)} m`}${v3d.source ? ' (' + esc(v3d.source === 'Exercice' ? 'terrain d’exercice fictif' : v3d.source) + ')' : ''} · exagération × ${fmt(m.exageration, m.exageration % 1 ? 1 : 0)}${m.courbure ? ' · Terre courbe' : ''}</div>${v3d.message ? `<div class="v3d-alerte">${esc(v3d.message)}</div>` : ''}`;
+    poser($('#v3d-info'), html`<div>Zone de ${fmt(e.coteM / 1000, 1)} km × ${fmt(e.coteM / 1000, 1)} km · maille ${fmt(m.pasM, 0)} m · ${m.sansRelief ? `sol plat à ${fmt(m.plage.zMin, 0)} m` : `altitudes de ${fmt(m.plage.zMin, 0)} à ${fmt(m.plage.zMax, 0)} m`}${v3d.source ? ' (' + (v3d.source === 'Exercice' ? 'terrain d’exercice fictif' : v3d.source) + ')' : ''} · exagération × ${fmt(m.exageration, m.exageration % 1 ? 1 : 0)}${m.courbure ? ' · Terre courbe' : ''}</div>${v3d.message ? html`<div class="v3d-alerte">${v3d.message}</div>` : ''}`);
   }
   /** Premier geste (tourner, zoomer, déplacer) depuis l'ouverture de la vue : compté une fois. */
   function v3dGeste() {
@@ -8091,11 +8092,11 @@
       b.hidden = true;
       return null;
     }
-    const etat = c.statut ? `<div class="v3d-etat v3d-${c.statut}">${esc((MBV.Kml.LIBELLE_STATUT || {})[c.statut] || c.statut)}${c.etat ? ' · ' + esc(c.etat) : ''}</div>` : '';
-    const lignes = (c.infos || []).map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('');
-    const survoler = c.genre === 'liaison' ? `<button class="btn btn-xs" data-v3d="survoler">${v3d.survol ? 'Arrêter le survol' : 'Survoler le bond'}</button>` : '';
-    const ouvrir = c.id && c.genre !== 'pointage' ? `<button class="btn btn-xs" data-v3d="inspecteur">${c.genre === 'critique' ? 'Voir le profil' : 'Voir dans l’inspecteur'}</button>` : '';
-    b.innerHTML = `<div class="v3d-bulle-titre"><b>${esc(c.nom)}</b><button class="btn btn-icon btn-ghost" data-v3d="fermer" title="Fermer"><svg class="i"><use href="#ico-close"/></svg></button></div>${etat}<table>${lignes}</table><div class="inline"><button class="btn btn-xs" data-v3d="centrer">Centrer ici</button>${survoler}${ouvrir}</div>`;
+    const etat = c.statut ? html`<div class="v3d-etat v3d-${c.statut}">${((MBV.Kml.LIBELLE_STATUT || {})[c.statut] || c.statut)}${c.etat ? ' · ' + (c.etat) : ''}</div>` : '';
+    const lignes = (c.infos || []).map(([k, v]) => html`<tr><th>${(k)}</th><td>${(v)}</td></tr>`);
+    const survoler = c.genre === 'liaison' ? html`<button class="btn btn-xs" data-v3d="survoler">${v3d.survol ? 'Arrêter le survol' : 'Survoler le bond'}</button>` : '';
+    const ouvrir = c.id && c.genre !== 'pointage' ? html`<button class="btn btn-xs" data-v3d="inspecteur">${c.genre === 'critique' ? 'Voir le profil' : 'Voir dans l’inspecteur'}</button>` : '';
+    poser(b, html`<div class="v3d-bulle-titre"><b>${(c.nom)}</b><button class="btn btn-icon btn-ghost" data-v3d="fermer" title="Fermer"><svg class="i"><use href="#ico-close"/></svg></button></div>${etat}<table>${lignes}</table><div class="inline"><button class="btn btn-xs" data-v3d="centrer">Centrer ici</button>${survoler}${ouvrir}</div>`);
     b.hidden = false;
     stat('vue3d_clic');
     if (c.genre === 'critique') stat('vue3d_clic_critique');
@@ -8230,9 +8231,10 @@
   }
   function openDialog(title, bodyHtml, buttons) {
     $('#dialog-title').textContent = title;
-    $('#dialog-body').innerHTML = bodyHtml;
+    // Corps écrit par l'application : fragment html`…`, ou ancienne chaîne HTML (déjà échappée par l'appelant)
+    poser($('#dialog-body'), brut(bodyHtml));
     const foot = $('#dialog-foot');
-    foot.innerHTML = '';
+    poser(foot, '');
     for (const b of buttons) {
       const btn = document.createElement('button');
       btn.className = 'btn ' + (b.cls || '');
@@ -8283,24 +8285,27 @@
     $('#labs-title').textContent = tab === 'exam' ? 'Examen' : 'Activités pédagogiques';
     const nav = $('#labs-list');
     const det = $('#labs-detail');
-    const tabsHtml = `<div class="act-tabs">${tabs
+    const tabsHtml = html`<div class="act-tabs">${tabs
       .filter((t) => t.id !== 'exam')
-      .map((t) => `<button class="act-tab ${t.id === tab ? 'active' : ''}" data-acttab="${t.id}">${esc(t.label)} ${t.noCount ? (S.examActive && t.id === 'exam' ? '<span class="act-count exam-live">en cours</span>' : '') : `<span class="act-count">${t.list().length}</span>`}</button>`)
-      .join('')}</div>`;
+      .map((t) => html`<button class="act-tab ${t.id === tab ? 'active' : ''}" data-acttab="${t.id}">${(t.label)} ${t.noCount ? (S.examActive && t.id === 'exam' ? html`<span class="act-count exam-live">en cours</span>` : '') : html`<span class="act-count">${t.list().length}</span>`}</button>`)
+      }</div>`;
     if (!tabs.length) {
-      nav.innerHTML = '';
-      det.innerHTML = '<p>Aucune activité disponible : les fichiers <code>tutorials.js</code> et <code>labs.js</code> ne sont pas chargés.</p>';
+      poser(nav, '');
+      poser(det, html`<p>Aucune activité disponible : les fichiers <code>tutorials.js</code> et <code>labs.js</code> ne sont pas chargés.</p>`);
       openModal('modal-labs');
       return;
     }
     if (tab === 'exam' && MBV.Exam) {
-      nav.innerHTML = '<div id="exam-nav"></div>';
+      poser(nav, html`<div id="exam-nav"></div>`);
       MBV.Exam.render({ nav: $('#exam-nav'), detail: det, api: API });
       openModal('modal-labs');
       return;
     }
     if (tab === 'exo' && MBV.Exercises && typeof MBV.Exercises.render === 'function') {
-      nav.innerHTML = tabsHtml + '<div id="exo-nav"></div>';
+      poser(nav, [
+      tabsHtml,
+      html`<div id="exo-nav"></div>`,
+    ]);
       bindActTabs(nav);
       MBV.Exercises.render({ nav: $('#exo-nav'), detail: det, id, api: API });
       openModal('modal-labs');
@@ -8308,42 +8313,43 @@
     }
     const list = ACT_TABS.find((t) => t.id === tab).list();
     const cur = list.find((l) => l.id === id) || list[0];
-    nav.innerHTML =
-      tabsHtml +
+    poser(nav, [
+      tabsHtml,
       list
-        .map((l) => `<button class="nav-item ${l.id === cur.id ? 'active' : ''}" data-lab="${esc(l.id)}"><span class="nav-num">${esc(l.num)}</span>${esc(l.title)}<small>${esc(l.subtitle || '')}</small></button>`)
-        .join('');
-    if (tab === 'tp') nav.insertAdjacentHTML('beforeend', '<button class="btn btn-xs" id="lab-sheets-all" style="margin-top:8px;width:100%" title="Une fiche élève par TP, chacune sur une nouvelle page">📄 Imprimer toutes les fiches élèves</button>');
+        .map((l) => html`<button class="nav-item ${l.id === cur.id ? 'active' : ''}" data-lab="${(l.id)}"><span class="nav-num">${(l.num)}</span>${(l.title)}<small>${(l.subtitle || '')}</small></button>`)
+        ,
+    ]);
+    if (tab === 'tp') nav.insertAdjacentHTML('beforeend', html`<button class="btn btn-xs" id="lab-sheets-all" style="margin-top:8px;width:100%" title="Une fiche élève par TP, chacune sur une nouvelle page">📄 Imprimer toutes les fiches élèves</button>`);
     bindActTabs(nav);
     $$('[data-lab]', nav).forEach((b) => b.addEventListener('click', () => openLabs(b.dataset.lab, tab)));
     if ($('#lab-sheets-all')) $('#lab-sheets-all').addEventListener('click', () => printStudentSheets(labsList()));
     if (tab === 'ex') {
-      det.innerHTML = `<div class="lab-header"><div><div class="small-muted">Exemple ${esc(cur.num)} · réseau prêt à explorer, sans consignes</div><h3>${esc(cur.title)}</h3><div class="lab-tags">${(cur.tags || []).map((t) => `<span class="tag ${t}">${esc(t.toUpperCase())}</span>`).join('')}</div></div><div class="btn-row" style="margin:0"><button class="btn btn-accent" id="ex-load">Charger l’exemple</button></div></div>
-        <p class="small-muted">${esc(cur.subtitle || '')}</p><div class="doc">${cur.desc || ''}</div>
-        <div class="tip">L’exemple remplace la topologie du canevas : sauvegardez d’abord votre travail. Vous pouvez ensuite le modifier librement et l’enregistrer sous un autre nom.</div>`;
+      poser(det, html`<div class="lab-header"><div><div class="small-muted">Exemple ${(cur.num)} · réseau prêt à explorer, sans consignes</div><h3>${(cur.title)}</h3><div class="lab-tags">${(cur.tags || []).map((t) => html`<span class="tag ${t}">${(t.toUpperCase())}</span>`)}</div></div><div class="btn-row" style="margin:0"><button class="btn btn-accent" id="ex-load">Charger l’exemple</button></div></div>
+        <p class="small-muted">${(cur.subtitle || '')}</p><div class="doc">${brut(cur.desc || '')}</div>
+        <div class="tip">L’exemple remplace la topologie du canevas : sauvegardez d’abord votre travail. Vous pouvez ensuite le modifier librement et l’enregistrer sous un autre nom.</div>`);
       $('#ex-load').addEventListener('click', () => startExample(cur.id));
       openModal('modal-labs');
       return;
     }
     if (tab === 'tuto') {
-      det.innerHTML = `<div class="lab-header"><div><div class="small-muted">Tutoriel ${esc(cur.num)} · durée ${esc(cur.duration || '15 min')} · ${cur.steps.length} étapes</div><h3>${esc(cur.title)}</h3><div class="lab-tags">${(cur.tags || []).map((t) => `<span class="tag ${t}">${esc(t.toUpperCase())}</span>`).join('')}</div></div><div class="btn-row" style="margin:0"><button class="btn btn-accent" id="lab-start">▶ Démarrer le tutoriel</button></div></div>
-        ${cur.context ? `<div class="doc">${cur.context}</div>` : ''}
-        ${cur.objectives ? `<h4>Vous allez apprendre à</h4><ul>${cur.objectives.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>` : ''}
-        <h4>Étapes</h4><ol class="lab-steps">${cur.steps.map((st) => `<li><b>${esc(st.title)}</b><div class="doc" style="font-size:13px">${st.html || ''}</div></li>`).join('')}</ol>
-        <div class="tip">Chaque geste est vérifié automatiquement dans le panneau de consignes : le bouton « Étape suivante » s’illumine quand l’étape est réussie.</div>`;
+      poser(det, html`<div class="lab-header"><div><div class="small-muted">Tutoriel ${(cur.num)} · durée ${(cur.duration || '15 min')} · ${cur.steps.length} étapes</div><h3>${(cur.title)}</h3><div class="lab-tags">${(cur.tags || []).map((t) => html`<span class="tag ${t}">${(t.toUpperCase())}</span>`)}</div></div><div class="btn-row" style="margin:0"><button class="btn btn-accent" id="lab-start">▶ Démarrer le tutoriel</button></div></div>
+        ${cur.context ? html`<div class="doc">${brut(cur.context)}</div>` : ''}
+        ${cur.objectives ? html`<h4>Vous allez apprendre à</h4><ul>${cur.objectives.map((o) => html`<li>${(o)}</li>`)}</ul>` : ''}
+        <h4>Étapes</h4><ol class="lab-steps">${cur.steps.map((st) => html`<li><b>${(st.title)}</b><div class="doc" style="font-size:13px">${brut(st.html || '')}</div></li>`)}</ol>
+        <div class="tip">Chaque geste est vérifié automatiquement dans le panneau de consignes : le bouton « Étape suivante » s’illumine quand l’étape est réussie.</div>`);
       $('#lab-start').addEventListener('click', () => startLab(cur.id));
       openModal('modal-labs');
       return;
     }
     let solBtn = '';
     
-    det.innerHTML = `<div class="lab-header"><div><div class="small-muted">${esc(cur.num)} · durée ${esc(cur.duration || '2 h')} · niveau ${esc(cur.level || 'Bac Pro')}</div><h3>${esc(cur.title)}</h3><div class="lab-tags">${(cur.tags || []).map((t) => `<span class="tag ${t}">${esc(t.toUpperCase())}</span>`).join('')}</div></div><div class="btn-row" style="margin:0"><button class="btn btn-accent" id="lab-start">Charger la topologie du TP</button>${solBtn}${hasAnswerKeys() ? `<button class="btn ${S.teacher ? 'btn-teacher-on' : ''}" id="lab-teacher" title="Afficher / masquer le corrigé (réservé à l’enseignant)">${S.teacher ? '🔓 Masquer le corrigé' : '🔒 Corrigé enseignant'}</button>` : ''}<button class="btn" id="lab-sheet" title="Fiche à distribuer aux élèves : en-tête nominatif, relevés de mesures, questions avec lignes de réponse (jamais de corrigé)">📄 Fiche élève</button><button class="btn" id="lab-print" title="Imprimer cette page${S.teacher ? ' avec le corrigé' : ''}">🖨 Imprimer</button></div></div>
-      ${S.teacher ? '<div class="teacher-banner">Mode enseignant : le corrigé est affiché sous chaque question. Pensez à le masquer avant de laisser le poste aux élèves.</div>' : ''}
-      ${cur.context ? `<h4>Contexte</h4><div class="doc">${cur.context}</div>` : ''}
-      ${cur.objectives ? `<h4>Objectifs</h4><ul>${cur.objectives.map((o) => `<li>${esc(o)}</li>`).join('')}</ul>` : ''}
-      <h4>Déroulement pas à pas</h4><ol class="lab-steps">${cur.steps.map((st) => `<li><b>${esc(st.title)}</b><div class="doc" style="font-size:13px">${st.html || ''}</div>${st.question ? `<div class="question">❓ ${st.question}</div>` : ''}${S.teacher && st.answer ? `<div class="answer"><div class="answer-title">✔ Corrigé</div>${st.answer}</div>` : ''}</li>`).join('')}</ol>
-      ${cur.conclusion ? `<h4>Synthèse</h4><div class="doc">${cur.conclusion}</div>` : ''}
-      ${S.teacher && cur.answerKey ? `<h4>Corrigé — fiche de synthèse attendue</h4><div class="answer">${cur.answerKey}</div>` : ''}`;
+    poser(det, html`<div class="lab-header"><div><div class="small-muted">${(cur.num)} · durée ${(cur.duration || '2 h')} · niveau ${(cur.level || 'Bac Pro')}</div><h3>${(cur.title)}</h3><div class="lab-tags">${(cur.tags || []).map((t) => html`<span class="tag ${t}">${(t.toUpperCase())}</span>`)}</div></div><div class="btn-row" style="margin:0"><button class="btn btn-accent" id="lab-start">Charger la topologie du TP</button>${solBtn}${hasAnswerKeys() ? html`<button class="btn ${S.teacher ? 'btn-teacher-on' : ''}" id="lab-teacher" title="Afficher / masquer le corrigé (réservé à l’enseignant)">${S.teacher ? '🔓 Masquer le corrigé' : '🔒 Corrigé enseignant'}</button>` : ''}<button class="btn" id="lab-sheet" title="Fiche à distribuer aux élèves : en-tête nominatif, relevés de mesures, questions avec lignes de réponse (jamais de corrigé)">📄 Fiche élève</button><button class="btn" id="lab-print" title="Imprimer cette page${S.teacher ? ' avec le corrigé' : ''}">🖨 Imprimer</button></div></div>
+      ${S.teacher ? html`<div class="teacher-banner">Mode enseignant : le corrigé est affiché sous chaque question. Pensez à le masquer avant de laisser le poste aux élèves.</div>` : ''}
+      ${cur.context ? html`<h4>Contexte</h4><div class="doc">${brut(cur.context)}</div>` : ''}
+      ${cur.objectives ? html`<h4>Objectifs</h4><ul>${cur.objectives.map((o) => html`<li>${(o)}</li>`)}</ul>` : ''}
+      <h4>Déroulement pas à pas</h4><ol class="lab-steps">${cur.steps.map((st) => html`<li><b>${(st.title)}</b><div class="doc" style="font-size:13px">${brut(st.html || '')}</div>${st.question ? html`<div class="question">❓ ${brut(st.question)}</div>` : ''}${S.teacher && st.answer ? html`<div class="answer"><div class="answer-title">✔ Corrigé</div>${brut(st.answer)}</div>` : ''}</li>`)}</ol>
+      ${cur.conclusion ? html`<h4>Synthèse</h4><div class="doc">${brut(cur.conclusion)}</div>` : ''}
+      ${S.teacher && cur.answerKey ? html`<h4>Corrigé — fiche de synthèse attendue</h4><div class="answer">${brut(cur.answerKey)}</div>` : ''}`);
     $('#lab-start').addEventListener('click', () => startLab(cur.id));
     
     $('#lab-print').addEventListener('click', () => window.print());
@@ -8387,11 +8393,11 @@
       area.id = 'print-sheets';
       document.body.appendChild(area);
     }
-    area.innerHTML = labs.map(studentSheetHtml).join('');
+    poser(area, brut(labs.map(studentSheetHtml).join('')));
     document.body.classList.add('printing-sheets');
     const done = () => {
       document.body.classList.remove('printing-sheets');
-      area.innerHTML = '';
+      poser(area, '');
       window.removeEventListener('afterprint', done);
     };
     window.addEventListener('afterprint', done);
@@ -8470,12 +8476,12 @@
     $('#coach-progress').textContent = `Étape ${S.labStep + 1} / ${lab.steps.length}`;
     $('#coach-prev').disabled = S.labStep === 0;
     $('#coach-next').textContent = S.labStep === lab.steps.length - 1 ? 'Terminer ✔' : 'Étape suivante ▶';
-    let h = `<h4>${esc(step.title)}</h4>${step.html || ''}`;
-    if (step.question) h += `<div class="question">❓ ${step.question}</div>`;
-    if (S.teacher && step.answer) h += `<div class="answer"><div class="answer-title">✔ Corrigé (enseignant)</div>${step.answer}</div>`;
+    const h = [html`<h4>${step.title}</h4>${brut(step.html || '')}`];
+    if (step.question) h.push(html`<div class="question">❓ ${brut(step.question)}</div>`);
+    if (S.teacher && step.answer) h.push(html`<div class="answer"><div class="answer-title">✔ Corrigé (enseignant)</div>${brut(step.answer)}</div>`);
     if (S.examActive) {
       $('#coach-next').classList.remove('ready');
-      h += '<div class="check ko">Examen en cours : la vérification automatique est masquée. Vos résultats seront évalués à la remise de la copie.</div>';
+      h.push(html`<div class="check ko">Examen en cours : la vérification automatique est masquée. Vos résultats seront évalués à la remise de la copie.</div>`);
     } else if (typeof step.check === 'function') {
       let res;
       try {
@@ -8484,10 +8490,10 @@
         res = { ok: false, msg: 'Vérification impossible : ' + err.message };
       }
       if (typeof res === 'boolean') res = { ok: res, msg: res ? 'Objectif atteint.' : 'Objectif non atteint pour le moment.' };
-      h += `<div class="check ${res.ok ? 'ok' : 'ko'}">${res.ok ? '✔' : '…'} ${esc(res.msg || '')}</div>`;
+      h.push(html`<div class="check ${res.ok ? 'ok' : 'ko'}">${res.ok ? '✔' : '…'} ${res.msg || ''}</div>`);
       $('#coach-next').classList.toggle('ready', !!res.ok);
     } else $('#coach-next').classList.remove('ready');
-    $('#coach-body').innerHTML = h;
+    poser($('#coach-body'), h);
   }
   function evaluateLab() {
     // Examen : les étapes atteintes sont enregistrées en silence (acquises définitivement)
@@ -8564,15 +8570,15 @@
     const nav = $('#docs-toc');
     const content = $('#docs-content');
     if (!chapters.length) {
-      nav.innerHTML = '';
-      content.innerHTML = '<p>La documentation n’est pas chargée (fichiers <code>labs.js</code> / <code>docs.js</code> absents).</p>';
+      poser(nav, '');
+      poser(content, html`<p>La documentation n’est pas chargée (fichiers <code>labs.js</code> / <code>docs.js</code> absents).</p>`);
       openModal('modal-docs');
       return;
     }
     const cur = chapters.find((c) => c.id === chapterId) || chapters.find((c) => c.id === docState.chap) || chapters[0];
     docState.chap = cur.id;
     renderDocsNav();
-    content.innerHTML = `<div class="small-muted doc-group">${esc(cur.group || '')}</div><h2>${esc(cur.title)}</h2>${cur.intro || ''}` + (cur.sections || []).map((s) => `<section id="doc-${esc(s.id)}"><h3>${esc(s.title)}</h3>${s.html}</section>`).join('');
+    poser(content, html`<div class="small-muted doc-group">${cur.group || ''}</div><h2>${cur.title}</h2>${brut(cur.intro || '')}${(cur.sections || []).map((s) => html`<section id="doc-${s.id}"><h3>${s.title}</h3>${brut(s.html)}</section>`)}`);
     content.scrollTop = 0;
     $$('a[data-doc]', content).forEach((x) =>
       x.addEventListener('click', (e) => {
@@ -8674,21 +8680,19 @@
       if (!e) groups.push((e = { g, items: [] }));
       e.items.push(c);
     }
-    nav.innerHTML = groups.length
+    poser(nav, groups.length
       ? groups
           .map(
             (e) =>
-              `<div class="nav-group">${esc(e.g)}</div>` +
-              e.items
+              html`<div class="nav-group">${e.g}</div>${e.items
                 .map((c) => {
                   const active = c.id === docState.chap;
                   const secs = (c.sections || []).filter((s) => !q || docNorm(s.title + ' ' + s.html.replace(/<[^>]+>/g, ' ')).includes(q));
-                  return `<button class="nav-item ${active ? 'active' : ''}" data-chap="${esc(c.id)}">${esc(c.title)}</button>` + (active || q ? secs.map((s) => `<button class="nav-item nav-sub" data-chap="${esc(c.id)}" data-sec="${esc(s.id)}">${esc(s.title)}</button>`).join('') : '');
-                })
-                .join('')
+                  return html`<button class="nav-item ${active ? 'active' : ''}" data-chap="${(c.id)}">${(c.title)}</button>${active || q ? secs.map((s) => html`<button class="nav-item nav-sub" data-chap="${(c.id)}" data-sec="${(s.id)}">${(s.title)}</button>`) : ''}`;
+                })}`
           )
-          .join('')
-      : '<p class="small-muted">Aucun résultat.</p>';
+          
+      : html`<p class="small-muted">Aucun résultat.</p>`);
     $$('[data-chap]', nav).forEach((b) =>
       b.addEventListener('click', () => {
         if (b.dataset.sec && b.dataset.chap === docState.chap) {
@@ -9077,7 +9081,7 @@
     $$('.itab').forEach((t) => t.addEventListener('click', () => activateInspectorTab(t.dataset.itab)));
     $('#btn-console-clear').addEventListener('click', () => {
       const active = $('.ctab.active').dataset.ctab;
-      if (active === 'log') $('#log-list').innerHTML = '';
+      if (active === 'log') poser($('#log-list'), '');
       if (active === 'term') $('#terminal').textContent = '';
     });
     $('#btn-console-toggle').addEventListener('click', () => {

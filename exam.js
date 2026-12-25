@@ -47,7 +47,7 @@
 
   const MBV = (root.MBV = root.MBV || {});
   const fmt = (v, d = 2) => (MBV.Util ? MBV.Util.fmt(v, d) : String(Math.round(v * 100) / 100));
-  const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const { html, brut, joindre, poser } = MBV.Html; // gabarit sûr (copies et sujets reçus : toujours échappés)
   const LS_EXAM = 'mbv-examen-en-cours-v1';
   const LS_GRADES = 'mbv-examen-notes-v1';
   const SUJET_FORMAT = 'mbv-exam-sujet';
@@ -201,9 +201,9 @@
     const teacher = ctx.api.hasAnswerKeys();
     const items = [['home', exam ? '⏱ Mon examen en cours' : '🎓 Passer un examen', exam ? 'Reprendre la composition' : 'Charger un sujet et composer']];
     
-    ctx.nav.innerHTML = items
-      .map(([v, t, sub]) => `<button class="nav-item ${(view === v || (exam && v === 'home')) ? 'active' : ''}" data-examview="${v}">${esc(t)}<small>${esc(sub)}</small></button>`)
-      .join('');
+    poser(ctx.nav, items
+      .map(([v, t, sub]) => html`<button class="nav-item ${(view === v || (exam && v === 'home')) ? 'active' : ''}" data-examview="${v}">${(t)}<small>${(sub)}</small></button>`)
+      );
     ctx.nav.querySelectorAll('[data-examview]').forEach((b) =>
       b.addEventListener('click', () => {
         view = b.dataset.examview;
@@ -218,21 +218,21 @@
   function renderHome() {
     const teacher = ctx.api.hasAnswerKeys();
     const s = pendingSujet;
-    let h = `<div class="lab-header"><div><div class="small-muted">Mode examen</div><h3>Passer un examen</h3></div></div>
+    const h = [html`<div class="lab-header"><div><div class="small-muted">Mode examen</div><h3>Passer un examen</h3></div></div>
       <ol class="exam-howto"><li>Chargez le fichier <b>sujet</b> fourni par votre professeur (clé USB, dossier partagé…) : ci-dessous, ou bouton <b>Ouvrir</b> de la barre supérieure.</li><li>Indiquez votre nom, votre prénom et votre classe, puis cliquez sur <b>Commencer</b> : le chronomètre démarre.</li><li>Pendant l’examen, les corrections, les indices et les vérifications automatiques sont masqués. Les <b>consignes</b> restent accessibles dans la barre supérieure.</li><li>À la fin, cliquez sur <b>Rendre ma copie</b> (barre supérieure, ou <kbd>Ctrl</kbd>+<kbd>S</kbd>) : un fichier <code>copie-NOM-PRENOM.json</code> est enregistré. Remettez-le à votre professeur.</li></ol>
       <div class="exam-box">
         <div class="field"><label>Fichier sujet</label><input type="file" id="ex-sujet-file" accept=".json,application/json"></div>
-        ${s ? `<div class="verdict ok">Sujet chargé : <b>${esc(s.title)}</b> — durée ${esc(s.durationMin)} min · ${s.exercises.length} exercice(s) · ${s.tps.length} TP${s.pratique ? ' · dépannage pratique' : ''} · documentation ${s.docAllowed ? 'autorisée' : '<b>non autorisée</b>'}</div>` : ''}
-        ${s && s.nominatif ? `<div class="verdict warn" id="ex-nominatif">Sujet nominatif : <b>${esc(s.nominatif.nom)} ${esc(s.nominatif.prenom)}</b>${s.nominatif.classe ? ' (' + esc(s.nominatif.classe) + ')' : ''}. Si ce n’est pas votre nom, signalez-le au professeur.</div>` : ''}
+        ${s ? html`<div class="verdict ok">Sujet chargé : <b>${(s.title)}</b> — durée ${(s.durationMin)} min · ${s.exercises.length} exercice(s) · ${s.tps.length} TP${s.pratique ? ' · dépannage pratique' : ''} · documentation ${s.docAllowed ? 'autorisée' : html`<b>non autorisée</b>`}</div>` : ''}
+        ${s && s.nominatif ? html`<div class="verdict warn" id="ex-nominatif">Sujet nominatif : <b>${(s.nominatif.nom)} ${(s.nominatif.prenom)}</b>${s.nominatif.classe ? ' (' + (s.nominatif.classe) + ')' : ''}. Si ce n’est pas votre nom, signalez-le au professeur.</div>` : ''}
         ${s && s.consignes ? consignesHtml(s) : ''}
-        <div class="field"><label>Nom</label><input type="text" id="ex-nom" autocomplete="off" value="${s && s.nominatif ? esc(s.nominatif.nom) : ''}" ${s && s.nominatif ? 'readonly' : ''}></div>
-        <div class="field"><label>Prénom</label><input type="text" id="ex-prenom" autocomplete="off" value="${s && s.nominatif ? esc(s.nominatif.prenom) : ''}" ${s && s.nominatif ? 'readonly' : ''}></div>
-        <div class="field"><label>Classe</label><input type="text" id="ex-classe" autocomplete="off" value="${s && s.nominatif && s.nominatif.classe ? esc(s.nominatif.classe) : ''}"></div>
+        <div class="field"><label>Nom</label><input type="text" id="ex-nom" autocomplete="off" value="${s && s.nominatif ? (s.nominatif.nom) : ''}" ${s && s.nominatif ? 'readonly' : ''}></div>
+        <div class="field"><label>Prénom</label><input type="text" id="ex-prenom" autocomplete="off" value="${s && s.nominatif ? (s.nominatif.prenom) : ''}" ${s && s.nominatif ? 'readonly' : ''}></div>
+        <div class="field"><label>Classe</label><input type="text" id="ex-classe" autocomplete="off" value="${s && s.nominatif && s.nominatif.classe ? (s.nominatif.classe) : ''}"></div>
         <div class="btn-row"><button class="btn btn-accent" id="ex-start" ${s ? '' : 'disabled'}>▶ Commencer l’examen</button></div>
         <div id="ex-home-msg"></div>
-      </div>`;
+      </div>`];
     
-    ctx.detail.innerHTML = h;
+    poser(ctx.detail, joindre(h));
     const msg = ctx.detail.querySelector('#ex-home-msg');
     ctx.detail.querySelector('#ex-sujet-file').addEventListener('change', async (e) => {
       const f = e.target.files[0];
@@ -244,7 +244,7 @@
         pendingSujet = j;
         render(ctx);
       } catch (err) {
-        msg.innerHTML = `<div class="verdict err">Sujet refusé : ${esc(err.message)}</div>`;
+        poser(msg, html`<div class="verdict err">Sujet refusé : ${(err.message)}</div>`);
       }
     });
     ctx.detail.querySelector('#ex-start').addEventListener('click', () => {
@@ -252,7 +252,7 @@
       const prenom = ctx.detail.querySelector('#ex-prenom').value.trim();
       const classe = ctx.detail.querySelector('#ex-classe').value.trim();
       if (!nom || !prenom || !classe) {
-        msg.innerHTML = '<div class="verdict warn">Indiquez votre nom, votre prénom et votre classe.</div>';
+        poser(msg, html`<div class="verdict warn">Indiquez votre nom, votre prénom et votre classe.</div>`);
         return;
       }
       if (!root.confirm(`Commencer l’examen « ${pendingSujet.title} » (${pendingSujet.durationMin} min) ? Le chronomètre démarre immédiatement.`)) return;
@@ -319,13 +319,13 @@
       const last = bar.lastElementChild;
       bar.insertBefore(b, last);
     }
-    b.innerHTML = `<span>🎓 ${esc(exam.student.prenom)} ${esc(exam.student.nom)}</span><span class="exam-clock">—</span><button class="btn btn-xs" id="exam-banner-consignes" title="Consignes de l’épreuve">📋 Consignes</button><button class="btn btn-xs" id="exam-banner-open" title="Exercices, TP et dépannage de l’épreuve">Ma copie</button><button class="btn btn-xs btn-danger" id="exam-banner-submit" title="Terminer l’épreuve et rendre la copie (Ctrl+S)">📤 Rendre ma copie</button>`;
+    poser(b, html`<span>🎓 ${(exam.student.prenom)} ${(exam.student.nom)}</span><span class="exam-clock">—</span><button class="btn btn-xs" id="exam-banner-consignes" title="Consignes de l’épreuve">📋 Consignes</button><button class="btn btn-xs" id="exam-banner-open" title="Exercices, TP et dépannage de l’épreuve">Ma copie</button><button class="btn btn-xs btn-danger" id="exam-banner-submit" title="Terminer l’épreuve et rendre la copie (Ctrl+S)">📤 Rendre ma copie</button>`);
     b.querySelector('#exam-banner-open').addEventListener('click', () => ctx.api.openLabs(undefined, 'exam'));
     b.querySelector('#exam-banner-consignes').addEventListener('click', showConsignes);
     b.querySelector('#exam-banner-submit').addEventListener('click', submitAsk);
   }
   function consignesHtml(s) {
-    return `<div class="exam-consignes"><b>📋 Consignes</b><div>${esc(s.consignes).replace(/\n/g, '<br>')}</div></div>`;
+    return html`<div class="exam-consignes"><b>📋 Consignes</b><div>${joindre(String(s.consignes).split('\n'), '<br>')}</div></div>`;
   }
   /** Fenêtre « Consignes » (barre supérieure pendant l'épreuve). */
   function showConsignes() {
@@ -333,9 +333,9 @@
     const s = exam.sujet;
     ctx.api.dialog(
       'Consignes — ' + s.title,
-      `<p><b>${esc(exam.student.prenom)} ${esc(exam.student.nom)}</b> (${esc(exam.student.classe)}) · durée ${esc(s.durationMin)} min · temps restant <b class="exam-clock">${clock(remaining())}</b></p>
-      <p>${s.exercises.length} exercice(s) · ${s.tps.length} TP${s.pratique ? ' · dépannage pratique (réseau verrouillé : seuls les réglages, les mesures et les interventions sont permis)' : ''} · documentation ${s.docAllowed ? 'autorisée' : '<b>non autorisée</b>'}.</p>
-      ${s.consignes ? consignesHtml(s) : '<p class="small-muted">Pas de consigne particulière.</p>'}
+      html`<p><b>${(exam.student.prenom)} ${(exam.student.nom)}</b> (${(exam.student.classe)}) · durée ${(s.durationMin)} min · temps restant <b class="exam-clock">${clock(remaining())}</b></p>
+      <p>${s.exercises.length} exercice(s) · ${s.tps.length} TP${s.pratique ? ' · dépannage pratique (réseau verrouillé : seuls les réglages, les mesures et les interventions sont permis)' : ''} · documentation ${s.docAllowed ? 'autorisée' : html`<b>non autorisée</b>`}.</p>
+      ${s.consignes ? consignesHtml(s) : html`<p class="small-muted">Pas de consigne particulière.</p>`}
       <p class="small-muted">Pour terminer : <b>Rendre ma copie</b> dans la barre supérieure, ou <kbd>Ctrl</kbd>+<kbd>S</kbd>. À la fin du temps, la copie est rendue automatiquement.</p>`
     );
   }
@@ -455,27 +455,27 @@
   function renderExam() {
     const s = exam.sujet;
     const idx = exoIndex();
-    let h = `<div class="lab-header"><div><div class="small-muted">Examen en cours · ${esc(exam.student.prenom)} ${esc(exam.student.nom)} · ${esc(exam.student.classe)} · commencé à ${hhmm(exam.startedAt)}</div><h3>${esc(s.title)}</h3></div><div class="exam-timer">⏱ <span class="exam-clock">—</span></div></div>
-      <div class="note">Les corrections, indices et vérifications automatiques sont masqués. Vos réponses sont enregistrées automatiquement sur ce poste (même en cas de rechargement de la page). Pour terminer : <b>Rendre ma copie</b> (barre supérieure ou <kbd>Ctrl</kbd>+<kbd>S</kbd>).</div>${s.nominatif ? `<div class="small-muted">Sujet nominatif : ${esc(s.nominatif.nom)} ${esc(s.nominatif.prenom)}</div>` : ''}${s.consignes ? consignesHtml(s) : ''}`;
+    const h = [html`<div class="lab-header"><div><div class="small-muted">Examen en cours · ${(exam.student.prenom)} ${(exam.student.nom)} · ${(exam.student.classe)} · commencé à ${hhmm(exam.startedAt)}</div><h3>${(s.title)}</h3></div><div class="exam-timer">⏱ <span class="exam-clock">—</span></div></div>
+      <div class="note">Les corrections, indices et vérifications automatiques sont masqués. Vos réponses sont enregistrées automatiquement sur ce poste (même en cas de rechargement de la page). Pour terminer : <b>Rendre ma copie</b> (barre supérieure ou <kbd>Ctrl</kbd>+<kbd>S</kbd>).</div>${s.nominatif ? html`<div class="small-muted">Sujet nominatif : ${(s.nominatif.nom)} ${(s.nominatif.prenom)}</div>` : ''}${s.consignes ? consignesHtml(s) : ''}`];
     if (s.exercises.length) {
-      h += '<h4>Exercices</h4>';
+      h.push(html`<h4>Exercices</h4>`);
       s.exercises.forEach((it, n) => {
         const d = idx[it.id];
         if (!d) {
-          h += `<div class="exo-card"><b>Exercice ${it.id} introuvable dans cette version du simulateur.</b></div>`;
+          h.push(html`<div class="exo-card"><b>Exercice ${it.id} introuvable dans cette version du simulateur.</b></div>`);
           return;
         }
         const vals = exam.exercises[it.id] || [];
         const tot = it.points.reduce((a, b) => a + b, 0);
-        h += `<div class="exo-card"><div class="exo-head"><span class="exo-num">Ex. ${n + 1}</span><b>${esc(d.exo.title)}</b><span class="small-muted">${fmt(tot, tot % 1 ? 1 : 0)} pt${tot > 1 ? 's' : ''}</span></div>
-          <div class="doc exo-statement">${d.exo.statement}</div>
+        h.push(html`<div class="exo-card"><div class="exo-head"><span class="exo-num">Ex. ${n + 1}</span><b>${(d.exo.title)}</b><span class="small-muted">${fmt(tot, tot % 1 ? 1 : 0)} pt${tot > 1 ? 's' : ''}</span></div>
+          <div class="doc exo-statement">${brut(d.exo.statement)}</div>
           <div class="exo-fields">${d.exo.fields
-            .map((fd, i) => `<label class="exo-field"><span>${esc(fd.label)}</span><input type="text" inputmode="decimal" data-exo="${it.id}" data-i="${i}" value="${esc(vals[i] !== undefined ? vals[i] : '')}" autocomplete="off"><em>${esc(fd.unit)}</em></label>`)
-            .join('')}</div></div>`;
+            .map((fd, i) => html`<label class="exo-field"><span>${(fd.label)}</span><input type="text" inputmode="decimal" data-exo="${it.id}" data-i="${i}" value="${(vals[i] !== undefined ? vals[i] : '')}" autocomplete="off"><em>${(fd.unit)}</em></label>`)
+            }</div></div>`);
       });
     }
     if (s.tps.length) {
-      h += '<h4>Travaux pratiques</h4>';
+      h.push(html`<h4>Travaux pratiques</h4>`);
       for (const t of s.tps) {
         const lab = labById(t.id);
         if (!lab) continue;
@@ -483,15 +483,15 @@
         const cur = ctx.api.currentLabId() === t.id;
         const auto = t.steps.reduce((a, b) => a + b, 0);
         const qs = lab.steps.map((stp, i) => ({ stp, i, pts: t.questions[i] || 0 })).filter((q) => q.stp.question && q.pts > 0);
-        h += `<div class="exo-card"><div class="exo-head"><span class="exo-num">${esc(lab.num)}</span><b>${esc(lab.title)}</b><span class="small-muted">${cur ? '● ouvert dans le simulateur' : st.evaluatedAt ? 'travail enregistré à ' + hhmm(st.evaluatedAt) : 'pas encore commencé'}</span></div>
-          <p class="small-muted">${esc(lab.subtitle || '')} — réalisation dans le simulateur : ${fmt(auto, auto % 1 ? 1 : 0)} pt(s) ; chaque étape est acquise dès que son objectif est atteint.</p>
+        h.push(html`<div class="exo-card"><div class="exo-head"><span class="exo-num">${(lab.num)}</span><b>${(lab.title)}</b><span class="small-muted">${cur ? '● ouvert dans le simulateur' : st.evaluatedAt ? 'travail enregistré à ' + hhmm(st.evaluatedAt) : 'pas encore commencé'}</span></div>
+          <p class="small-muted">${(lab.subtitle || '')} — réalisation dans le simulateur : ${fmt(auto, auto % 1 ? 1 : 0)} pt(s) ; chaque étape est acquise dès que son objectif est atteint.</p>
           <div class="btn-row"><button class="btn btn-xs btn-accent" data-opentp="${t.id}">${cur ? '↺ Revenir au simulateur' : st.topology ? '▶ Reprendre ce TP' : '▶ Ouvrir ce TP dans le simulateur'}</button></div>
           ${qs
             .map(
               (q) =>
-                `<div class="exam-q"><div class="question">❓ <b>Étape ${q.i + 1} — ${esc(q.stp.title)}</b> (${fmt(q.pts, q.pts % 1 ? 1 : 0)} pt${q.pts > 1 ? 's' : ''})<br>${q.stp.question}</div><textarea rows="4" data-tpq="${t.id}" data-i="${q.i}" placeholder="Votre réponse…">${esc(st.questions[q.i] || '')}</textarea></div>`
+                html`<div class="exam-q"><div class="question">❓ <b>Étape ${q.i + 1} — ${(q.stp.title)}</b> (${fmt(q.pts, q.pts % 1 ? 1 : 0)} pt${q.pts > 1 ? 's' : ''})<br>${brut(q.stp.question)}</div><textarea rows="4" data-tpq="${t.id}" data-i="${q.i}" placeholder="Votre réponse…">${(st.questions[q.i] || '')}</textarea></div>`
             )
-            .join('')}</div>`;
+            }</div>`);
       }
     }
     if (s.pratique && exam.pratique) {
@@ -500,13 +500,13 @@
       const nm = j.filter((x) => x.kind === 'mesure' || x.kind === 'ping').length;
       const ni = j.filter((x) => x.kind === 'intervention').length;
       const tot = pratiqueMax(s.pratique);
-      h += `<h4>Dépannage pratique</h4><div class="exo-card"><div class="exo-head"><span class="exo-num">Dépannage</span><b>${esc(s.pratique.title || 'Réseau à dépanner')}</b><span class="small-muted">${p.active ? '● ouvert dans le simulateur' : p.opened ? 'commencé' : 'non commencé'} · ${fmt(tot, tot % 1 ? 1 : 0)} pts</span></div>
+      h.push(html`<h4>Dépannage pratique</h4><div class="exo-card"><div class="exo-head"><span class="exo-num">Dépannage</span><b>${(s.pratique.title || 'Réseau à dépanner')}</b><span class="small-muted">${p.active ? '● ouvert dans le simulateur' : p.opened ? 'commencé' : 'non commencé'} · ${fmt(tot, tot % 1 ? 1 : 0)} pts</span></div>
         <p class="small-muted">Le réseau du sujet présente des <b>pannes cachées</b>. En mode <b>Dépannage</b> : mesurez (bilans, voyants, ping), localisez, puis intervenez (inspecteur) ou corrigez les réglages. La topologie est verrouillée. Notation : pannes réparées, services rétablis, méthode (une mesure avant chaque intervention) ; chaque intervention inutile retire des points.</p>
         <p class="small-muted">Votre journal : ${nm} mesure(s), ${ni} intervention(s).</p>
-        <div class="btn-row"><button class="btn btn-xs btn-accent" id="ex-pratique">${p.active ? '↺ Revenir au réseau' : p.opened ? '▶ Reprendre le dépannage' : '▶ Commencer le dépannage'}</button></div></div>`;
+        <div class="btn-row"><button class="btn btn-xs btn-accent" id="ex-pratique">${p.active ? '↺ Revenir au réseau' : p.opened ? '▶ Reprendre le dépannage' : '▶ Commencer le dépannage'}</button></div></div>`);
     }
-    h += `<div class="btn-row exam-submit"><button class="btn" id="ex-capture">💾 Enregistrer le TP en cours</button><button class="btn btn-danger" id="ex-submit">📤 Rendre ma copie</button></div>`;
-    ctx.detail.innerHTML = h;
+    h.push(html`<div class="btn-row exam-submit"><button class="btn" id="ex-capture">💾 Enregistrer le TP en cours</button><button class="btn btn-danger" id="ex-submit">📤 Rendre ma copie</button></div>`);
+    poser(ctx.detail, joindre(h));
     tick();
     ctx.detail.querySelectorAll('input[data-exo]').forEach((inp) =>
       inp.addEventListener('input', () => {
@@ -586,11 +586,11 @@
   function renderDone() {
     const c = lastCopie;
     const name = `copie-${slug(c.student.nom)}-${slug(c.student.prenom)}.json`;
-    ctx.detail.innerHTML = `<div class="lab-header"><div><div class="small-muted">Examen terminé</div><h3>Copie rendue ✔</h3></div></div>
-      <div class="verdict ok">${esc(c.student.prenom)} ${esc(c.student.nom)} (${esc(c.student.classe)}) — « ${esc(c.sujet.title)} » — rendue à ${hhmm(c.submittedAt)}${c.autoSubmitted ? ' (temps écoulé)' : ''}.</div>
-      <p>Le fichier <code>${esc(name)}</code> a été téléchargé (dossier « Téléchargements »). Remettez-le à votre professeur selon ses consignes : dépôt dans le dossier des copies de la classe, clé USB…</p>
-      <div class="btn-row">${root.showSaveFilePicker ? '<button class="btn btn-accent" id="ex-depot" title="Enregistrer la copie dans le dossier indiqué par le professeur (ex. Copies\\classe sur le partage) : il sera proposé la fois suivante">📁 Déposer dans le dossier de la classe…</button>' : ''}<button class="btn" id="ex-redl">⬇ Télécharger à nouveau ma copie</button></div>
-      <div id="ex-depot-msg"></div>`;
+    poser(ctx.detail, html`<div class="lab-header"><div><div class="small-muted">Examen terminé</div><h3>Copie rendue ✔</h3></div></div>
+      <div class="verdict ok">${(c.student.prenom)} ${(c.student.nom)} (${(c.student.classe)}) — « ${(c.sujet.title)} » — rendue à ${hhmm(c.submittedAt)}${c.autoSubmitted ? ' (temps écoulé)' : ''}.</div>
+      <p>Le fichier <code>${(name)}</code> a été téléchargé (dossier « Téléchargements »). Remettez-le à votre professeur selon ses consignes : dépôt dans le dossier des copies de la classe, clé USB…</p>
+      <div class="btn-row">${root.showSaveFilePicker ? html`<button class="btn btn-accent" id="ex-depot" title="Enregistrer la copie dans le dossier indiqué par le professeur (ex. Copies\\classe sur le partage) : il sera proposé la fois suivante">📁 Déposer dans le dossier de la classe…</button>` : ''}<button class="btn" id="ex-redl">⬇ Télécharger à nouveau ma copie</button></div>
+      <div id="ex-depot-msg"></div>`);
     ctx.detail.querySelector('#ex-redl').addEventListener('click', () => download(name, JSON.stringify(c, null, 1)));
     const dep = ctx.detail.querySelector('#ex-depot');
     if (dep)
@@ -601,10 +601,10 @@
           const w = await h.createWritable();
           await w.write(JSON.stringify(c, null, 1));
           await w.close();
-          msg.innerHTML = `<div class="verdict ok">Copie déposée (${esc(h.name)}). Le dossier sera proposé la prochaine fois.</div>`;
+          poser(msg, html`<div class="verdict ok">Copie déposée (${(h.name)}). Le dossier sera proposé la prochaine fois.</div>`);
           ctx.api.log('📤 Copie déposée dans le dossier choisi : ' + h.name, 'ok');
         } catch (e) {
-          if (!e || e.name !== 'AbortError') msg.innerHTML = '<div class="verdict err">Dépôt impossible dans ce dossier (droits ?) : remettez le fichier téléchargé à votre professeur.</div>';
+          if (!e || e.name !== 'AbortError') poser(msg, html`<div class="verdict err">Dépôt impossible dans ce dossier (droits ?) : remettez le fichier téléchargé à votre professeur.</div>`);
         }
       });
   }

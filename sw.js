@@ -11,14 +11,14 @@
  *   intercepté ni mis en cache.
  * ===================================================================== */
 'use strict';
-const VERSION = 'ccabf1fd11b6';
+const VERSION = '4d9340c2a320';
 const FICHIERS = {
- "app.js": "4e5750bfa34d432e0f498b2f7e0f9f1ab950e8f27702252366ce9d245db4c07f",
+ "app.js": "f07db912d96374587d4a561a5e0d1ef545537caee63b507784d7b3d9e532aeb0",
  "carte.js": "0000698dc0fa94545f1e2c64a59a3082a64191a6035af86a35a068665b310b11",
  "cartes-uit.js": "3c36fbdb163818cf305e5bd0e684d33a83f5dcdb5089bf19022e4ff54af29839",
  "catalogue.js": "529f7531ccaa95bf1315b6386b075d5336d98ce02cd4a1d817057b45364552bc",
  "d2d_physics.js": "02d36df7d883fa35e7fec015e07442254ae763f32f324985c09ad7ef149bcc1a",
- "docs.js": "b29fe1a541915df12d22d4d4fb7aad1443e1f958efe58c71e82ca0b12a338cda",
+ "docs.js": "dd425448dd09e57a51db12312b0bc477fdd8007f1b7b4fc83a43f3e7f669fda4",
  "docs/captures/activites-tp.png": "376948e2098e8790ddf7945f034322dc249ff484b3a319572224500f36dbd50c",
  "docs/captures/anneau-flux.png": "6001340885786b520d48ba5c778c8bce6e1fb8e4b523c5390cdc4f73459b318a",
  "docs/captures/barre-superieure.png": "2b8b5e43fcd14bad8abea370dc40e837f6b2e9e2a3ce872dbfd9d1087752d4ef",
@@ -36,14 +36,15 @@ const FICHIERS = {
  "docs/captures/tp1-faisceau.png": "ce71019b84b757cf1b5336ba9019254fe9c2eba65d67345d02d44740f89ddf47",
  "docs/captures/vsat-pointage.png": "229722655292be3024ae81f93077ff6f04eee391ad93ff82fa4577b83d77196d",
  "edition.js": "8b135e9186a3e650f0af4ac3feb3ce29106cc682ab642d65be16ddc98fba47cf",
- "exam.js": "778d80bdbde6721b0a4ecf09bdcc11b23b9d8ac836f92fd4e02f55f94ad088f9",
+ "exam.js": "f132dd26090241b8b155842634ba540abf56d61b2f738ec49c3c66cab7a6df7a",
  "exercices-imprimables.html": "7a09730b2d2e00d8eb2498a5ec3e0f7b718cb30f905c9125251358f3206d1f5a",
- "exercises.js": "222fb9826bcde85eae4b2199ade34923fc6df38f04d164584e6451991052d550",
+ "exercises.js": "8ed5f698b07ee9ae5010a835135b9e087dc190823f84fa7f4b3f94032dc5dd9b",
+ "html.js": "e66249226b1310e0e2c0368f63e9a4396939e05724e4bce1281ed3be83b91c67",
  "icone-192.png": "e41d1cb166afc7724410ae4405e0edc0e84aed53a3eb2c2e5025757296bbc62c",
  "icone-512.png": "68598855e5d1bdc64f32f0c3db02e4cce9e3eabaa10818166ae92060f363a492",
  "icone-apple-180.png": "c440fb582869b7076b286c01b419381365f9f43ad984160b39044055bb442817",
  "icone-masque-512.png": "f0f32c5de511d66e85914844e3a2c8819baa29fef4c60c0d2f0b955d173ed8a3",
- "index.html": "abbdc9242a5243dfae4c029ecea7772500f15a162fff80524868ea1fdb53ea39",
+ "index.html": "4905489a7013a84fc6cf7b65f5eb2d5508cc6dff9ec57a454a3a54b376e4484b",
  "ip_network.js": "4e1bc9e253d11f46152fae9518d410727e9c7fbb20699d7237870c45fa88d668",
  "kml.js": "8788f98fba4ef25da7b8d2165a9844af9711a00b70a471e64a6f6ea0013ad7be",
  "labs.js": "01d70b9b432263ed0fd56fbe69f98156c5807b222ca28fee0e0ca0671385ccaa",

@@ -22,7 +22,6 @@
   const RP = MBV.RadioPhysics;
   const SP = MBV.SatPhysics;
   const fmt = (v, d = 2) => (U ? U.fmt(v, d) : String(Math.round(v * 100) / 100));
-  const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const log10 = Math.log10;
   const r1 = (v) => Math.round(v * 10) / 10;
   const r2 = (v) => Math.round(v * 100) / 100;
@@ -760,15 +759,18 @@
   let ctx = null;
 
   function render(opts) {
+    const { html, brut, poser } = MBV.Html; // résolu à l'appel (tools/livrets.js lit les séries sans html.js)
     ctx = opts;
     const cur = SERIES.find((s) => s.id === opts.id) || SERIES.find((s) => s.id === render.lastId) || SERIES[0];
     render.lastId = cur.id;
     // Navigation : séries + progression
-    ctx.nav.innerHTML =
+    poser(ctx.nav, [
       SERIES.map((s) => {
         const sc = seriesScore(s);
-        return `<button class="nav-item ${s.id === cur.id ? 'active' : ''}" data-serie="${s.id}"><span class="nav-num">${s.num}</span>${esc(s.title)}<small>${esc(s.subtitle)} · <b>${sc}/${s.exercises.length}</b> réussi${sc > 1 ? 's' : ''}</small></button>`;
-      }).join('') + '<button class="btn btn-xs btn-ghost" id="exo-reset" style="margin-top:8px">Effacer ma progression</button>';
+        return html`<button class="nav-item ${s.id === cur.id ? 'active' : ''}" data-serie="${s.id}"><span class="nav-num">${s.num}</span>${s.title}<small>${s.subtitle} · <b>${sc}/${s.exercises.length}</b> réussi${sc > 1 ? 's' : ''}</small></button>`;
+      }),
+      html`<button class="btn btn-xs btn-ghost" id="exo-reset" style="margin-top:8px">Effacer ma progression</button>`,
+    ]);
     ctx.nav.querySelectorAll('[data-serie]').forEach((b) => b.addEventListener('click', () => render(Object.assign({}, ctx, { id: b.dataset.serie }))));
     const reset = ctx.nav.querySelector('#exo-reset');
     reset.addEventListener('click', () => {
@@ -780,35 +782,35 @@
     // Contenu de la série
     const total = SERIES.reduce((a, s) => a + s.exercises.length, 0);
     const done = SERIES.reduce((a, s) => a + seriesScore(s), 0);
-    let h = `<div class="lab-header"><div><div class="small-muted">Série ${cur.num} · ${cur.exercises.length} exercices · progression globale ${done}/${total}</div><h3>${esc(cur.title)}</h3><div class="small-muted">${esc(cur.subtitle)}</div></div></div>
-      <div class="tip">Saisissez vos réponses (virgule ou point acceptés) puis cliquez sur <b>Vérifier</b>. Après 2 essais, la <b>correction détaillée</b> devient disponible ; vous pouvez aussi l’afficher plus tôt.</div>`;
+    const h = [html`<div class="lab-header"><div><div class="small-muted">Série ${cur.num} · ${cur.exercises.length} exercices · progression globale ${done}/${total}</div><h3>${cur.title}</h3><div class="small-muted">${cur.subtitle}</div></div></div>
+      <div class="tip">Saisissez vos réponses (virgule ou point acceptés) puis cliquez sur <b>Vérifier</b>. Après 2 essais, la <b>correction détaillée</b> devient disponible ; vous pouvez aussi l’afficher plus tôt.</div>`];
     cur.exercises.forEach((e, idx) => {
       const p = prog(e.id);
-      h += `<div class="exo-card ${p.solved ? 'solved' : ''}" data-exo="${e.id}">
-        <div class="exo-head"><span class="exo-num">${cur.num}-${idx + 1}</span><b>${esc(e.title)}</b>${p.solved ? '<span class="status-pill ok">Réussi</span>' : p.attempts ? `<span class="small-muted">${p.attempts} essai${p.attempts > 1 ? 's' : ''}</span>` : ''}</div>
-        <div class="doc exo-statement">${e.statement}</div>
+      h.push(html`<div class="exo-card ${p.solved ? 'solved' : ''}" data-exo="${e.id}">
+        <div class="exo-head"><span class="exo-num">${cur.num}-${idx + 1}</span><b>${e.title}</b>${p.solved ? html`<span class="status-pill ok">Réussi</span>` : p.attempts ? html`<span class="small-muted">${p.attempts} essai${p.attempts > 1 ? 's' : ''}</span>` : ''}</div>
+        <div class="doc exo-statement">${brut(e.statement)}</div>
         <div class="exo-fields">${e.fields
           .map(
             (fd, i) =>
-              `<label class="exo-field"><span>${esc(fd.label)}</span><input type="text" inputmode="decimal" data-i="${i}" value="${esc(p.values[i] !== undefined ? p.values[i] : '')}" autocomplete="off"><em>${esc(fd.unit)}</em><i class="exo-mark" data-mark="${i}"></i></label>`
-          )
-          .join('')}</div>
+              html`<label class="exo-field"><span>${fd.label}</span><input type="text" inputmode="decimal" data-i="${i}" value="${p.values[i] !== undefined ? p.values[i] : ''}" autocomplete="off"><em>${fd.unit}</em><i class="exo-mark" data-mark="${i}"></i></label>`
+          )}</div>
         <div class="btn-row">
           <button class="btn btn-xs btn-accent" data-act="check">Vérifier</button>
           <button class="btn btn-xs" data-act="hint">💡 Indice</button>
           <button class="btn btn-xs" data-act="correction">${p.attempts >= 2 || p.solved || p.shown ? '📘 Correction' : '📘 Correction (après 2 essais)'}</button>
-          ${e.sim ? '<button class="btn btn-xs" data-act="sim">🛰 Vérifier dans le simulateur</button>' : ''}
+          ${e.sim ? html`<button class="btn btn-xs" data-act="sim">🛰 Vérifier dans le simulateur</button>` : ''}
         </div>
         <div class="exo-feedback"></div>
-        <div class="exo-hint" hidden><div class="tip">💡 ${esc(e.hint)}</div></div>
-        <div class="exo-correction" ${p.shown ? '' : 'hidden'}><div class="answer"><div class="answer-title">✔ Correction</div>${e.correction}</div></div>
-      </div>`;
+        <div class="exo-hint" hidden><div class="tip">💡 ${e.hint}</div></div>
+        <div class="exo-correction" ${p.shown ? '' : 'hidden'}><div class="answer"><div class="answer-title">✔ Correction</div>${brut(e.correction)}</div></div>
+      </div>`);
     });
-    ctx.detail.innerHTML = h;
+    poser(ctx.detail, h);
     ctx.detail.querySelectorAll('.exo-card').forEach((card) => bindCard(card, cur));
   }
 
   function bindCard(card, serie) {
+    const { html, poser } = MBV.Html;
     const e = serie.exercises.find((x) => x.id === card.dataset.exo);
     const p = prog(e.id);
     const inputs = [...card.querySelectorAll('input[data-i]')];
@@ -822,7 +824,7 @@
       const vals = inputs.map((i) => parseNum(i.value));
       p.values = inputs.map((i) => i.value);
       if (vals.some((v) => Number.isNaN(v))) {
-        fb.innerHTML = '<div class="verdict warn">Complétez tous les champs avec un nombre.</div>';
+        poser(fb, html`<div class="verdict warn">Complétez tous les champs avec un nombre.</div>`);
         save();
         return;
       }
@@ -838,9 +840,12 @@
       const all = okCount === e.fields.length;
       if (all) p.solved = true;
       save();
-      fb.innerHTML = all
-        ? `<div class="verdict ok">✔ Bravo, ${e.fields.length > 1 ? 'toutes les réponses sont justes' : 'réponse juste'} !</div>`
-        : `<div class="verdict err">✘ ${okCount}/${e.fields.length} réponse${okCount > 1 ? 's' : ''} juste${okCount > 1 ? 's' : ''}. ${p.attempts >= 2 ? 'La correction est disponible.' : 'Vérifiez vos calculs (essai ' + p.attempts + '/2), l’indice peut vous aider.'}</div>`;
+      poser(
+        fb,
+        all
+        ? html`<div class="verdict ok">✔ Bravo, ${e.fields.length > 1 ? 'toutes les réponses sont justes' : 'réponse juste'} !</div>`
+        : html`<div class="verdict err">✘ ${okCount}/${e.fields.length} réponse${okCount > 1 ? 's' : ''} juste${okCount > 1 ? 's' : ''}. ${p.attempts >= 2 ? 'La correction est disponible.' : 'Vérifiez vos calculs (essai ' + p.attempts + '/2), l’indice peut vous aider.'}</div>`
+      );
       const corrBtn = card.querySelector('[data-act="correction"]');
       if (p.attempts >= 2 || p.solved) corrBtn.textContent = '📘 Correction';
       card.classList.toggle('solved', p.solved);
