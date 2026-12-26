@@ -84,7 +84,7 @@
     sim: { t: 0, playing: false, speed: 60, lastRecompute: 0 },
     suivi: { track: {}, hist: {}, vis: {} }, // satellites défilants
     renderQueued: false,
-    computeQueued: false,
+    compteurs: { calculs: 0, rendus: 0 }, // essais du recalcul ciblé (etat.js)
   };
 
   /** Modèle du projet ouvert (projet.js) : relit l'état courant à chaque appel. */
@@ -206,7 +206,7 @@
   /** Tire au hasard n pannes (moteur.js), puis redessine. */
   function randomFaults(n, opts = {}) {
     const done = tirerPannes(n, opts);
-    update({ keepInspector: true });
+    changer('pannes', { keepInspector: true });
     return done;
   }
 
@@ -247,7 +247,7 @@
     journalAdd({ kind: 'intervention', target: o.id, name, action, hit: r.hit, measured });
     stat('intervention');
     log(`🔧 Intervention sur « ${name} » : ${PN().INTERVENTIONS[action].verb}. Contrôlez le résultat par une mesure.`, 'info');
-    update();
+    changer('pannes');
   }
   /** Encadré « Intervention » de l'inspecteur (mode Dépannage). */
   function interventionBox(o) {
@@ -418,6 +418,7 @@
 
   /** Recalcule tous les liens puis la couche réseau (moteur.js). */
   function computeAll() {
+    S.compteurs.calculs++;
     MOT.computeAll();
     S.flowPolylines.clear();
   }
@@ -447,11 +448,8 @@
         if (m && m !== terrainEtat.manquantes && profils) log(`Relief réel : aucune tuile d’altitudes pour ${m} (réglages du projet → Gérer les altitudes…).`, 'warn');
         terrainEtat.manquantes = m;
         terrainEtat.cle = cle.replace(/\|\d+$/, '|' + T.magasin.version);
-        if (r.chargees && !pourFond) update({ keepInspector: true });
-        else if (r.chargees && profils) {
-          computeAll();
-          render();
-        }
+        if (r.chargees && !pourFond) changer('terrain', { keepInspector: true });
+        else if (r.chargees && profils) changer('altitudes', { keepInspector: true });
         return r;
       })
       .catch((e) => log('Relief réel : ' + e.message + '.', 'error'));
@@ -467,7 +465,7 @@
       .then(() => {
         uitEtat.prete = true;
         uitEtat.encours = false;
-        if (C.magasin.version() !== avant) update({ keepInspector: true });
+        if (C.magasin.version() !== avant) changer('cartes', { keepInspector: true });
       })
       .catch((e) => {
         uitEtat.prete = true;
@@ -486,7 +484,7 @@
       .then(() => {
         catEtat.prete = true;
         catEtat.encours = false;
-        if (K.magasin.version() !== avant) update({ keepInspector: true });
+        if (K.magasin.version() !== avant) changer('catalogue', { keepInspector: true });
       })
       .catch((e) => {
         catEtat.prete = true;
@@ -496,15 +494,21 @@
   }
   function catChangees() {
     catEtat.prete = false;
-    update({ keepInspector: true });
+    changer('catalogue', { keepInspector: true });
   }
   /** Après un import ou une suppression de carte UIT : relire les cartes et recalculer. */
   function uitChangees() {
     uitEtat.prete = false;
-    if (S.topo.settings.modeles === 'uit') update({ keepInspector: true });
+    if (S.topo.settings.modeles === 'uit') changer('cartes', { keepInspector: true });
   }
   /** Point d'entrée : recalcule et redessine tout. */
-  function update(opts = {}) {
+  /*
+   * Mises à jour (refonte, étape 3) : un changement est annoncé à ETAT par un motif (etat.js) ; chaque vue est
+   * abonnée à une étape et appelée dans l'ordre des étapes. changer(motif) et differer(motif) annoncent ce qui a
+   * changé ; la fonction update annonce « reseau » (API, sans précision).
+   */
+  const ETAT = MBV.Etat.creer({ planifier: (cb) => requestAnimationFrame(cb) });
+  ETAT.abonner('preparer', 'projet', () => {
     M.projeterSites();
     // Format 5 : antennes et fiches radio choisies copiées dans le projet (la copie du projet fait foi)
     if (MBV.Catalogue && MBV.Catalogue.completer) MBV.Catalogue.completer(S.topo);
@@ -512,23 +516,61 @@
     uitPreparer();
     catPreparer();
     planifierFond();
-    computeAll();
-    render();
-    if (!opts.keepInspector) renderInspector();
-    else renderInspector({ keepProps: true });
-    renderFlowsTable();
-    updateStatusBar();
-    evaluateLab();
-    scheduleSessionSave();
-    if ($('#rev-resume')) planifierRevResume();
+  });
+  ETAT.abonner('calculer', 'moteur', () => computeAll());
+  ETAT.abonner('canevas', 'canevas', () => render());
+  ETAT.abonner('inspecteur', 'inspecteur', (o) => (o.keepInspector ? renderInspector({ keepProps: true }) : renderInspector()));
+  ETAT.abonner('flux', 'flux', () => renderFlowsTable());
+  ETAT.abonner('barre', 'barre', () => updateStatusBar());
+  ETAT.abonner('activite', 'activite', () => evaluateLab());
+  ETAT.abonner('session', 'session', () => scheduleSessionSave());
+  /*
+   * Fenêtres et zones abonnées (refonte, étape 3, 4e partie) : une vue dont le contenu dépend du réseau s'abonne à
+   * l'étape « fenetres » quand elle s'affiche (suivreFenetre) et se désabonne quand elle disparaît : fenêtre fermée
+   * (attribut hidden posé, quel que soit le moyen), corps de la boîte de dialogue remplacé, zone retirée de la page.
+   * Seules y figurent les vues ouvertes (API.etatInterface().abonnes).
+   */
+  const FENETRES = new Map(); // nom → { el, lacher }
+  function lacherFenetre(nom) {
+    const f = FENETRES.get(nom);
+    if (!f) return;
+    FENETRES.delete(nom);
+    f.lacher();
   }
-  function scheduleUpdate(opts) {
-    if (S.computeQueued) return;
-    S.computeQueued = true;
-    requestAnimationFrame(() => {
-      S.computeQueued = false;
-      update(opts);
+  /** Retire les abonnements des vues contenues dans el (fenêtre fermée, corps remplacé). */
+  function lacherFenetresDans(el) {
+    for (const [nom, f] of [...FENETRES]) if (el.contains(f.el)) lacherFenetre(nom);
+  }
+  const visibleDansPage = (el) => el.isConnected && !el.closest('[hidden]');
+  /** Abonne la vue el (nom unique) : fn(detail, motif) à chaque changement tant qu'elle est affichée. */
+  function suivreFenetre(nom, el, fn) {
+    lacherFenetre(nom);
+    if (!el) return;
+    const lacher = ETAT.abonner('fenetres', nom, (detail, motif) => {
+      if (!visibleDansPage(el)) return lacherFenetre(nom);
+      fn(detail, motif);
     });
+    FENETRES.set(nom, { el, lacher });
+  }
+  const fenetreSuivie = (nom) => FENETRES.has(nom) && visibleDansPage(FENETRES.get(nom).el);
+  /** Fermeture d'une fenêtre (bouton, Échap, clic à côté, code) : ses vues se désabonnent aussitôt. */
+  function surveillerFermetures() {
+    const obs = new MutationObserver((liste) => {
+      for (const m of liste) if (m.target.hidden) lacherFenetresDans(m.target);
+    });
+    $$('.modal').forEach((m) => obs.observe(m, { attributes: true, attributeFilter: ['hidden'] }));
+  }
+  /** Annonce ce qui a changé (motif de etat.js) et met l'interface à jour aussitôt. */
+  function changer(motif, opts = {}) {
+    ETAT.changer(motif, opts);
+  }
+  /** Même chose à l'image suivante (déplacements, curseurs, champs en cours de saisie) : changements regroupés. */
+  function differer(motif, opts = {}) {
+    ETAT.differer(motif, opts);
+  }
+  /** Mise à jour sans motif précis (API des TP et des essais : A().update()). */
+  function update(opts = {}) {
+    ETAT.changer('reseau', opts);
   }
 
   /* ------------------------------------------------------------------
@@ -717,7 +759,7 @@
     } finally {
       S.restoringSession = false;
     }
-    update();
+    changer('projet');
     applyView();
     const when = new Date(d.savedAt || Date.now()).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     log(`↺ Session restaurée (${when}) : « ${S.topo.settings.title || 'Topologie sans titre'} ». « Nouveau » pour repartir d’une page blanche.`, 'info');
@@ -999,7 +1041,7 @@
     stat('coord_' + carteUi.format);
     if (!carteUi.w) $('#st-coords').textContent = `Coordonnées : ${FORMAT_LIBELLE[carteUi.format]}`;
     majCoords();
-    if (carteUi.regle && carteUi.regle.fixe && !$('#modal-dialog').hidden && $('#pr-res')) majProfilRapide();
+    if (carteUi.regle && carteUi.regle.fixe && fenetreSuivie('profil-rapide')) majProfilRapide();
   }
 
   /** Point de la règle : un site cliqué est accroché (position, sol et hauteur). */
@@ -1074,6 +1116,8 @@
       [{ label: 'Fermer', cls: 'btn-accent' }]
     );
     for (const id of ['#pr-ha', '#pr-hb', '#pr-f', '#pr-k']) $(id).addEventListener(id === '#pr-k' ? 'change' : 'input', majProfilRapide);
+    // Altitudes arrivées, sites accrochés déplacés ou réglés : profil recalculé tant que la fenêtre est ouverte
+    suivreFenetre('profil-rapide', $('#pr-res'), () => majProfilRapide());
     majProfilRapide();
   }
   function majProfilRapide() {
@@ -1694,6 +1738,7 @@
   }
 
   function render() {
+    S.compteurs.rendus++;
     document.body.classList.toggle('has-moving-sat', hasMovingSat());
     applyView();
     renderLinks();
@@ -1739,7 +1784,7 @@
       updateClockUi();
       if (ts - S.sim.lastRecompute > 250) {
         S.sim.lastRecompute = ts;
-        if (hasMovingSat()) update({ keepInspector: true });
+        if (hasMovingSat()) changer('temps', { keepInspector: true });
       }
     }
     if (S.anim && S.analysis && !document.hidden) {
@@ -1850,7 +1895,7 @@
       if (S.view.y + ORBIT_Y.GEO * S.view.k < 0 || S.view.y + ORBIT_Y.GEO * S.view.k > r.height) toast('Satellite placé sur son orbite (bande spatiale en haut du canevas).', 'info');
     }
     select({ kind: 'node', id: n.id });
-    update();
+    changer('structure');
   }
 
   function createLink(na, nb) {
@@ -1872,7 +1917,7 @@
     S.topo.links.push(l);
     log(`Nouveau lien : ${MEDIUM_LABEL[d.medium]} ${na.name} ↔ ${nb.name}.`, 'info');
     select({ kind: 'link', id: l.id });
-    update();
+    changer('structure');
   }
 
   function deleteNode(id) {
@@ -1883,14 +1928,14 @@
     S.topo.flows = S.topo.flows.filter((f) => f.src !== id && f.dst !== id);
     for (const n of S.topo.nodes) if (n.props.siteId === id) delete n.props.siteId;
     if (S.selection && S.selection.id === id) S.selection = null;
-    update();
+    changer('structure');
   }
   function deleteLink(id) {
     if (lockedMsg()) return;
     pushHistory();
     S.topo.links = S.topo.links.filter((l) => l.id !== id);
     if (S.selection && S.selection.id === id) S.selection = null;
-    update();
+    changer('structure');
   }
   function deleteSelection() {
     if (!S.selection) return;
@@ -1957,7 +2002,7 @@
     if (v >= 60) txt = 'Orage tropical';
     d.textContent = txt;
     d.className = 'rain-desc' + (v >= 60 ? ' storm' : v >= 30 ? ' heavy' : '');
-    if (!opts.silent) scheduleUpdate({ keepInspector: true });
+    if (!opts.silent) differer('pluie', { keepInspector: true });
   }
 
   function toggleStorm() {
@@ -2136,7 +2181,7 @@
         }
         if (changed) {
           drag.moved = true;
-          scheduleUpdate({ keepInspector: true });
+          differer('position', { keepInspector: true });
         }
       } else if (drag.kind === 'node') {
         const n = drag.node;
@@ -2167,7 +2212,7 @@
           }
         }
         S.flowPolylines.clear();
-        scheduleUpdate({ keepInspector: true });
+        differer('position', { keepInspector: true });
       }
     });
     const end = (e) => {
@@ -2176,7 +2221,7 @@
           const p = drag.node.props;
           const msg = { width: `largeur ${fmt(drag.h0, 2)} → ${fmt(num(p.widthKm), 2)} km`, obst: `hauteur ${fmt(drag.h0, 0)} → ${fmt(num(p.heightM), 0)} m`, floors: `R+${drag.h0} → R+${num(p.floors)}`, tower: `hauteur ${fmt(drag.h0, 0)} m → ${fmt(num(p.heightM), 0)} m` }[drag.hk || 'tower'];
           log(`${(CATALOG[drag.node.type] || {}).label || 'Élément'} « ${drag.node.name} » : ${msg}.`, 'info');
-          update();
+          changer('reglage');
         } else S.history.pop(); // simple clic sur la poignée : rien à annuler
       }
       if (drag && drag.kind === 'node' && drag.moved) {
@@ -2190,7 +2235,7 @@
             toast(`« ${n.name} » détaché de « ${cur.name} ».`, 'info');
           }
         }
-        update();
+        changer('position');
       }
       drag = null;
       svg.classList.remove('panning');
@@ -2273,7 +2318,7 @@
         pushHistory();
         n.props.failed = !n.props.failed;
         log(n.props.failed ? `⚠ Panne simulée sur « ${n.name} ».` : `✔ « ${n.name} » réparé.`, n.props.failed ? 'warn' : 'ok');
-        update();
+        changer('pannes');
         break;
       case 'delete':
         deleteNode(n.id);
@@ -2289,7 +2334,7 @@
         pushHistory();
         l.props.cut = !l.props.cut;
         log(l.props.cut ? `✂ Lien « ${linkName(l)} » coupé.` : `✔ Lien « ${linkName(l)} » rétabli.`, l.props.cut ? 'warn' : 'ok');
-        update();
+        changer('pannes');
         break;
       case 'delete':
         deleteLink(l.id);
@@ -3259,8 +3304,8 @@
     }
     if (f.key === 'failed') log(value ? `⚠ Panne simulée sur « ${n.name} ».` : `✔ « ${n.name} » réparé.`, value ? 'warn' : 'ok');
     // Champ dont dépend l'affichage d'autres champs : inspecteur redessiné
-    if (committed && (f.kind === 'select' || f.kind === 'check' || f.key === 'pilotesCellules')) update();
-    else scheduleUpdate({ keepInspector: true });
+    if (committed && (f.kind === 'select' || f.kind === 'check' || f.key === 'pilotesCellules')) changer('reglage');
+    else differer('reglage', { keepInspector: true });
   }
   function onLinkFieldChange(l, f, value, committed) {
     if (S.locked && committed !== false) journalAdd({ kind: 'config', target: l.id, name: linkName(l), key: f.key });
@@ -3272,7 +3317,7 @@
     if (f.key === 'capacityMbps' || f.key === 'sdSpacingM') value = num(value);
     l.props[f.key] = value;
     if (f.key === 'cut') log(value ? `✂ Lien « ${linkName(l)} » coupé.` : `✔ Lien « ${linkName(l)} » rétabli.`, value ? 'warn' : 'ok');
-    update();
+    changer('reglage');
   }
 
   function renderInspector(opts = {}) {
@@ -3357,7 +3402,7 @@
         pushHistory();
         delete n.props.siteId;
         n.x += 60;
-        update();
+        changer('position');
       };
       m.appendChild(b);
       ipaneProps.appendChild(m);
@@ -3374,7 +3419,7 @@
     renderForm(sec, n, [{ key: 'name', label: 'Nom', kind: 'text' }], (f, v) => {
       pushHistory();
       n.name = String(v).trim() || n.name;
-      update();
+      changer('reglage');
     });
     ipaneProps.appendChild(sec);
     const sec2 = document.createElement('div');
@@ -3492,7 +3537,7 @@
     pushHistory();
     l.props.cut = !l.props.cut;
     log(l.props.cut ? `✂ Lien « ${linkName(l)} » coupé.` : `✔ Lien « ${linkName(l)} » rétabli.`, l.props.cut ? 'warn' : 'ok');
-    update();
+    changer('pannes');
   }
 
   function projectSettingsHtml() {
@@ -3574,10 +3619,15 @@
   function bindProjectSettings() {
     const t = $('#set-title');
     if (!t) return;
+    // Résumé des révisions : suivi tant que les réglages du projet sont affichés
+    if ($('#rev-resume')) {
+      suivreFenetre('revisions', $('#rev-resume'), planifierRevResume);
+      planifierRevResume();
+    }
     const set = (k, v) => {
       pushHistory();
       S.topo.settings[k] = v;
-      update();
+      changer('reglage');
     };
     
     $('#set-climate').addEventListener('change', (e) => {
@@ -3676,11 +3726,11 @@
     catResume();
     $('#set-lat').addEventListener('change', (e) => {
       S.topo.settings.refLat = num(e.target.value, REF.lat);
-      update();
+      changer('reglage');
     });
     $('#set-lon').addEventListener('change', (e) => {
       S.topo.settings.refLon = num(e.target.value, REF.lon);
-      update();
+      changer('reglage');
     });
   }
 
@@ -3840,7 +3890,7 @@
     if (n) {
       terrainEtat.cle = '';
       fond.cle = '';
-      update({ keepInspector: true });
+      changer('terrain', { keepInspector: true });
     }
   }
   function brancherCasesApres() {
@@ -3883,7 +3933,7 @@
           TERRAIN.magasin.retirer(id);
           log(`Altitudes : tuile ${id} supprimée de ce poste.`, 'info');
           terrainEtat.cle = '';
-          update({ keepInspector: true });
+          changer('terrain', { keepInspector: true });
         } catch (e) {
           toast('Suppression impossible : ' + e.message, 'error');
         }
@@ -3919,7 +3969,7 @@
     terrainListe();
     if (n) {
       terrainEtat.cle = '';
-      update({ keepInspector: true });
+      changer('terrain', { keepInspector: true });
     }
   }
   async function lireAltitude() {
@@ -4139,7 +4189,7 @@
         pushHistory();
         CAT.garderDansProjet(S.topo, e.genre, e.poste);
         log(`Projet : copie de la ${genreTxt(e.genre)} « ${e.id} » remplacée par celle du poste.`, 'ok');
-        update({ keepInspector: true });
+        changer('catalogue', { keepInspector: true });
         eqProjet();
       })
     );
@@ -4815,7 +4865,7 @@
     if (!Object.keys(f).some((c) => c !== 'opacite')) delete S.topo.settings.fond;
     else S.topo.settings.fond = f;
     fond.cle = '';
-    update({ keepInspector: true });
+    changer('fond', { keepInspector: true });
     renderBackground();
   }
   async function remplirChoixCartes() {
@@ -5104,7 +5154,7 @@
         if (x.heightM !== null && n.type === 'tower') setTowerHeight(n, U.clamp(Math.round(x.heightM), TOWER_MIN_M, TOWER_MAX_M));
       }
       realignerOrigine();
-      update();
+      changer('structure');
       fitView(true);
       log(`Import de sites (${file.name}) : ${crees} site(s) créé(s), ${places} site(s) existant(s) placé(s) d’après leurs coordonnées.`, 'ok');
       toast(`${crees + places} site(s) importé(s)${lu.erreurs.length ? ` ; ${lu.erreurs.length} ligne(s) signalée(s)` : ''}.`, lu.erreurs.length ? 'info' : 'ok');
@@ -5587,7 +5637,7 @@
     loadTopology(null, { lu, keepView: true, silent: true });
     stat('rev_restaurer');
     log(`Projet de la révision ${r.indice} restauré${lu.avertissements.length ? ` (${lu.avertissements.length} avertissement(s) : ${lu.avertissements.join(' ')})` : ''}.`, lu.avertissements.length ? 'warn' : 'ok');
-    update();
+    changer('projet');
     openRevisions();
   }
 
@@ -5834,7 +5884,7 @@
     else delete S.topo.settings.modeleRecale;
     stat(oui ? 'recalage_actif' : 'recalage_inactif');
     log(oui ? 'Modèle recalé sur les mesures en roulant : utilisé dans les calculs des cellules 4G et des stations BLR recalées.' : 'Modèle recalé retiré des calculs : modèles de propagation sans recalage.', 'info');
-    update();
+    changer('mesures');
     dtResume();
   }
   /**
@@ -5870,7 +5920,7 @@
         majMesures({ recalages: autres.concat([MS.recalageRetenu(em.id, r, new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16))]) });
         stat('recalage_retenu');
         log(`Modèle de ${em.nom} recalé (${MS.MODELES_RECALAGE[k]}) : ${MS.texteRecalage(r)}${S.topo.settings.modeleRecale ? '.' : ' ; cochez « Utiliser les modèles recalés » pour l’appliquer aux calculs.'}`, 'ok');
-        if (S.topo.settings.modeleRecale) update();
+        if (S.topo.settings.modeleRecale) changer('mesures');
         dtResume();
         dtAnalyse(p.id);
       })
@@ -5881,7 +5931,7 @@
         pushHistory();
         majMesures({ recalages: ((S.topo.mesures && S.topo.mesures.recalages) || []).filter((x) => x.emetteur !== em.id) });
         log(`Recalage du modèle de ${em.nom} retiré.`, 'info');
-        if (S.topo.settings.modeleRecale) update();
+        if (S.topo.settings.modeleRecale) changer('mesures');
         dtResume();
         dtAnalyse(p.id);
       });
@@ -6925,8 +6975,9 @@
         else n.props.heightM = v;
         r.value = v;
         nb.value = v;
-        if (commit) update({ keepInspector: true });
+        if (commit) changer('reglage', { keepInspector: true });
         else {
+          // Calcul direct : aperçu pendant le geste (profil et bilan seuls) ; le relâchement annonce « reglage »
           computeAll();
           render();
           renderProfile(l);
@@ -7281,6 +7332,7 @@
     $('#console').classList.remove('collapsed');
   }
   function runPing(a, b) {
+    // Calcul direct : premier calcul si le moteur n'existe pas encore (rien à redessiner)
     if (!S.engine) computeAll();
     showConsoleTab('term');
     const target = b.props.ip || b.name;
@@ -7316,7 +7368,7 @@
             const data = { name: $('#fl-name').value.trim() || f.name, rateMbps: Math.max(0.01, num($('#fl-rate').value, 10)), cls: $('#fl-cls').value };
             if (existing) Object.assign(existing, data);
             else S.topo.flows.push(Object.assign({ id: U.uid('f'), src: a.id, dst: b.id }, data));
-            update();
+            changer('structure');
             showConsoleTab('flows');
           },
         },
@@ -7345,7 +7397,7 @@
         pushHistory();
         S.topo.flows = S.topo.flows.filter((f) => f.id !== b.dataset.del);
         if (S.selectedFlow === b.dataset.del) S.selectedFlow = null;
-        update();
+        changer('structure');
       })
     );
     $$('[data-edit]', host).forEach((b) =>
@@ -7411,13 +7463,9 @@
       $('#scale-select').appendChild(o);
       $('#scale-select').value = String(S.topo.settings.scaleKm);
     }
-    computeAll();
     if (!opts.keepView) fitView();
-    render();
-    renderInspector();
-    renderFlowsTable();
-    updateStatusBar();
-    evaluateLab();
+    // Calcul, dessin, inspecteur, flux, barre d'état et activité (sans préparation ni session : laissées à l'appelant)
+    changer('chargement');
     if (!opts.silent) log(`Topologie « ${S.topo.settings.title} » chargée (${S.topo.nodes.length} équipements, ${S.topo.links.length} liens).`, 'ok');
     if (!opts.silent) revSignaturesApresChargement();
   }
@@ -7783,6 +7831,7 @@
     try {
       if (o.conception && TEACHER) r = MBV.Moteur.exporterKml(serialize(), { telQueConcu: true, t: S.sim.t, fresnel: o.fresnel !== false, etiquettes: o.etiquettes !== false, date });
       else {
+        // Calcul direct : lecture d'un résultat à jour pour l'export (rien ne change à l'écran)
         computeAll();
         const donnees = Object.assign(MOT.donneesKml({ fresnel: o.fresnel !== false }), { etiquettes: o.etiquettes !== false, date });
         r = { donnees, texte: MBV.Kml.ecrire(donnees) };
@@ -7855,6 +7904,7 @@
     sel.value = String(v3d.exag);
     $('#v3d-courbure').checked = v3d.courbure;
     openModal('modal-3d');
+    suivreFenetre('vue3d', $('#v3d-canvas'), v3dMajReseau);
     v3d.gesteCompte = false;
     const cv = $('#v3d-canvas');
     if (!v3d.rendu) {
@@ -7901,6 +7951,19 @@
     v3d.pret = true;
   }
   /** Réseau dans la scène : données de l'export Google Earth (mêmes rayons, mêmes zones de Fresnel), sur le maillage courant. */
+  /** États des liaisons (couleurs de la scène) : la scène n'est refaite que s'ils changent. */
+  const v3dSignature = () => S.topo.links.map((l) => l.id + ':' + ((l.state && l.state.status) || '')).join('|');
+  /** Abonnée tant que la vue 3D est ouverte : le calcul vient d'être fait par la mise à jour (satellites défilants, altitudes…). */
+  function v3dMajReseau() {
+    if (!v3d.pret || !v3d.reseau || !v3d.maillage || !MOT.donneesKml) return;
+    const sig = v3dSignature();
+    if (sig === v3d.signature) return;
+    v3d.donnees = MOT.donneesKml({ fresnel: true });
+    v3d.signature = sig;
+    v3d.choix = null;
+    $('#v3d-bulle').hidden = true;
+    v3dReseau(true);
+  }
   function v3dReseau(epaisseurSeule) {
     const V = MBV.Vue3D;
     v3d.scene = null;
@@ -7910,8 +7973,10 @@
     }
     if (v3d.reseau && v3d.maillage && MOT.donneesKml) {
       if (!epaisseurSeule || !v3d.donnees) {
+        // Calcul direct : lecture d'un résultat à jour pour la scène 3D (rien ne change sur le canevas)
         computeAll();
         v3d.donnees = MOT.donneesKml({ fresnel: true });
+        v3d.signature = v3dSignature();
       }
       v3d.scene = V.scene(v3d.donnees, v3d.maillage, { fresnel: v3d.fresnel, rayonM: V.rayonPour(v3d.camera ? v3d.camera.distance : 1.15 * v3d.maillage.coteM, v3d.maillage.coteM) });
     }
@@ -8065,6 +8130,7 @@
       if (!e) return null;
       await v3dPreparer(e);
       const m = v3dMaillage(e, o.exageration || 2, true);
+      // Calcul direct : image hors page, souvent dans le réseau tel que conçu (temporaire)
       computeAll();
       const d = MOT.donneesKml({ fresnel: true });
       const cam = V.poser(V.cameraInitiale(m), m);
@@ -8106,14 +8172,14 @@
     const V = MBV.Vue3D;
     const cv = $('#v3d-canvas');
     if (!V || !cv) return;
-    const changer = (c) => {
+    const changerCamera = (c) => {
       v3d.camera = v3d.maillage ? V.poser(c, v3d.maillage) : c;
       // Épaisseur des rayons suivant la distance (réseau reconstruit si elle change de plus de 40 %)
       const r = v3d.scene && V.rayonPour(v3d.camera.distance, v3d.maillage.coteM);
       if (r && Math.abs(Math.log(r / v3d.scene.rayonM)) > Math.log(1.4)) v3dReseau(true);
       else v3dDessiner();
     };
-    v3d.changer = changer;
+    v3d.changer = changerCamera;
     cv.addEventListener('contextmenu', (e) => e.preventDefault());
     cv.addEventListener('pointerdown', (e) => {
       v3dArreterSurvol();
@@ -8134,8 +8200,8 @@
       g.y = e.clientY;
       const r = cv.getBoundingClientRect();
       v3dGeste();
-      if (g.deplacer) changer(V.deplacer(v3d.camera, (-dx / r.width) * 0.9, (dy / r.height) * 0.9));
-      else changer(V.tourner(v3d.camera, dx * 0.3, dy * 0.2));
+      if (g.deplacer) changerCamera(V.deplacer(v3d.camera, (-dx / r.width) * 0.9, (dy / r.height) * 0.9));
+      else changerCamera(V.tourner(v3d.camera, dx * 0.3, dy * 0.2));
     });
     const fin = () => (v3d.glisse = null);
     cv.addEventListener('pointerdown', (e) => (v3d.clic = { x: e.clientX, y: e.clientY }));
@@ -8153,7 +8219,7 @@
         e.preventDefault();
         v3dArreterSurvol();
         v3dGeste();
-        changer(V.zoomer(v3d.camera, Math.exp(Math.max(-1, Math.min(1, e.deltaY * 0.0015)))));
+        changerCamera(V.zoomer(v3d.camera, Math.exp(Math.max(-1, Math.min(1, e.deltaY * 0.0015)))));
       },
       { passive: false }
     );
@@ -8162,9 +8228,9 @@
       v3dArreterSurvol();
       const k = { ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, 3], ArrowDown: [0, -3] }[e.key];
       if (k || e.key === '+' || e.key === '=' || e.key === '-') v3dGeste();
-      if (k) changer(e.shiftKey ? V.deplacer(v3d.camera, k[0] / 50, k[1] / 30) : V.tourner(v3d.camera, k[0], k[1]));
-      else if (e.key === '+' || e.key === '=') changer(V.zoomer(v3d.camera, 0.8));
-      else if (e.key === '-') changer(V.zoomer(v3d.camera, 1.25));
+      if (k) changerCamera(e.shiftKey ? V.deplacer(v3d.camera, k[0] / 50, k[1] / 30) : V.tourner(v3d.camera, k[0], k[1]));
+      else if (e.key === '+' || e.key === '=') changerCamera(V.zoomer(v3d.camera, 0.8));
+      else if (e.key === '-') changerCamera(V.zoomer(v3d.camera, 1.25));
       else return;
       e.preventDefault();
     });
@@ -8205,7 +8271,7 @@
         const p = c.points;
         const mil = p[Math.floor((p.length - 1) / 2)];
         const ext = Math.hypot(p[p.length - 1][0] - p[0][0], p[p.length - 1][2] - p[0][2]);
-        changer(Object.assign({}, v3d.camera, { cible: [mil[0], mil[1], mil[2]], distance: Math.max(1500, Math.min(v3d.maillage.coteM / 2, 1.3 * ext + 400)) }));
+        changerCamera(Object.assign({}, v3d.camera, { cible: [mil[0], mil[1], mil[2]], distance: Math.max(1500, Math.min(v3d.maillage.coteM / 2, 1.3 * ext + 400)) }));
         return;
       }
       if (!c || !c.id) return;
@@ -8216,8 +8282,8 @@
       if (c.genre === 'critique') activateInspectorTab('profile');
     });
     $('#v3d-image').addEventListener('click', exportVue3dPng);
-    $('#v3d-reinit').addEventListener('click', () => v3d.maillage && changer(V.cameraInitiale(v3d.maillage)));
-    $('#v3d-dessus').addEventListener('click', () => v3d.maillage && changer(Object.assign(V.cameraInitiale(v3d.maillage), { azimutDeg: 0, elevationDeg: V.EL_MAX, distance: 1.25 * v3d.maillage.coteM })));
+    $('#v3d-reinit').addEventListener('click', () => v3d.maillage && changerCamera(V.cameraInitiale(v3d.maillage)));
+    $('#v3d-dessus').addEventListener('click', () => v3d.maillage && changerCamera(Object.assign(V.cameraInitiale(v3d.maillage), { azimutDeg: 0, elevationDeg: V.EL_MAX, distance: 1.25 * v3d.maillage.coteM })));
     if (window.ResizeObserver) new ResizeObserver(() => v3dDessiner()).observe(cv);
   }
 
@@ -8230,6 +8296,7 @@
     $$('.modal').forEach((m) => (m.hidden = true));
   }
   function openDialog(title, bodyHtml, buttons) {
+    lacherFenetresDans($('#modal-dialog'));
     $('#dialog-title').textContent = title;
     // Corps écrit par l'application : fragment html`…`, ou ancienne chaîne HTML (déjà échappée par l'appelant)
     poser($('#dialog-body'), brut(bodyHtml));
@@ -8784,6 +8851,8 @@
       const cv = $('#v3d-canvas');
       return v3d.rendu.pixel(fx * (cv.width - 1), fy * (cv.height - 1));
     },
+    /** Mises à jour de l'interface (refonte, étape 3) : calculs du moteur, rendus du canevas, derniers motifs. */
+    etatInterface: () => ({ calculs: S.compteurs.calculs, rendus: S.compteurs.rendus, journal: ETAT.journal(), abonnes: ETAT.abonnes() }),
     fondEtat: () => ({ legende: fond.legende && { zMin: fond.legende.zMin, zMax: fond.legende.zMax, graduations: fond.legende.graduations.map((g) => g.z), visible: !$('#fond-legende').hidden }, message: fond.message, courbes: fond.courbes && Object.assign({}, fond.courbes), image: !!fond.img }),
     /** Comparaisons des mesures de terrain du projet (moteur) : parcours en roulant et journaux de supervision. */
     parcoursCalc: (id) => {
@@ -8800,13 +8869,13 @@
       const o = API.node(q) || S.topo.links.find((l) => l.id === q) || (Array.isArray(q) ? API.link(q[0], q[1]) : null);
       if (!o) return null;
       const f = PN().inject(o, type, faultCtx(), Math.random, hidden);
-      update({ keepInspector: true });
+      changer('pannes', { keepInspector: true });
       return f;
     },
     randomFaults: (n, opts) => randomFaults(n, opts),
     repairFault(o) {
       const r = PN().repair(o);
-      update({ keepInspector: true });
+      changer('pannes', { keepInspector: true });
       return r;
     },
     listFaults: () => PN().listFaults(S.topo),
@@ -8838,6 +8907,7 @@
     },
     /** Services (flux) de la topologie courante. */
     flowStatus() {
+      // Calcul direct : lecture des services (API), aussi sur un réseau temporaire (rejeu d'examen)
       computeAll();
       return (S.analysis ? S.analysis.flows : []).map((f) => ({ name: f.name, status: f.status }));
     },
@@ -8846,9 +8916,11 @@
       const list = PN().listFaults(S.topo);
       const backup = list.map((x) => ({ o: x.obj, props: JSON.parse(JSON.stringify(x.obj.props)) }));
       list.forEach((x) => PN().repair(x.obj));
+      // Calcul direct : réseau réparé temporaire, puis réseau rétabli (rien n'est redessiné)
       computeAll();
       const flows = (S.analysis ? S.analysis.flows : []).map((f) => ({ name: f.name, status: f.status }));
       backup.forEach((b) => (b.o.props = b.props));
+      // Calcul direct : résultats du réseau rétabli (comme avant l'appel)
       computeAll();
       return flows;
     },
@@ -8897,17 +8969,18 @@
     setSimTime(t) {
       S.sim.t = Math.max(0, num(t, 0));
       updateClockUi();
-      update({ keepInspector: true });
+      changer('temps', { keepInspector: true });
     },
     /** Fait avancer l'horloge de dt secondes par pas (comme si elle tournait). */
     advanceClock(dt, step = 5) {
       const end = S.sim.t + num(dt, 0);
       while (S.sim.t < end) {
         S.sim.t = Math.min(end, S.sim.t + step);
+        // Calcul direct : pas intermédiaires de l'horloge (suivi des satellites) ; la fin annonce « temps »
         computeAll();
       }
       updateClockUi();
-      update({ keepInspector: true });
+      changer('temps', { keepInspector: true });
     },
     playClock: (on) => setClock(on !== false),
     /** Statistiques d'un satellite défilant : handovers, trous, RTT et élévations extrêmes, Doppler maximal. */
@@ -8993,7 +9066,7 @@
     recetteOn: () => recetteOn(),
     recetteSet(cfg) {
       Object.assign(ensureRecette(), cfg || {});
-      update();
+      changer('reglage');
     },
     recetteRapportHtml: (who) => recetteRapportHtml(who),
     theme: () => currentTheme(),
@@ -9051,6 +9124,7 @@
       renderDocsNav();
     });
     $$('[data-close]').forEach((b) => b.addEventListener('click', () => ($('#' + b.dataset.close).hidden = true)));
+    surveillerFermetures();
     $$('.modal').forEach((m) =>
       m.addEventListener('pointerdown', (e) => {
         if (e.target === m) m.hidden = true;
@@ -9076,7 +9150,7 @@
       pushHistory();
       S.topo.settings.scaleKm = num(e.target.value, 2);
       log(`Échelle : 1 carreau = ${fmt(S.topo.settings.scaleKm, 2)} km (les distances radio sont recalculées).`, 'info');
-      update();
+      changer('projet');
     });
     $$('.ctab').forEach((t) => t.addEventListener('click', () => showConsoleTab(t.dataset.ctab)));
     $$('.itab').forEach((t) => t.addEventListener('click', () => activateInspectorTab(t.dataset.itab)));
@@ -9110,7 +9184,7 @@
     setMode('design');
     setRain(0, { silent: true });
     initResizers();
-    update();
+    changer('projet');
     applyView();
     log('Bienvenue dans MicroWave, BLR & VSAT Lab. Glissez des équipements sur le canevas ou ouvrez un TP.', 'info');
     formationResume();

@@ -11,9 +11,9 @@
  *   intercepté ni mis en cache.
  * ===================================================================== */
 'use strict';
-const VERSION = 'c588e3b0aeb8';
+const VERSION = 'c88e7a11f1f6';
 const FICHIERS = {
- "app.js": "bbd6aecc56f2a92eebeab9885340122c0d8a4811e5614bafed4648db267f1089",
+ "app.js": "50d21bcfbc5400c9c867cf945eb1951c568d0d0b16fbd3b49abc772a1650f746",
  "carte.js": "0000698dc0fa94545f1e2c64a59a3082a64191a6035af86a35a068665b310b11",
  "cartes-uit.js": "3c36fbdb163818cf305e5bd0e684d33a83f5dcdb5089bf19022e4ff54af29839",
  "catalogue.js": "529f7531ccaa95bf1315b6386b075d5336d98ce02cd4a1d817057b45364552bc",
@@ -36,6 +36,7 @@ const FICHIERS = {
  "docs/captures/tp1-faisceau.png": "ce71019b84b757cf1b5336ba9019254fe9c2eba65d67345d02d44740f89ddf47",
  "docs/captures/vsat-pointage.png": "229722655292be3024ae81f93077ff6f04eee391ad93ff82fa4577b83d77196d",
  "edition.js": "8b135e9186a3e650f0af4ac3feb3ce29106cc682ab642d65be16ddc98fba47cf",
+ "etat.js": "96a072ddb913d50e5b326ba6b7d749d6141b1b5179e2a73daffb15b3a6776c75",
  "exam.js": "ef64dffbacd52b0f44880072597cea99da03c2bbf0a79111bb377c5044ff4883",
  "exercices-imprimables.html": "7a09730b2d2e00d8eb2498a5ec3e0f7b718cb30f905c9125251358f3206d1f5a",
  "exercises.js": "8ed5f698b07ee9ae5010a835135b9e087dc190823f84fa7f4b3f94032dc5dd9b",
@@ -44,7 +45,7 @@ const FICHIERS = {
  "icone-512.png": "68598855e5d1bdc64f32f0c3db02e4cce9e3eabaa10818166ae92060f363a492",
  "icone-apple-180.png": "c440fb582869b7076b286c01b419381365f9f43ad984160b39044055bb442817",
  "icone-masque-512.png": "f0f32c5de511d66e85914844e3a2c8819baa29fef4c60c0d2f0b955d173ed8a3",
- "index.html": "4905489a7013a84fc6cf7b65f5eb2d5508cc6dff9ec57a454a3a54b376e4484b",
+ "index.html": "68a4e4605751175325101eeb7555a69e32c51c7957b40cd23d4d453b574e1b82",
  "ip_network.js": "4e1bc9e253d11f46152fae9518d410727e9c7fbb20699d7237870c45fa88d668",
  "kml.js": "8788f98fba4ef25da7b8d2165a9844af9711a00b70a471e64a6f6ea0013ad7be",
  "labs.js": "01d70b9b432263ed0fd56fbe69f98156c5807b222ca28fee0e0ca0671385ccaa",
