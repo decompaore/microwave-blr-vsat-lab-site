@@ -12,8 +12,8 @@
  * Chaque chapitre : { id, group, title, intro?, sections: [{ id, title, html }] }.
  * Liens internes dans le HTML : <a href="#" data-doc="chapitre" data-sec="section">.
  *
- * Contenu réservé à l'enseignant : 
- * à l'intérieur des gabarits (retiré des paquets élève et examen).
+ * Passages réservés à l'enseignant : docs-enseignant.js (version enseignant seulement), repérés
+ * dans les gabarits par <!--ens:nom--> ; sections et chapitres de l'enseignant ajoutés par build().
  * ===================================================================== */
 (function (global) {
   'use strict';
@@ -85,7 +85,7 @@
             <tr><td><b>Conception RF/IP</b></td><td>Poser, relier, déplacer et paramétrer les équipements ; lire les bilans et le profil.</td></tr>
             <tr><td><b>Météo &amp; Propagation</b></td><td>La pluie est dessinée sur le plan et les atténuations sont affichées. Bouton <b>« Simuler un orage »</b> : la pluie monte de 0 à 100 mm/h puis redescend, et l’on voit la modulation adaptative (ACM) se replier puis remonter.</td></tr>
             <tr><td><b>Dépannage</b> <small>(version élève)</small></td><td>Voyants des équipements, <b>interventions</b> sur site (remplacer, repointer, refaire un branchement, reprendre un câble) et outil « Panne » (${kbd('C')}) pour couper un lien ou arrêter un équipement (test de résilience). Voir ${link('guide-depannage', '', 'Le mode Dépannage')}.</td></tr>
-            </table>
+            <!--ens:modes--></table>
             <p>Couleurs des liaisons radio : <span style="color:#22c55e">vert</span> = modulation maximale (ACM optimal), <span style="color:#f59e0b">orange</span> = repli de modulation (pluie, dépointage, obstacle…), <span style="color:#ef4444">rouge</span> = coupure. Les câbles Ethernet et fibre sont gris ; un lien RPL bloqué par l’anneau ERPS est en pointillés.</p>`,
         },
         {
@@ -393,7 +393,7 @@
           title: 'Le journal de dépannage',
           html: `<p>Vos mesures (bilan consulté, ping), réglages modifiés et interventions sont enregistrés dans un journal horodaté. Pendant un examen pratique, il est joint à la copie : l’examinateur voit si chaque correction a été précédée d’une mesure.</p>
             <p>Entraînement : <b>TP 12</b> (pannes fixes, corrigé détaillé) et <b>TP 16</b> (pannes tirées au hasard à chaque chargement).</p>
-            `,
+            <!--ens:journal-->`,
         },
       ],
     },
@@ -421,7 +421,7 @@
             <li>Chaque étape est <b>vérifiée automatiquement</b> : elle passe au vert quand l’objectif est atteint (ex. « marge au fading &gt; 25 dB »).</li>
             <li>Répondez aux questions sur votre compte rendu, ou sur la <b>fiche élève</b> imprimée.</li></ol>
             <p>Bouton <b>📄 Fiche élève</b> : fiche à imprimer (en-tête nominatif, tableaux de relevés, questions avec lignes de réponse). « Imprimer toutes les fiches élèves » en bas de la liste les regroupe.</p>
-            `,
+            <!--ens:tp-->`,
         },
       ],
     },
@@ -449,10 +449,8 @@
             <div class="tip">Pendant le dépannage pratique, vos mesures, réglages et interventions sont enregistrés dans un <b>journal</b> joint à la copie.</div>
             <div class="tip">Si le navigateur est fermé par erreur, l’examen reprend à la réouverture, sur le même poste.</div>`,
         },
-        
       ],
     },
-    
     {
       id: 'guide-fichiers',
       group: G_GUIDE,
@@ -580,7 +578,7 @@
             <li><b>Restaurer</b> : remplace le projet actuel par celui de l’indice (les révisions sont gardées). <b>Supprimer</b> (✕) retire la dernière révision. Ces deux actions s’annulent (Modifier › Annuler).</li></ul>
             <p>Les révisions sont enregistrées <b>dans le fichier du projet</b> (format 8) ; un fichier d’une version précédente s’ouvre sans révision. Les pannes simulées, coupures, dépointages et la pluie du moment n’apparaissent jamais dans une révision ni dans ses modifications. Pendant un examen, les révisions ne sont pas disponibles.</p>
             <p>Exercice complet : <b>TP 25</b> (circuit de validation d’un dossier remis par un sous-traitant : indice retouché, vérification, empreinte d’un dossier papier, nouvel indice vérifié).</p>
-            `,
+            <!--ens:revisions-->`,
         },
         {
           id: 'mesures-rsl',
@@ -634,7 +632,7 @@
             <ul><li><b>Échantillons</b> : la part des échantillons estime la part du <b>temps</b>. Au-delà de 10 dB (5 échantillons au moins dans le mois), le simulateur mesure l’<b>écart des courbes</b> : de combien de dB la courbe mesurée est décalée de celle de la P.530. Écart dans ± 5,7 dB (dispersion de la méthode, variabilité d’une année à l’autre comprise, UIT-R P.530-17 § 2.3.1) : distribution conforme ; écart positif : évanouissements plus fréquents que prévu (climat plus sévère que les cartes, dégagement insuffisant, réflexion sur le sol ou l’eau) ; négatif : moins fréquents (mois observés peu défavorables, ou calcul pessimiste). Le <b>p0 équivalent</b> est le facteur d’occurrence des trajets multiples qui donnerait la courbe mesurée.</li>
             <li><b>Intervalles</b> : un évanouissement d’une seconde marque tout l’intervalle de 15 min ; la part des intervalles touchés n’est qu’un <b>majorant</b> de la part du temps. On peut seulement dire si le calcul est <b>pessimiste</b> : la P.530 prévoit nettement plus (au-delà de la dispersion de la méthode) de temps d’évanouissement que les intervalles n’en contiennent, en comptant au moins un intervalle. Les <b>UAS</b> donnent l’indisponibilité mesurée, à comparer à l’indisponibilité calculée au mois le plus défavorable (moins d’un an observé) ou sur l’année.</li></ul>
             <p>Deux graphes : le RSL dans le temps (enveloppe des minimums et maximums, niveau de référence, calcul en ciel clair, seuil de la modulation la plus robuste) et les courbes de dépassement (échelle logarithmique, marge de la liaison). La pente de 10 dB par décade des évanouissements profonds est la signature des trajets multiples (loi de Rayleigh). <b>Exporter les courbes</b> : CSV des pourcentages mesurés et calculés par dB. Sous Node, <code>node tools/calculer.js</code> écrit aussi <code>journaux.csv</code>.</p>
-            <div class="note">Un mois observé n’est pas forcément le plus défavorable de l’année : observez de préférence la saison chaude et humide (fin de saison sèche et saison des pluies en Afrique de l’Ouest), et concluez prudemment sur moins d’un mois.</div>`,
+            <div class="note">Un mois observé n’est pas forcément le plus défavorable de l’année : observez de préférence la saison chaude et humide (fin de saison sèche et saison des pluies en Afrique de l’Ouest), et concluez prudemment sur moins d’un mois.</div><!--ens:journaux-supervision-->`,
         },
         {
           id: 'google-earth',
@@ -644,10 +642,10 @@
             <li><b>Faisceaux hertziens et BLR</b> : le <b>rayon radio</b> d’une antenne à l’autre, courbé selon le coefficient k comme dans l’onglet Profil &amp; Fresnel, coloré comme sur le canevas (vert, orange, rouge). Un clic donne la distance, la fréquence, le dégagement, le RSL, la modulation et le débit de chaque sens, la marge et la disponibilité.</li>
             <li><b>Zones de Fresnel</b> (dossier à cocher dans Google Earth) : la <b>1ère zone de Fresnel</b> autour du rayon, la <b>limite des 60 %</b> (en violet) et le <b>point critique</b> (trait rouge du sol au rayon). Si le relief de Google Earth traverse la limite des 60 %, le dégagement est insuffisant.</li>
             <li><b>Secteurs BLR</b> : l’éventail de chaque station de base (azimut, ouverture), jusqu’au terminal le plus lointain ; pour une antenne active, la zone balayée par le panneau (± 60°). <b>Faisceaux des antennes actives</b> : un éventail de l’ouverture à 3 dB vers chaque terminal servi (gain, écart à l’axe, groupe MU-MIMO dans la bulle). <b>Pointage VSAT</b> : la direction réglée de chaque parabole vers le satellite géostationnaire et, si elle s’en écarte, la direction exacte du satellite (en blanc).</li>
-            <li><b>Options</b> : éléments 3D (Fresnel, secteurs, pointage) ou rayons seuls, noms des sites sur la carte ou non, format KMZ (compressé) ou KML (texte).</li>
+            <li><b>Options</b> : éléments 3D (Fresnel, secteurs, pointage) ou rayons seuls, noms des sites sur la carte ou non, format KMZ (compressé) ou KML (texte).<!--ens:google-earth--></li>
             <li><b>Au bon endroit</b> : les sites placés sur le plan sont situés par l’<b>origine du plan</b> (réglages du projet ; Ouagadougou par défaut). Pour un vrai réseau, saisissez les coordonnées des sites ou importez-les (CSV, Excel, KML). En relief dessiné, l’altitude du sol est celle saisie : les pylônes peuvent sembler flotter ou s’enfoncer dans le relief de Google Earth ; en <b>relief réel</b> (tuiles importées), ils reposent sur le sol. Ces cas sont signalés dans le journal et dans la description du fichier.</li>
             <li><b>Retour</b> : un fichier KML de Google Earth (repères placés à la main, ou ce fichier lui-même) s’importe comme liste de sites (réglages du projet → <b>Importer des sites…</b>) ; seuls les sites sont repris.</li></ul>
-            <div class="note">L’export est indisponible pendant un examen. Une panne cachée n’apparaît que par ses symptômes (couleur du bond, RSL reçu) : elle n’est jamais nommée dans le fichier.</div>`,
+            <div class="note">L’export est indisponible pendant un examen. Une panne cachée n’apparaît que par ses symptômes (couleur du bond, RSL reçu) : elle n’est jamais nommée dans le fichier.<!--ens:google-earth-2--></div>`,
         },
         {
           id: 'vue-3d',
@@ -661,7 +659,7 @@
             <li><b>Cliquer</b> sur un site, un bond, un point critique ou le sommet d’un secteur affiche ses résultats (état, distance, RSL, modulation, marge, disponibilité…). <b>Centrer ici</b> rapproche la vue de l’élément ; <b>Voir dans l’inspecteur</b> (ou <b>Voir le profil</b> pour un point critique) ferme la vue 3D et sélectionne l’élément sur le canevas.</li>
             <li>De loin, les rayons et les mâts sont épaissis pour rester visibles ; de près, ils retrouvent une épaisseur réaliste. La caméra reste toujours au-dessus du relief.</li>
             <li><b>Survoler le bond</b> (bulle d’un bond) : la caméra suit le faisceau de l’extrémité A vers l’extrémité B, en regardant dans le sens du trajet (8 s plus 0,3 s par kilomètre). Un clic, la molette ou une touche arrête le survol.</li>
-            <li><b>Image PNG</b> : enregistre la vue affichée avec les noms des sites et un cartouche (titre, taille de la zone, exagération, Terre courbe ou plate, date, sources des altitudes).</li>
+            <li><b>Image PNG</b> : enregistre la vue affichée avec les noms des sites et un cartouche (titre, taille de la zone, exagération, Terre courbe ou plate, date, sources des altitudes).<!--ens:vue-3d--></li>
             <li>Tutoriel <b>T7 « Le réseau en 3D »</b> pour une première prise en main.</li></ul>
             <div class="note">Affichage seul : aucun calcul n’en dépend. La vue demande <b>WebGL</b> (Chrome, Edge ou Firefox à jour, accélération matérielle activée) ; sinon, un message l’indique. Une panne cachée n’y est jamais nommée : seuls ses symptômes (couleur du bond, RSL) sont visibles. En relief dessiné, le pied des pylônes est à l’altitude saisie pour le site.</div>`,
         },
@@ -670,7 +668,7 @@
           title: 'Illustrer un compte rendu',
           html: `<ul><li>Le bouton <b>image</b> (à droite de Sauvegarder) exporte le schéma du réseau en <b>SVG</b> : il s’insère dans un traitement de texte et reste net à l’impression.</li>
             <li>Le bouton <b>carte</b> (barre du canevas, à droite de « Tout afficher ») exporte la <b>carte du réseau</b> en image <b>PNG</b>, comme l’impression d’une carte dans Pathloss : la vue affichée du segment terrestre (sans le segment spatial), avec son fond (relief, courbes de niveau, paquet de carte, carte importée), un <b>quadrillage</b> (latitude / longitude si aucun n’est choisi), l’échelle graphique, le nord, et un <b>cartouche</b> en bas : nom du projet, système de coordonnées, date, légende des altitudes et <b>sources des données</b> à citer. L’image est faite en thème clair, en double résolution ; la vue et le thème sont rétablis aussitôt. Le fond OpenStreetMap en ligne n’y figure pas (tuiles d’un autre site, non reproductibles).</li>
-            
+            <!--ens:image-->
             <li>Le bilan pas à pas, le profil de Fresnel et l’aide au pointage peuvent être recopiés ou capturés (outil Capture d’écran de Windows : ${kbd('Win')} + ${kbd('Maj')} + ${kbd('S')}).</li></ul>`,
         },
       ],
@@ -888,7 +886,7 @@
             <p><b>Contamination des pilotes</b> (Marzetta, 2010). Les séquences SRS sont en nombre limité et réutilisées dans les cellules voisines. La station ne peut pas distinguer son terminal d’un terminal voisin qui a la même séquence : son estimation est la somme des deux canaux, et son faisceau vise aussi le voisin. Ce brouillage est <b>cohérent</b> : il croît avec le nombre d’antennes comme le signal. Avec L cellules voisines dont le terminal est reçu Δ dB plus faible :</p>
             <p class="formula">c = L · 10^(−2Δ/10) ;  1/SINR = 1/SNR + 1/SIR + c ;  SINR ≤ 1/c</p>
             <p>Exemple : L = 3, Δ = 6 dB → c = 3 × 10^(−1,2) → SINR plafonné à 7,2 dB, quelle que soit la taille du réseau d’antennes. Remèdes : plan de réutilisation des pilotes, séquences plus longues, coordination entre cellules.</p>
-            `,
+            <!--ens:mu-mimo-->`,
         },
         {
           id: 'pannes-mimo',
@@ -899,7 +897,7 @@
             <li><b>Inclinaison</b> : un support desserré change l’inclinaison mécanique ; les faisceaux passent au-dessus ou en dessous des terminaux. Tous les terminaux du panneau perdent du niveau, les plus proches ou les plus lointains selon le sens. Remède : repointer.</li>
             <li><b>Configuration</b> : MU-MIMO désactivé dans la station (un terminal à la fois) : les niveaux sont bons, mais chaque terminal n’a plus qu’une part du temps. Se voit dans l’inspecteur.</li></ul>
             <p><b>Méthode</b> : comparer le calculé et le mesuré de chaque terminal du panneau ; une baisse sur tous les terminaux du même panneau désigne l’antenne, pas un terminal ; descendant seul touché → calibration ; montant et descendant touchés → voies ou inclinaison (voyant).</p>
-            `,
+            <!--ens:pannes-mimo-->`,
         },
         {
           id: 'emf-mimo',
@@ -912,7 +910,7 @@
             <p><b>Forme du périmètre.</b> Devant le panneau, le contour r(θ, φ) suit l’enveloppe : large (± 60°) et peu épais. On balise une <b>boîte</b> : profondeur D, largeur, hauteur au-dessus et en dessous du panneau. Exemple : un 64T64R de 200 W à 3,5 GHz (enveloppe 25,7 dBi) donne D ≈ 10 m pour le public et 4,6 m pour les travailleurs, soit 20 m en puissance maximale théorique.</p>
             <p><b>Au sol</b>, l’antenne étant en hauteur, le public est loin du lobe principal : l’exposition est en général inférieure à 1 % de la limite. Elle est maximale à quelques dizaines ou centaines de mètres, là où le lobe incliné atteint le sol. Le risque concerne surtout les <b>toits-terrasses</b> et les <b>immeubles voisins</b> à hauteur d’antenne.</p>
             <p><b>Limites</b> : champ lointain seulement (à moins de quelques diamètres du panneau, la formule surestime) ; pas de réflexion sur le sol ni de cumul de plusieurs stations (un site partagé additionne les rapports S / S_lim de chaque émetteur) ; antenne passive : diagramme du 3GPP (ouvertures de 65° et 7 à 10°).</p>
-            `,
+            <!--ens:emf-mimo-->`,
         },
         {
           id: 'limites-mimo',
@@ -923,7 +921,7 @@
             <li><b>Cellule 5G NR</b> : affaiblissement moyen du TR 38.901 (tableau 7.4.1-1) pondéré par la probabilité de visibilité directe (tableau 7.4.2-1), marge d’ombrage de 1,28 σ (90 % des emplacements) ; puissance répartie sur 12·N<sub>RB</sub> sous-porteuses ; seuils de SNR des CQI (TS 38.214 tableau 2) repris de la 4G jusqu’au 64QAM, extrapolés pour le 256QAM ; surdébit de 14 % (FR1) ou 18 % (FR2) et 70 % du temps en descendant (TDD). Terminal à 26 GHz : antenne de 8 dBi et facteur de bruit augmenté de 3 dB. </li>
             <li><b>MU-MIMO</b> : canal géométrique en visibilité de la station (une direction par terminal, sans trajets multiples ni dispersion angulaire) : en réalité, les canaux sont moins corrélés en milieu urbain dense et le ZF y perd moins. Estimation du canal parfaite (hors contamination). Montant : puissances des terminaux réglées pour arriver au même niveau. La contamination ne s’applique qu’au MU-MIMO (pilotes SRS) ; le mode « Aucun » utilise le livre de codes (CSI-RS).</li>
             <li>Le TR 38.901 est plus pessimiste que le modèle d’Okumura-Hata en terrain dégagé : à 8 km d’un mât de 30 m, une gNodeB n78 en zone rurale (RMa, sans visibilité directe) ne couvre pas un terminal que la cellule 4G à 800 MHz couvre. C’est l’ordre de grandeur constaté sur le terrain (rayon de 3 à 5 km à 3,5 GHz en zone rurale).</li></ul>
-            `,
+            <!--ens:limites-mimo-->`,
         },
       ],
     },
@@ -1041,7 +1039,7 @@
             <li>Où lire la mesure : sélectionnez la liaison, onglet Bilan de liaison ; en recette réaliste, le bilan affiche « RSL calculé » puis « RSL mesuré sur l’équipement de réception » (pour le satellite, la valeur Es/N0 du bilan est celle du modem).</li>
             <li>En mode <b>recette réaliste</b>, chaque liaison réelle s’écarte un peu du calcul (± 2,5 dB au plus pour une liaison sans défaut), de façon reproductible, comme sur le terrain. Combinée à des pannes cachées, la recette fait apparaître les liaisons <b>non conformes</b>.</li>
             <li><b>Rapport de recette</b> (bouton de la fiche) : document imprimable avec chaque mesure, l’écart, la conclusion et la conclusion générale (conforme, non conforme, incomplète). Les mesures sont enregistrées avec le fichier, reprises dans le dossier technique et jointes à la copie d’examen.</li></ul>
-            `,
+            <!--ens:simulateur-recette-->`,
         },
       ],
     },
@@ -1201,7 +1199,7 @@
             <tr><td>${doc('tp-complementaires-imprimables.html', '📗 TP complémentaires')}</td><td>4 TP de 2 h avec fiches à compléter : étude d’un bond FH de 32 km, recette d’un réseau régional, dépannage sur sujet avec fiche d’intervention, avant-projet VSAT d’un site minier (appel d’offres).</td></tr>
             <tr><td>${doc('exercices-imprimables.html', '📙 Exercices')}</td><td>Les 40 exercices des 8 séries, avec lignes de réponse, puis leurs corrigés détaillés.</td></tr></table>
             <p>Les <b>fiches élèves</b> de chaque TP du simulateur s’impriment depuis la fenêtre des TP (bouton « 📄 Fiche élève »).</p>
-            `,
+            <!--ens:livrets-->`,
         },
       ],
     },
@@ -1280,13 +1278,26 @@
   }
 
   const COURSE_GROUPS = { memo: G_MEMO };
+  /** Version enseignant : notes, sections et chapitres réservés (docs-enseignant.js) ; null ailleurs. */
+  const ENS = MBV.Edition.enseignant('docs', { doc, G_GUIDE });
+  /** Passages réservés : <!--ens:nom--> remplacé par la note de l'enseignant, ou retiré. */
+  const notesEns = (h) => (typeof h === 'string' ? h.replace(/<!--ens:([\w-]+)-->/g, (m, nom) => (ENS && ENS.notes[nom]) || '') : h);
+  function avecEnseignant(chapitres) {
+    const res = [];
+    for (const c of chapitres) {
+      const sections = (c.sections || []).concat(ENS ? ENS.sections[c.id] || [] : []);
+      res.push(Object.assign({}, c, c.intro ? { intro: notesEns(c.intro) } : {}, c.sections ? { sections: sections.map((s) => (s.html ? Object.assign({}, s, { html: notesEns(s.html) }) : s)) } : {}));
+      if (ENS && ENS.chapitresApres[c.id]) res.push(...ENS.chapitresApres[c.id]);
+    }
+    return res;
+  }
   function build() {
     const course = (MBV.Course && Array.isArray(MBV.Course.chapters) ? MBV.Course.chapters : []).filter((c) => c.id !== 'guide');
     course.forEach((c) => {
       if (!c.group) c.group = COURSE_GROUPS[c.id] || G_COURS;
     });
     const form = MBV.Formation && Array.isArray(MBV.Formation.modules) ? formationChapters(MBV.Formation) : MBV.FormationEnc ? lockedFormation() : [];
-    return GUIDE.concat(MESURES, FICHES, course, form, PRINT);
+    return avecEnseignant(GUIDE.concat(MESURES, FICHES, course, form, PRINT));
   }
   const chapters = build();
   const groups = () => GROUPS.slice(0, 5).concat(chapters.some((c) => c.group === G_FORM) ? [G_FORM] : [], GROUPS.slice(5));

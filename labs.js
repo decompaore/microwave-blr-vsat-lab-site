@@ -70,7 +70,6 @@
   /* =================== TP 1 =================== */
   LABS.push({
     id: 'tp1',
-    
     num: 'TP 1',
     title: 'Dimensionnement d’un Faisceau Hertzien point-à-point (25 km)',
     subtitle: 'Bande 7 GHz vs 18 GHz, diamètre des paraboles, marge > 25 dB',
@@ -163,7 +162,6 @@
   /* =================== TP 2 =================== */
   LABS.push({
     id: 'tp2',
-    
     num: 'TP 2',
     title: 'Dégagement de la zone de Fresnel et hauteur de pylône',
     subtitle: 'Une colline obstrue le faisceau : profil topographique et surélévation',
@@ -357,7 +355,6 @@
   /* =================== TP 4 =================== */
   LABS.push({
     id: 'tp4',
-    
     num: 'TP 4',
     title: 'Boucle Locale Radio urbaine avec VLAN',
     subtitle: 'Raccorder 3 entreprises à une BTS 3,5 GHz et isoler leur trafic (VLAN 100/200/300)',
@@ -481,7 +478,6 @@
   /* =================== TP 5 =================== */
   LABS.push({
     id: 'tp5',
-    
     num: 'TP 5',
     title: 'Liaison VSAT d’un site minier isolé (GEO vs LEO)',
     subtitle: 'Pointage, Eb/N0, latence ~550 ms, orage en Ka vs C, bascule LEO',
@@ -740,7 +736,6 @@
   /* =================== TP 7 =================== */
   LABS.push({
     id: 'tp7',
-    
     num: 'TP 7',
     title: 'Faisceau E-Band 80 GHz en ville, secours 23 GHz',
     subtitle: 'Très haut débit sur 2 km, canaux larges, effondrement sous l’orage, bascule multibande',
@@ -852,7 +847,6 @@
   /* =================== TP 8 =================== */
   LABS.push({
     id: 'tp8',
-    
     num: 'TP 8',
     title: 'Protection 1+1 HSB d’un faisceau critique',
     subtitle: 'Pannes d’ODU, d’IDU et d’antenne : 1+0 contre 1+1, disponibilité',
@@ -956,7 +950,6 @@
   /* =================== TP 9 =================== */
   LABS.push({
     id: 'tp9',
-    
     num: 'TP 9',
     title: 'Anneau Ethernet hertzien protégé par ERPS (G.8032)',
     subtitle: 'Tempête de broadcast, lien RPL, bascule < 50 ms, retour automatique',
@@ -1075,7 +1068,6 @@
   /* =================== TP 10 =================== */
   LABS.push({
     id: 'tp10',
-    
     num: 'TP 10',
     title: 'Backhaul hybride : désenclaver un village par satellite et BLR',
     subtitle: 'VSAT vers le téléport, distribution locale en BLR, goulot d’étranglement, QoS',
@@ -1209,7 +1201,6 @@
   /* =================== TP 11 =================== */
   LABS.push({
     id: 'tp11',
-    
     num: 'TP 11',
     title: 'BLR : 5,8 GHz ou 26 GHz ? CPE intérieur ou extérieur ?',
     subtitle: 'Portée contre débit, pertes de mur, pluie en ondes millimétriques',
@@ -1409,7 +1400,6 @@
   /* =================== TP 12 =================== */
   LABS.push({
     id: 'tp12',
-    
     num: 'TP 12',
     title: '« Panne mystère » : remettre en service un réseau défaillant',
     subtitle: 'TP d’évaluation : 5 défauts cachés à trouver, expliquer et corriger',
@@ -1613,7 +1603,6 @@
   };
   LABS.push({
     id: 'tp14',
-    
     num: 'TP 14',
     title: 'Disponibilité d’un bond long et diversité d’espace',
     subtitle: 'Bond de 50 km à 6 GHz, trajets multiples (UIT-R P.530), objectif 99,99 %, configuration 1+1 SD',
@@ -1725,7 +1714,6 @@
   const nodeHalves15 = (api) => hops15(api).map((h) => (h.s && h.s.freq ? h.s.freq[h.s.ends.A.node.name === h.a ? 'A' : 'B'].half : null));
   LABS.push({
     id: 'tp15',
-    
     num: 'TP 15',
     title: 'Plan de fréquences d’un nœud hertzien et interférences',
     subtitle: 'Nœud à 3 directions en 15 GHz : règle haut / bas, canaux, polarisation, réutilisation, C/I',
@@ -2003,7 +1991,6 @@
   /* =================== TP 17 =================== */
   LABS.push({
     id: 'tp17',
-    
     num: 'TP 17',
     title: 'Bilan Direct-to-Device d’un smartphone : pourquoi le LEO et pas le GEO ?',
     subtitle: 'Smartphone ordinaire ↔ satellite LEO : RSRP, SNR, élévation, intérieur, liaison montante, comparaison GEO',
@@ -2095,7 +2082,6 @@
   /* =================== TP 18 =================== */
   LABS.push({
     id: 'tp18',
-    
     num: 'TP 18',
     title: 'Zone blanche : couverture terrestre, bascule et services progressifs',
     subtitle: 'Rayon d’une cellule 4G rurale, seuil de bascule, partage du faisceau satellite, phases de service',
@@ -2181,7 +2167,6 @@
   /* =================== TP 19 =================== */
   LABS.push({
     id: 'tp19',
-    
     num: 'TP 19',
     title: 'Catastrophe naturelle : continuité des services d’urgence',
     subtitle: 'BTS détruite, transmission coupée, saturation, orage sur la station sol, diversité de stations sol',
@@ -2269,7 +2254,6 @@
   /* =================== TP 20 =================== */
   LABS.push({
     id: 'tp20',
-    
     num: 'TP 20',
     title: 'IoT-NTN : répétitions, stockage et retransmission, dix ans d’autonomie',
     subtitle: 'Colliers de bétail au Sahel : bilan NB-IoT, masquage, pile, point GNSS, revisite, éphémérides',
@@ -2354,7 +2338,6 @@
   /* =================== TP 21 =================== */
   LABS.push({
     id: 'tp21',
-    
     num: 'TP 21',
     title: 'Mobilité et véhicules : bascules, Doppler et handover',
     subtitle: 'Camion et passager sur la route nationale : 4G → satellite → 4G, satellites défilants, grandes antennes',
@@ -2443,7 +2426,6 @@
   };
   LABS.push({
     id: 'tp22',
-    
     num: 'TP 22',
     title: 'Modèles UIT-R complets : du climat indicatif aux cartes de l’UIT',
     subtitle: 'Bond FH de 33 km à 8 GHz et liaison VSAT Ku : cartes numériques, P.530-19, P.841, P.618-14',
@@ -2597,7 +2579,6 @@
   const antDemo23 = (api) => ['ANT-CENTRE', 'ANT-ZI'].map((n) => (api.node(n) || { props: {} }).props.catalogueId || '');
   LABS.push({
     id: 'tp23',
-    
     num: 'TP 23',
     title: 'Équipements des constructeurs : fiche radio, antennes et contrôle à ± 0,5 dB',
     subtitle: 'Bond FH de 9,5 km à 18 GHz : fiche radio saisie, catalogue de démonstration, objectif de disponibilité',
@@ -2895,7 +2876,6 @@
   const db24 = (v) => f(Math.abs(v) < 0.05 ? 0 : v, 1);
   LABS.push({
     id: 'tp24',
-    
     num: 'TP 24',
     title: 'Calibration par la mesure : tournée 4G et journaux de supervision d’un faisceau',
     subtitle: 'Partie A : mesures en roulant d’une cellule 4G et recalage du modèle ; partie B : journaux du NMS et enregistreur de niveau d’un bond FH de 32 km à 8 GHz',
@@ -3095,7 +3075,6 @@
   const revs25 = (api) => (api.topo && api.topo().revisions) || [];
   LABS.push({
     id: 'tp25',
-    
     num: 'TP 25',
     title: 'Circuit de validation d’un dossier : révisions, vérification et empreinte',
     subtitle: 'Projet remis par un sous-traitant : deux indices, une retouche à trouver, un indice C à établir et à faire vérifier',
@@ -3246,7 +3225,6 @@
   }
   LABS.push({
     id: 'tp26',
-    
     num: 'TP 26',
     title: 'Lire la carte et choisir l’emplacement d’un relais',
     subtitle: 'Île d’exercice : relief, courbes de niveau, coordonnées UTM, règle et profil rapide, carte du dossier',
@@ -3381,7 +3359,6 @@
   const flux27 = (api) => allFlows(api).filter((x) => /^Ent\. /.test(x.name || ''));
   LABS.push({
     id: 'tp27',
-    
     num: 'TP 27',
     title: 'Massive MIMO : antennes actives, MU-MIMO et périmètre de sécurité',
     subtitle: 'Équiper une BTS BLR et une gNodeB 5G de panneaux 64T64R, choisir le précodage, mesurer la contamination des pilotes et baliser le périmètre',
@@ -3637,7 +3614,22 @@
     { id: 'ex-d2d-vehicules', num: 'Ex 10', title: 'Véhicules connectés sur un corridor', subtitle: 'Télématique, appel du chauffeur, télémédecine depuis une ambulance', tags: ['d2d'], mode: 'design', desc: '<p>Une flotte quitte Bobo-Dioulasso : un camion à module télématique (antenne de toit), un camion dont le chauffeur n’a que son smartphone, une ambulance qui transmet de la vidéo. Le système satellite à <b>grandes antennes</b> offre plus de débit mais ne compte encore que quelques satellites : couverture <b>intermittente</b>. Quels services sont garantis, lesquels sont seulement « différés » ? Passez au système Direct-to-Cell et comparez.</p>', build: exD2dVehicules },
   ];
 
+  /*
+   * Corrigés des TP (version enseignant) : labs-corriges.js, absent des paquets élève et examen.
+   * Topologie de correction, fiche de synthèse attendue, corrigé de chaque question et code
+   * par défaut, reportés sur les TP ; null ailleurs.
+   */
+  const CORRIGES = MBV.Edition.enseignant('corriges', { CANDIDATS26, fhSite, fix, ID_CELL24, Lk, moteur24, N, planExo, saisie23 });
+  if (CORRIGES)
+    for (const lab of LABS) {
+      const c = CORRIGES.tp[lab.id];
+      if (!c) continue;
+      const { reponses, ...props } = c;
+      Object.assign(lab, props);
+      for (const i of Object.keys(reponses || {})) lab.steps[i].answer = reponses[i];
+    }
   MBV.Labs = { list: LABS, examples: EXAMPLES };
+  if (CORRIGES) Object.assign(MBV.Labs, CORRIGES.labs); // code enseignant par défaut
 
   /* ------------------------------------------------------------------
    * 3. COURS EMBARQUÉ
@@ -4119,7 +4111,7 @@ r = 1 / (0,477·d^0,633·R^(0,073·α)·f^0,123 − 10,579·(1 − e^(−0,024·
             html: `<p>En mode <b>Dépannage</b> (barre du haut), sélectionnez un équipement : l’inspecteur affiche ses <b>voyants</b> et les <b>interventions</b> possibles (remplacer, repointer, refaire le branchement, reprendre le câble). Le bilan de liaison compare le <b>RSL calculé</b> et le <b>RSL mesuré</b>. Une erreur de configuration se corrige directement dans les réglages de l’inspecteur.</p>
               <p>Les pannes sont <b>cachées</b> : seuls leurs symptômes sont visibles. Après une intervention, rien ne vous dit si elle était utile : <b>mesurez de nouveau</b>.</p>
               <p>Entraînement : <b>TP 12</b> (5 défauts fixes, corrigé détaillé) et <b>TP 16</b> (pannes tirées au hasard à chaque chargement). Évaluation : épreuve de <b>dépannage pratique</b> de l’onglet Examen (topologie verrouillée, notation des pannes réparées, des services rétablis, de la méthode et des interventions inutiles).</p>
-              `,
+              <!--ens:cours-simulateur-depannage-->`,
           },
         ],
       },

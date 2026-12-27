@@ -12,7 +12,7 @@
   const MBV = (root.MBV = root.MBV || {});
   MBV.Ui = MBV.Ui || {};
   MBV.Ui.activites = function (ctx) {
-  const { tard, S, $, $$, html, brut, poser, esc, closeModals, loadTopology, lockedMsg, log, openDialog, openModal, pushHistory, randomFaults, setMode, stat, TEACHER, toast, U } = ctx;
+  const { enseignant, tard, S, $, $$, html, brut, poser, esc, closeModals, loadTopology, lockedMsg, log, openDialog, openModal, pushHistory, randomFaults, setMode, stat, TEACHER, toast, U } = ctx;
   const lireAPI = () => tard.API; // liaison tardive (objet) : app.js
   function labsList() {
     return MBV.Labs && Array.isArray(MBV.Labs.list) ? MBV.Labs.list : [];
@@ -105,7 +105,7 @@
       return;
     }
     let solBtn = '';
-    
+    if (codeEnseignant) solBtn = codeEnseignant.boutonCorrection(cur);
     poser(det, html`<div class="lab-header"><div><div class="small-muted">${(cur.num)} · durée ${(cur.duration || '2 h')} · niveau ${(cur.level || 'Bac Pro')}</div><h3>${(cur.title)}</h3><div class="lab-tags">${(cur.tags || []).map((t) => html`<span class="tag ${t}">${(t.toUpperCase())}</span>`)}</div></div><div class="btn-row" style="margin:0"><button class="btn btn-accent" id="lab-start">Charger la topologie du TP</button>${solBtn}${hasAnswerKeys() ? html`<button class="btn ${S.teacher ? 'btn-teacher-on' : ''}" id="lab-teacher" title="Afficher / masquer le corrigé (réservé à l’enseignant)">${S.teacher ? '🔓 Masquer le corrigé' : '🔒 Corrigé enseignant'}</button>` : ''}<button class="btn" id="lab-sheet" title="Fiche à distribuer aux élèves : en-tête nominatif, relevés de mesures, questions avec lignes de réponse (jamais de corrigé)">📄 Fiche élève</button><button class="btn" id="lab-print" title="Imprimer cette page${S.teacher ? ' avec le corrigé' : ''}">🖨 Imprimer</button></div></div>
       ${S.teacher ? html`<div class="teacher-banner">Mode enseignant : le corrigé est affiché sous chaque question. Pensez à le masquer avant de laisser le poste aux élèves.</div>` : ''}
       ${cur.context ? html`<h4>Contexte</h4><div class="doc">${brut(cur.context)}</div>` : ''}
@@ -114,7 +114,7 @@
       ${cur.conclusion ? html`<h4>Synthèse</h4><div class="doc">${brut(cur.conclusion)}</div>` : ''}
       ${S.teacher && cur.answerKey ? html`<h4>Corrigé — fiche de synthèse attendue</h4><div class="answer">${brut(cur.answerKey)}</div>` : ''}`);
     $('#lab-start').addEventListener('click', () => startLab(cur.id));
-    
+    if (codeEnseignant) codeEnseignant.brancherFiche(cur, startLab);
     $('#lab-print').addEventListener('click', () => window.print());
     $('#lab-sheet').addEventListener('click', () => printStudentSheets([cur]));
     openModal('modal-labs');
@@ -176,7 +176,8 @@
   function bindActTabs(nav) {
     $$('[data-acttab]', nav).forEach((b) => b.addEventListener('click', () => openLabs(undefined, b.dataset.acttab)));
   }
-  
+  /** Code enseignant, corrigés affichés, réglage du code : ui/enseignant/code.js ; null dans les paquets élève et examen. */
+  const codeEnseignant = enseignant('code', { $, html, S, evaluateLab, hasAnswerKeys, log, openDialog, openLabs, toast });
 
   function startLab(id, opts = {}) {
     if (lockedMsg()) return;
@@ -319,6 +320,6 @@
     });
   }
 
-  return { labsList, findActivity, isTutorial, openLabs, studentSheetHtml, printStudentSheets, hasAnswerKeys, startLab, startExample, closeLab, renderCoach, evaluateLab, initCoach,  };
+  return { labsList, findActivity, isTutorial, openLabs, studentSheetHtml, printStudentSheets, hasAnswerKeys, startLab, startExample, closeLab, renderCoach, evaluateLab, initCoach, codeEnseignant };
   };
 })(window);

@@ -13,7 +13,7 @@
   const MBV = (root.MBV = root.MBV || {});
   MBV.Ui = MBV.Ui || {};
   MBV.Ui.revisions = function (ctx) {
-  const { S, $, $$, html, joindre, poser, fmt, changer, loadTopology, lockedMsg, log, nomFichierProjet, openDialog, openVerifier, PROJET, pushHistory, revDate, serialize, sigSubtle, stat, TEACHER, telechargerTexte, toast } = ctx;
+  const { S, $, $$, html, joindre, poser, fmt, changer, loadTopology, lockedMsg, log, nomFichierProjet, openDialog, openVerifier, PROJET, pushHistory, revDate, serialize, sigSubtle, stat, enseignant, telechargerTexte, toast } = ctx;
   const revisions = () => (Array.isArray(S.topo.revisions) ? S.topo.revisions : []);
   const lsTexte = (k) => {
     try {
@@ -68,8 +68,8 @@
       for (const { r, v } of inv) log(`Révision ${r.indice} : la signature électronique du visa « ${PROJET.ROLE_LIBELLE[v.role].toLowerCase()} ${v.nom} » est invalide (visa, visas précédents ou contenu modifiés après la signature).`, 'warn');
     });
   }
-  let SIGN = null; // version enseignant : clé de signature du poste (créer, signer)
-  
+  /** Version enseignant : clé de signature du poste (créer, signer) ; null ailleurs (ui/enseignant/signature.js). */
+  const SIGN = enseignant('signature', { $, html, poser, cleTxt, log, lsTexte, PROJET, revDate, sigSubtle, stat, telechargerTexte, toast });
   /** Empreintes d'une révision (phase 6, étape 3) : contenu scellé (vérifié) et indice visé. */
   function revEmpreinteHtml(r) {
     const ok = PROJET.revisionIntacte(r);

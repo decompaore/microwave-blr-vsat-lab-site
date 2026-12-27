@@ -12,12 +12,13 @@
   const MBV = (root.MBV = root.MBV || {});
   MBV.Ui = MBV.Ui || {};
   MBV.Ui.depannage = function (ctx) {
-  const { tard, S, $, html, poser, esc, cableCut, changer, clockTxt, D2, faultCtx, faultOf, fhLinkOfNode, healthSignature, hw, isD2dTerm, isDead, linkName, log, neighborOfType, neighbors, nodeById, num, onRoute, PN, pushHistory, RADIO_MEDIA, routePos, stat, tirerPannes, toast, worse } = ctx;
+  const { tard, enseignant, S, $, html, poser, esc, cableCut, changer, clockTxt, D2, faultCtx, faultOf, fhLinkOfNode, healthSignature, hw, isD2dTerm, isDead, linkName, log, neighborOfType, neighbors, nodeById, num, onRoute, PN, pushHistory, RADIO_MEDIA, routePos, stat, tirerPannes, toast, worse } = ctx;
   const antenneCfg = (...a) => tard.antenneCfg(...a); // liaison tardive : ui/champs.js
   const primaryRadioLink = (...a) => tard.primaryRadioLink(...a); // liaison tardive : ui/inspecteur.js
-  let faultBarHook = () => {};
-  /** Barre des pannes (version enseignant) : accès pour la barre d’état, qui est dans un autre module. */
-  const appelerFaultBar = () => faultBarHook();
+  /** Barre des pannes (version enseignant) : mise à jour par la barre d’état, qui est dans un autre module. */
+  const appelerFaultBar = () => {
+    if (pannesEnseignant) pannesEnseignant.barre();
+  };
   /** Position affichée d'un équipement (un satellite défilant est décalé le long de son orbite). */
   function vpos(n) {
     if (onRoute(n)) {
@@ -46,7 +47,8 @@
     return done;
   }
 
-  
+  /** Outils de l'enseignant (mode Diagnostic : tirage, révéler, réparer, encadré « Pannes ») : ui/enseignant/pannes.js ; null dans les paquets élève et examen. */
+  const pannesEnseignant = enseignant('pannes', { $, html, poser, changer, faultCtx, faultOf, healthSignature, linkName, log, num, PN, pushHistory, randomFaults, S, stat, toast, worse });
 
   /* --- Mode Dépannage : journal, interventions, voyants --- */
   /** Journal d'intervention (mesures, interventions) : sert aussi à l'examen pratique. */
@@ -154,6 +156,6 @@
   }
 
 
-  return { appelerFaultBar, vpos, hasMovingSat, setClock, updateClockUi, randomFaults, journalAdd, hopOf, recordMeasure, intervene, interventionBox, ledsFor, ledsHtml,  };
+  return { appelerFaultBar, vpos, hasMovingSat, setClock, updateClockUi, randomFaults, journalAdd, hopOf, recordMeasure, intervene, interventionBox, ledsFor, ledsHtml, pannesEnseignant};
   };
 })(window);

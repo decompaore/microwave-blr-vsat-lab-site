@@ -43,6 +43,8 @@
   const { C_KM_MS, RECETTE_TOL, D2D_MEDIA } = MBV.Moteur;
   /** Version de l'application (edition.js) : enseignant (complète) ou élève (paquet sans corrigés). */
   const TEACHER = !(MBV.Edition && MBV.Edition.role === 'eleve');
+  /** Porte d'entrée du code de l'enseignant (ui/enseignant/) : edition.js ; null dans les paquets élève et examen. */
+  const enseignant = MBV.Edition.enseignant;
   const MAST_PX_PER_M = 0.9; // longueur du mât dessiné au-dessus d'un pylône (px par mètre)
   const OBST_PX_PER_M = 0.35; // jauge de hauteur d'un obstacle (px par mètre)
   const FLOOR_PX = 4; // jauge d'un immeuble (px par étage)
@@ -187,10 +189,10 @@
   /* --- Documentation (docs.js : guide, instruments, fiches ; labs.js : cours) : ui/documentation.js --- */
   const { docState, openDocs, formationResume, renderDocsNav } = MBV.Ui.documentation({ $, $$, html, brut, poser, log, openModal, stat });
   /* --- Pannes du mode Dépannage (pannes.js) : ui/depannage.js --- */
-  const { appelerFaultBar, vpos, hasMovingSat, setClock, updateClockUi, randomFaults, journalAdd, hopOf, recordMeasure, intervene, interventionBox, ledsFor, ledsHtml,  } = MBV.Ui.depannage({ tard, S, $, html, poser, esc, cableCut, changer, clockTxt, D2, faultCtx, faultOf, fhLinkOfNode, healthSignature, hw, isD2dTerm, isDead, linkName, log, neighborOfType, neighbors, nodeById, num, onRoute, PN, pushHistory, RADIO_MEDIA, routePos, stat, tirerPannes, toast, worse });
+  const { appelerFaultBar, vpos, hasMovingSat, setClock, updateClockUi, randomFaults, journalAdd, hopOf, recordMeasure, intervene, interventionBox, ledsFor, ledsHtml, pannesEnseignant } = MBV.Ui.depannage({ tard, enseignant, S, $, html, poser, esc, cableCut, changer, clockTxt, D2, faultCtx, faultOf, fhLinkOfNode, healthSignature, hw, isD2dTerm, isDead, linkName, log, neighborOfType, neighbors, nodeById, num, onRoute, PN, pushHistory, RADIO_MEDIA, routePos, stat, tirerPannes, toast, worse });
   Object.assign(tard, { appelerFaultBar, journalAdd });
   /* --- Recette réaliste : écarts de terrain reproductibles (graine), fiche et rapport de recette : ui/recette.js --- */
-  const { ensureRecette, recetteFicheHtml, bindRecetteFiche, recetteRapportHtml } = MBV.Ui.recette({ tard, S, $, $$, esc, fmt, changer, journalAdd, log, num, pushHistory, RECETTE_TOL, recetteCfg, recetteOn, recetteRows, recetteTol, recetteVerdict, stat, TEACHER, toast });
+  const { ensureRecette, recetteFicheHtml, bindRecetteFiche, recetteRapportHtml } = MBV.Ui.recette({ tard, enseignant, S, $, $$, esc, fmt, changer, journalAdd, log, num, pushHistory, RECETTE_TOL, recetteCfg, recetteOn, recetteRows, recetteTol, recetteVerdict, stat, toast });
   /** Recalcule tous les liens puis la couche réseau (moteur.js). */
   function computeAll() {
     S.compteurs.calculs++;
@@ -552,7 +554,7 @@
   const { fieldsFor, periodTxt, geoTxt, linkFieldsFor, antenneCfg } = MBV.Ui.champs({ S, fmt, clockTxt, constellationOf, D2, d2dConstellation, fhTxInfo, geoOf, isEndpoint, linkName, M, MOT, neighborOfType, NET, num, PROJET, radioLinksOf, routeKmAt, RP, siteHeightM, SP, TOWER_MAX_M, TOWER_MIN_M, U, tard });
   Object.assign(tard, { antenneCfg, geoTxt, periodTxt });
   /* --- inspecteur : formulaires, propriétés et réglages du projet : ui/inspecteur.js --- */
-  const { setTowerHeight, setBuildingFloors, aimTransform, mountMaxHeight, mountHint, renderInspector, primaryRadioLink, issuesBlock } = MBV.Ui.inspecteur({ S, $, $$, html, brut, poser, esc, fmt, activerRecalage, CATALOG, changer, clampPos, climate, deleteLink, deleteNode, differer, dtResume, fieldsFor, fondActif, fondEtatTexte, geoOf, interventionBox, ipaneProps, isD2dTerm, isEndpoint, isSite, journalAdd, jrnResume, ledsHtml, linkById, linkFieldsFor, linkName, log, lsGetE, lsSetE, MEDIUM_LABEL, mesResume, MOUNTABLE, neighborOfType, neighbors, nodeById, num, openJournaux, openMesures, openParcours, OSM_CLE, OSM_URL_CLE, osmUrl, planifierTuiles, PN, PROJET, pushHistory, RADIO_MEDIA, radioLinksOf, REF, render, renderBackground, renderBudget, renderNetworkPane, renderProfile, RP, setTool, siteHeightM, siteOf, stat, suivreFenetre, TEACHER, toast, TOWER_MAX_M, TOWER_MIN_M, tuiles, U, updateStatusBar, viderTuiles, vpos, tard,  });
+  const { setTowerHeight, setBuildingFloors, aimTransform, mountMaxHeight, mountHint, renderInspector, primaryRadioLink, issuesBlock } = MBV.Ui.inspecteur({ S, $, $$, html, brut, poser, esc, fmt, activerRecalage, CATALOG, changer, clampPos, climate, deleteLink, deleteNode, differer, dtResume, fieldsFor, fondActif, fondEtatTexte, geoOf, interventionBox, ipaneProps, isD2dTerm, isEndpoint, isSite, journalAdd, jrnResume, ledsHtml, linkById, linkFieldsFor, linkName, log, lsGetE, lsSetE, MEDIUM_LABEL, mesResume, MOUNTABLE, neighborOfType, neighbors, nodeById, num, openJournaux, openMesures, openParcours, OSM_CLE, OSM_URL_CLE, osmUrl, planifierTuiles, PN, PROJET, pushHistory, RADIO_MEDIA, radioLinksOf, REF, render, renderBackground, renderBudget, renderNetworkPane, renderProfile, RP, setTool, siteHeightM, siteOf, stat, suivreFenetre, toast, TOWER_MAX_M, TOWER_MIN_M, tuiles, U, updateStatusBar, viderTuiles, vpos, tard, pannesEnseignant, });
   Object.assign(tard, { aimTransform, renderInspector, issuesBlock, mountMaxHeight, setTowerHeight, mountHint, primaryRadioLink, setBuildingFloors });
   /* --- Altitudes du terrain (MNT, terrain.js) : tuiles gardées sur ce poste : ui/altitudes.js --- */
   const { terrainResume, openTerrain } = MBV.Ui.altitudes({ S, $, $$, html, poser, esc, fmt, changer, fond, geoOf, HORIZON_Y, isSite, log, lsGetE, lsSetE, M, num, openDialog, openDocs, REF, stat, terrainEtat, toast, visibleWorld });
@@ -577,7 +579,7 @@
   const { openVerifier, verifLancer, verifDernier } = MBV.Ui.verifier({ S, $, html, joindre, poser, PROJET, log, toast, stat, openDialog, serialize, revDate, sigSubtle });
   Object.assign(tard, { openVerifier });
   /* --- Révisions du projet (phase 6, étape 1) : indices A, B, …, projet tel que conçu et résultats figés (projet.js, moteur.js) : ui/revisions.js --- */
-  const { revisions, SIG_ETAT, verifierSignatures, revSignaturesApresChargement, planifierRevResume, revResume, openRevisions } = MBV.Ui.revisions({ S, $, $$, html, joindre, poser, fmt, changer, loadTopology, lockedMsg, log, nomFichierProjet, openDialog, openVerifier, PROJET, pushHistory, revDate, serialize, sigSubtle, stat, TEACHER, telechargerTexte, toast });
+  const { revisions, SIG_ETAT, verifierSignatures, revSignaturesApresChargement, planifierRevResume, revResume, openRevisions } = MBV.Ui.revisions({ S, $, $$, html, joindre, poser, fmt, changer, loadTopology, lockedMsg, log, nomFichierProjet, openDialog, openVerifier, PROJET, pushHistory, revDate, serialize, sigSubtle, stat, enseignant, telechargerTexte, toast });
   Object.assign(tard, { openRevisions, planifierRevResume, revResume });
   /* ------------------------------------------------------------------
    * 9. FICHIERS, EXPORT, MODALES, TP, DOCUMENTATION
@@ -686,10 +688,11 @@
   /* --- exports du canevas : SVG et image de la carte : ui/exports.js --- */
   const { svgString, exportSvg, libelleSourceMnt, imageCarte, exportCartePng } = MBV.Ui.exports({ S, fmt, angleCourt, applyTheme, applyView, carteUi, currentTheme, fitView, fond, fondActif, HORIZON_Y, kmPerPx, log, MAST_PX_PER_M, num, renderBackground, rendreFond, stat, svg, SVGNS, toast, U, wrap });
   /* --- Export vers Google Earth (kml.js) : ui/google-earth.js --- */
-  const { openGoogleEarth, exportGoogleEarth } = MBV.Ui.googleEarth({ S, $, catTelecharger, computeAll, log, MOT, openDialog, serialize, stat, TEACHER, toast });
+  const { openGoogleEarth, exportGoogleEarth } = MBV.Ui.googleEarth({ S, $, enseignant, catTelecharger, computeAll, log, MOT, openDialog, serialize, stat, toast });
   /* --- Vue 3D du relief (vue3d.js, Google Earth partie B) : ui/vue3d.js --- */
   const { v3d, openVue3d, v3dDessinerMaintenant, exportVue3dPng, imageVue3d, v3dClic, v3dBrancher } = MBV.Ui.vue3d({ S, $, html, poser, fmt, activateInspectorTab, closeModals, computeAll, geoOf, groundOf, HORIZON_Y, isSite, libelleSourceMnt, log, M, MOT, openModal, render, renderInspector, select, stat, suivreFenetre, toast, visibleWorld });
-  
+  /* --- Dossier technique du projet (version enseignant, ui/enseignant/) ; null ailleurs --- */
+  const DOSSIER = enseignant('dossier', { S, $, $$, html, poser, fmt, antenneCfg, applyTheme, CATALOG, changer, climate, closeModals, CLS_LABEL, computeAll, currentTheme, d2dProfileOf, distKm, faultOf, fitView, geoOf, groundOf, heightOf, HORIZON_Y, imageCarte, imageVue3d, kmPerPx, loadTopology, log, MEDIUM_LABEL, MOT, nodeById, num, openModal, PN, PROJET, recetteCfg, recetteRows, recetteTol, recetteVerdict, revDate, revisions, saveFile, serialize, SIG_ETAT, siteHeightM, siteOf, stat, svgString, toast, verifierSignatures });
   /* --- Modales --- */
   function openModal(id) {
     $('#' + id).hidden = false;
@@ -720,9 +723,9 @@
   }
 
   /* --- Activités : tutoriels, TP, exercices : ui/activites.js --- */
-  const { labsList, findActivity, isTutorial, openLabs, studentSheetHtml, printStudentSheets, hasAnswerKeys, startLab, startExample, closeLab, renderCoach, evaluateLab, initCoach,  } = MBV.Ui.activites({ tard, S, $, $$, html, brut, poser, esc, closeModals, loadTopology, lockedMsg, log, openDialog, openModal, pushHistory, randomFaults, setMode, stat, TEACHER, toast, U });
+  const { labsList, findActivity, isTutorial, openLabs, studentSheetHtml, printStudentSheets, hasAnswerKeys, startLab, startExample, closeLab, renderCoach, evaluateLab, initCoach, codeEnseignant } = MBV.Ui.activites({ enseignant, tard, S, $, $$, html, brut, poser, esc, closeModals, loadTopology, lockedMsg, log, openDialog, openModal, pushHistory, randomFaults, setMode, stat, TEACHER, toast, U });
   Object.assign(tard, { evaluateLab, findActivity, renderCoach });
-  
+  Object.assign(tard, { codeEnseignant });
   /* ------------------------------------------------------------------
    * 10. API PUBLIQUE (utilisée par labs.js pour vérifier les objectifs)
    * ------------------------------------------------------------------ */
@@ -877,7 +880,6 @@
       computeAll();
       return flows;
     },
-    
     /** Ping entre deux terminaux (comme l'outil Ping). */
     ping(qa, qb) {
       const a = API.node(qa);
@@ -1000,8 +1002,7 @@
     /** Version de l'application : true pour la version enseignant. */
     isTeacherEdition: () => TEACHER,
     /** Vérifie le code enseignant (insensible à la casse) ; toujours faux dans la version élève. */
-    checkTeacherCode: (code) => false,
-    
+    checkTeacherCode: (code) => !!codeEnseignant && codeEnseignant.codeOk(code),
     /** Imprime les fiches élèves des TP désignés (identifiants ou objets). */
     printStudentSheets: (ids) => printStudentSheets((ids || []).map((x) => (typeof x === 'string' ? findActivity(x) : x)).filter(Boolean)),
     studentSheetHtml: (id) => {
@@ -1029,7 +1030,6 @@
     loadQuiet: (json) => loadTopology(json, { keepView: true, silent: true }),
     /** Fenêtre d'information (titre, HTML) avec un bouton Fermer. */
     dialog: (title, html) => openDialog(title, html, [{ label: 'Fermer', cls: 'btn-accent' }]),
-    
     serialize,
     startLab,
     startExample,
@@ -1041,6 +1041,9 @@
     GRID,
   };
   Object.assign(tard, { API });
+  /** Version enseignant : correction des copies par recalcul, dossier technique, vérification (ui/enseignant/api.js) ; null ailleurs. */
+  const apiEnseignant = enseignant('api', { API, DOSSIER, S, $, computeAll, fieldsFor, findActivity, hopOf, linkFieldsFor, loadTopology, nodeById, PN, revisions, serialize, verifDernier, verifierSignatures, verifLancer });
+  if (apiEnseignant) Object.assign(API, apiEnseignant.methodes);
   MBV.App = API;
 
   /* ------------------------------------------------------------------
@@ -1072,7 +1075,6 @@
     $('#btn-docs').addEventListener('click', () => openDocs());
     $('#btn-theme').addEventListener('click', () => applyTheme(currentTheme() === 'light' ? 'dark' : 'light'));
     $('#btn-exam').addEventListener('click', () => openLabs(undefined, 'exam'));
-    
     $('#docs-search').addEventListener('input', (e) => {
       docState.q = e.target.value;
       renderDocsNav();
@@ -1150,9 +1152,9 @@
       mb.textContent = 'Dépannage';
       mb.title = 'Mesurer, localiser et réparer les pannes : voyants, interventions, outil « Panne »';
     }
-    
+    if (pannesEnseignant) pannesEnseignant.init();
     $('#st-edition').textContent = TEACHER ? 'Version enseignant' : 'Version élève';
-    
+    if (apiEnseignant) apiEnseignant.init();
     $('#st-edition').title = TEACHER ? 'Version complète : corrigés des TP (code enseignant), création et correction des examens. Ne pas distribuer aux élèves.' : 'Version élève : sans corrigés des TP ni outils de l’examinateur.';
     requestAnimationFrame(animLoop);
   }

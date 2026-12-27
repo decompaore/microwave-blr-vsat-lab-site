@@ -60,7 +60,6 @@
   let lastCopie = null; // dernière copie rendue (pour la télécharger à nouveau)
   let teacherOk = false; // espace examinateur déverrouillé (session)
   let view = 'home'; // home | create | grade
-  let draft = null; // sujet en cours de création
   let pendingSujet = null; // sujet chargé, examen pas encore commencé
   const grading = { sujet: null, copies: [], selected: null, bareme: null, corriges: {} };
   let timer = null;
@@ -195,14 +194,14 @@
     renderNav();
     if (exam) return renderExam();
     if (lastCopie && view === 'done') return renderDone();
-    
+    if (EX && teacherOk && EX.vues[view]) return EX.vues[view]();
     view = 'home';
     return renderHome();
   }
   function renderNav() {
     const teacher = ctx.api.hasAnswerKeys();
     const items = [['home', exam ? '⏱ Mon examen en cours' : '🎓 Passer un examen', exam ? 'Reprendre la composition' : 'Charger un sujet et composer']];
-    
+    if (EX && teacher && !exam) items.push(...EX.menu(teacherOk));
     poser(ctx.nav, items
       .map(([v, t, sub]) => html`<button class="nav-item ${(view === v || (exam && v === 'home')) ? 'active' : ''}" data-examview="${v}">${(t)}<small>${(sub)}</small></button>`)
       );
@@ -233,7 +232,7 @@
         <div class="btn-row"><button class="btn btn-accent" id="ex-start" ${s ? '' : 'disabled'}>▶ Commencer l’examen</button></div>
         <div id="ex-home-msg"></div>
       </div>`];
-    
+    if (EX && teacher) h.push(EX.boite(teacherOk));
     poser(ctx.detail, joindre(h));
     const msg = ctx.detail.querySelector('#ex-home-msg');
     ctx.detail.querySelector('#ex-sujet-file').addEventListener('change', async (e) => {
@@ -260,7 +259,19 @@
       if (!root.confirm(`Commencer l’examen « ${pendingSujet.title} » (${pendingSujet.durationMin} min) ? Le chronomètre démarre immédiatement.`)) return;
       startExam(pendingSujet, { nom, prenom, classe });
     });
-    
+    const unlock = ctx.detail.querySelector('#ex-unlock');
+    if (unlock) {
+      const go = () => {
+        if (ctx.api.checkTeacherCode(ctx.detail.querySelector('#ex-code').value)) {
+          teacherOk = true;
+          if (grading.copies.length) view = 'grade';
+          ctx.api.log('Espace examinateur déverrouillé.', 'ok');
+          render(ctx);
+        } else ctx.api.toast('Code incorrect.', 'error');
+      };
+      unlock.addEventListener('click', go);
+      ctx.detail.querySelector('#ex-code').addEventListener('keydown', (e) => e.key === 'Enter' && go());
+    }
   }
 
   /* ------------------------------------------------------------------
@@ -373,7 +384,29 @@
       api.toast('Sujet chargé : indiquez votre identité, puis « Commencer l’examen ».', 'ok');
       return true;
     }
-    
+    if (EX && j.format === CORRIGE_FORMAT && api.hasAnswerKeys()) {
+      try {
+        const n = EX.ajouterCorrige(j);
+        view = teacherOk ? 'grade' : 'home';
+        api.openLabs(undefined, 'exam');
+        api.toast(`Corrigé du dépannage chargé (${n} sujet(s)).`, 'ok');
+      } catch (err) {
+        api.toast(err.message, 'error');
+      }
+      return true;
+    }
+    if (EX && j.format === COPIE_FORMAT && api.hasAnswerKeys()) {
+      try {
+        EX.addCopy(j, 'copie');
+      } catch (err) {
+        api.toast(err.message, 'error');
+        return true;
+      }
+      view = teacherOk ? 'grade' : 'home';
+      api.openLabs(undefined, 'exam');
+      api.toast(teacherOk ? 'Copie ajoutée à la correction.' : 'Copie chargée : saisissez le code enseignant pour la corriger.', 'info');
+      return true;
+    }
     api.toast('Ce fichier est une copie d’examen : elle se corrige dans la version enseignant.', 'warn');
     return true;
   }
@@ -620,7 +653,7 @@
       });
   }
 
-  
+  /* Création des sujets, sujets individuels et correction des copies : ui/enseignant/examinateur.js (EX ci-dessous). */
 
   /* ------------------------------------------------------------------
    * Reprise d'un examen interrompu (rechargement de la page)
@@ -641,14 +674,21 @@
   }
   root.addEventListener('load', () => setTimeout(resume, 50));
 
-  MBV.Exam = {
+  /** Accès au contexte de la fenêtre (variable réaffectée par render et par les tests). */
+  const lireCtx = () => ctx;
+  const poserCtx = (v) => {
+    ctx = v;
+  };
+  /** Version enseignant : espace examinateur (ui/enseignant/examinateur.js) ; null dans les paquets élève et examen. */
+  const EX = MBV.Edition.enseignant('examinateur', { fmt, html, brut, joindre, poser, LS_GRADES, SUJET_FORMAT, COPIE_FORMAT, CORRIGE_FORMAT, LS_SERIES, lireCtx, poserCtx, grading, lsGet, lsSet, download, enc, dec, PREUVES_MAX, PRATIQUE_BAREME, pratiqueMax, slug, parseNum, hhmm, dateFr, round05, readFile, exoIndex, labsList, labById, hasExerciseAnswers });
+
+  MBV.Exam = Object.assign({
     render,
     onProgress,
     openJson,
     submitAsk,
     active: () => !!exam,
     /* accès pour les tests et l'intégration */
-    
     _state: () => ({ exam, view, teacherOk, grading }),
-  };
+  }, EX ? EX.essais : {}); // accès des tests à la correction : version enseignant seulement
 })(typeof window !== 'undefined' ? window : globalThis);

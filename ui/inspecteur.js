@@ -13,8 +13,8 @@
   const MBV = (root.MBV = root.MBV || {});
   MBV.Ui = MBV.Ui || {};
   MBV.Ui.inspecteur = function (ctx) {
-  const { S, $, $$, html, brut, poser, esc, fmt, activerRecalage, CATALOG, changer, clampPos, climate, deleteLink, deleteNode, differer, dtResume, fieldsFor, fondActif, fondEtatTexte, geoOf, interventionBox, ipaneProps, isD2dTerm, isEndpoint, isSite, journalAdd, jrnResume, ledsHtml, linkById, linkFieldsFor, linkName, log, lsGetE, lsSetE, MEDIUM_LABEL, mesResume, MOUNTABLE, neighborOfType, neighbors, nodeById, num, openJournaux, openMesures, openParcours, OSM_CLE, OSM_URL_CLE, osmUrl, planifierTuiles, PN, PROJET, pushHistory, RADIO_MEDIA, radioLinksOf, REF, render, renderBackground, renderBudget, renderNetworkPane, renderProfile, RP, setTool, siteHeightM, siteOf, stat, suivreFenetre, TEACHER, toast, TOWER_MAX_M, TOWER_MIN_M, tuiles, U, updateStatusBar, viderTuiles, vpos, tard,  } = ctx;
-  
+  const { S, $, $$, html, brut, poser, esc, fmt, activerRecalage, CATALOG, changer, clampPos, climate, deleteLink, deleteNode, differer, dtResume, fieldsFor, fondActif, fondEtatTexte, geoOf, interventionBox, ipaneProps, isD2dTerm, isEndpoint, isSite, journalAdd, jrnResume, ledsHtml, linkById, linkFieldsFor, linkName, log, lsGetE, lsSetE, MEDIUM_LABEL, mesResume, MOUNTABLE, neighborOfType, neighbors, nodeById, num, openJournaux, openMesures, openParcours, OSM_CLE, OSM_URL_CLE, osmUrl, planifierTuiles, PN, PROJET, pushHistory, RADIO_MEDIA, radioLinksOf, REF, render, renderBackground, renderBudget, renderNetworkPane, renderProfile, RP, setTool, siteHeightM, siteOf, stat, suivreFenetre, toast, TOWER_MAX_M, TOWER_MIN_M, tuiles, U, updateStatusBar, viderTuiles, vpos, tard, pannesEnseignant, } = ctx;
+  const lireCodeEnseignant = () => tard.codeEnseignant; // liaison tardive (objet) : ui/activites.js
   const exporterSites = (...a) => tard.exporterSites(...a); // liaison tardive : ui/sites.js
   const importerSites = (...a) => tard.importerSites(...a); // liaison tardive : ui/sites.js
   const catResume = (...a) => tard.catResume(...a); // liaison tardive : ui/catalogues.js
@@ -420,7 +420,7 @@
       ipaneProps.appendChild(lw);
       if (PN().interventionsFor(n).length) ipaneProps.appendChild(interventionBox(n));
     }
-    
+    if (pannesEnseignant && S.mode === 'diag' && !S.examActive) ipaneProps.appendChild(pannesEnseignant.boite(n));
     const actions = document.createElement('div');
     actions.className = 'btn-row';
     const del = document.createElement('button');
@@ -497,7 +497,7 @@
     ipaneProps.appendChild(sec);
     if (st.issues && st.issues.length) ipaneProps.appendChild(issuesBlock(st.issues));
     if (S.mode === 'diag' && PN().interventionsFor(l).length) ipaneProps.appendChild(interventionBox(l));
-    
+    if (pannesEnseignant && S.mode === 'diag' && !S.examActive) ipaneProps.appendChild(pannesEnseignant.boite(l));
     const actions = document.createElement('div');
     actions.className = 'btn-row';
     const del = document.createElement('button');
@@ -524,7 +524,7 @@
   function projectSettingsHtml() {
     const st = S.topo.settings;
     let teacherHtml = '';
-    
+    if (lireCodeEnseignant()) teacherHtml = lireCodeEnseignant().reglagesHtml();
     return html`<div class="section" style="margin-top:6px"><div class="section-title">Projet</div>
       <div class="field"><label>Titre</label><input type="text" id="set-title" value="${(st.title)}"></div>
       <div class="field"><label>Origine du plan (lat.)</label><div class="inline"><input type="number" id="set-lat" step="0.01" value="${num(st.refLat, REF.lat)}"><span class="unit">° N</span></div></div>
@@ -610,7 +610,7 @@
       S.topo.settings[k] = v;
       changer('reglage');
     };
-    
+    if (lireCodeEnseignant()) lireCodeEnseignant().brancherReglages();
     $('#set-climate').addEventListener('change', (e) => {
       stat('climate_' + e.target.value);
       set('climate', e.target.value);

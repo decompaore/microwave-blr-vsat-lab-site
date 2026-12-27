@@ -12,7 +12,7 @@
   const MBV = (root.MBV = root.MBV || {});
   MBV.Ui = MBV.Ui || {};
   MBV.Ui.recette = function (ctx) {
-  const { tard, S, $, $$, esc, fmt, changer, journalAdd, log, num, pushHistory, RECETTE_TOL, recetteCfg, recetteOn, recetteRows, recetteTol, recetteVerdict, stat, TEACHER, toast } = ctx;
+  const { tard, enseignant, S, $, $$, esc, fmt, changer, journalAdd, log, num, pushHistory, RECETTE_TOL, recetteCfg, recetteOn, recetteRows, recetteTol, recetteVerdict, stat, toast } = ctx;
   const renderBudget = (...a) => tard.renderBudget(...a); // liaison tardive : ui/bilans.js
   function ensureRecette() {
     if (!S.topo.settings.recette) S.topo.settings.recette = { actif: false, seed: Math.floor(Math.random() * 1e9), tol: RECETTE_TOL, mesures: {} };
@@ -24,6 +24,8 @@
     const t = String(v === undefined || v === null ? '' : v).trim().replace(/\s/g, '').replace(',', '.').replace('−', '-');
     return t === '' ? null : Number.isFinite(Number(t)) ? Number(t) : NaN;
   };
+  /** Colonne « Réel », réglages et tirages de la recette (enseignant) : ui/enseignant/recette.js ; null dans les paquets élève et examen. */
+  const recetteEns = enseignant('recette', { $, fmt, changer, ensureRecette, log, num, pushHistory, RECETTE_TOL, recetteCfg, recetteRows, renderBudget });
   /** Fiche de recette (onglet Bilan de liaison, sans sélection). */
   function recetteFicheHtml() {
     const rows = recetteRows();
@@ -34,16 +36,16 @@
       ? `<p class="small-muted">Mode <b>recette réaliste</b> : comme sur le terrain, chaque liaison réelle s’écarte un peu du calcul (tolérances des émetteurs, gains réels des antennes, connecteurs, propagation). Sélectionnez chaque liaison, relevez la valeur <b>mesurée</b> sur l’équipement de réception (onglet Bilan de liaison), saisissez-la ci-dessous puis concluez. Écart toléré : ± ${fmt(tol, 1)} dB.</p>`
       : `<p class="small-muted">Saisissez la valeur relevée sur l’équipement de réception (onglet Bilan de liaison de chaque liaison) : l’écart avec le calcul et la conclusion s’affichent. Écart toléré : ± ${fmt(tol, 1)} dB.</p>`;
     let teacherCol = '';
-    
+    if (recetteEns) teacherCol = recetteEns.colonneTitre;
     h += `<table class="data-table recette-table"><thead><tr><th>Liaison · grandeur</th><th>Calcul</th><th>Mesure</th><th>Écart</th>${teacherCol}</tr></thead><tbody>`;
     rows.forEach((r) => {
       const v = recetteVerdict(r, tol);
       let realTd = '';
-      
+      if (recetteEns) realTd = recetteEns.cellule(r);
       h += `<tr><td>${esc(r.link)}<br><small>${esc(r.what)}</small></td><td class="num">${r.calc === null ? '—' : fmt(r.calc, 1) + ' ' + r.unit}</td><td><input type="text" inputmode="decimal" class="rec-in" data-recette="${esc(r.key)}" value="${r.mesure === null ? '' : fmt(r.mesure, 1)}" placeholder="—" aria-label="Mesure ${esc(r.what)}"></td><td class="num st-${v.code}">${v.ecart === null ? '' : (v.ecart > 0 ? '+' : '') + fmt(v.ecart, 1) + ' dB'}<br><small>${esc(v.txt)}</small></td>${realTd}</tr>`;
     });
     h += '</tbody></table>';
-    
+    if (recetteEns) h += recetteEns.reglagesHtml(tol);
     h += `<div class="btn-row"><button class="btn btn-xs" id="rec-rapport" title="Rapport de recette imprimable">🖨 Rapport de recette</button></div></div>`;
     return h;
   }
@@ -68,7 +70,7 @@
       if (el) el.addEventListener('click', fn);
     };
     b('#rec-rapport', openRecetteRapport);
-    
+    if (recetteEns) recetteEns.brancher(host, b);
   }
   /** Rapport de recette : document HTML imprimable (nouvelle fenêtre). */
   function recetteRapportHtml(technicien) {

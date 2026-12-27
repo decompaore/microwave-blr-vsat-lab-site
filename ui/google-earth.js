@@ -12,14 +12,16 @@
   const MBV = (root.MBV = root.MBV || {});
   MBV.Ui = MBV.Ui || {};
   MBV.Ui.googleEarth = function (ctx) {
-  const { S, $, catTelecharger, computeAll, log, MOT, openDialog, serialize, stat, TEACHER, toast } = ctx;
+  const { S, $, enseignant, catTelecharger, computeAll, log, MOT, openDialog, serialize, stat, toast } = ctx;
+  /** Version enseignant : choix du réseau « tel que conçu » (ui/enseignant/google-earth.js) ; null ailleurs. */
+  const geEnseignant = enseignant('googleEarth', {});
   const geUi = { conception: false, fresnel: true, etiquettes: true, format: 'kmz' };
   /** Bouton « Google Earth » : options, puis fichier KMZ (ou KML) à ouvrir dans Google Earth. */
   function openGoogleEarth() {
     if (S.examActive) return toast('Examen en cours : l’export vers Google Earth n’est pas disponible.', 'warn');
     if (!MBV.Kml) return toast('Module d’export Google Earth absent.', 'error');
     let conception = '';
-    
+    if (geEnseignant) conception = geEnseignant.optionConception(geUi);
     const reseau = conception
       ? `<div class="field-col"><label class="ge-opt"><input type="radio" name="ge-reseau" value="affiche" ${geUi.conception ? '' : 'checked'}> Réseau <b>tel qu’affiché</b> : état actuel, pluie et pannes comprises (couleurs du canevas)</label>${conception}</div>`
       : '<p class="small-muted">Réseau tel qu’affiché : état actuel, pluie comprise (couleurs du canevas).</p>';
@@ -55,7 +57,7 @@
     const date = new Date().toLocaleDateString('fr-FR');
     let r;
     try {
-      if (o.conception && TEACHER) r = MBV.Moteur.exporterKml(serialize(), { telQueConcu: true, t: S.sim.t, fresnel: o.fresnel !== false, etiquettes: o.etiquettes !== false, date });
+      if (o.conception && geEnseignant) r = MBV.Moteur.exporterKml(serialize(), { telQueConcu: true, t: S.sim.t, fresnel: o.fresnel !== false, etiquettes: o.etiquettes !== false, date });
       else {
         // Calcul direct : lecture d'un résultat à jour pour l'export (rien ne change à l'écran)
         computeAll();
@@ -75,7 +77,7 @@
     const nom = 'google-earth-' + (S.topo.settings.title || 'reseau').replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 60) + (kml ? '.kml' : '.kmz');
     if (o.telecharger !== false) {
       catTelecharger(nom, kml ? r.texte : MBV.Kml.kmz(r.texte), kml ? 'application/vnd.google-earth.kml+xml' : 'application/vnd.google-earth.kmz');
-      log(`Fichier Google Earth enregistré : ${nom} (${d.sites.length} site(s), ${d.liaisons.length} liaison(s) radio${d.fresnel && d.fresnel.length ? ', zones de Fresnel' : ''}${o.conception && TEACHER ? ', réseau tel que conçu' : ''}).`, 'ok');
+      log(`Fichier Google Earth enregistré : ${nom} (${d.sites.length} site(s), ${d.liaisons.length} liaison(s) radio${d.fresnel && d.fresnel.length ? ', zones de Fresnel' : ''}${o.conception && geEnseignant ? ', réseau tel que conçu' : ''}).`, 'ok');
       for (const a of d.avertissements) log('Google Earth : ' + a, 'warn');
       stat('google_earth');
     }
