@@ -1,5 +1,5 @@
 MicroWave, BLR & VSAT Lab — version élève
-Version : 2026-12-26-f030c2f
+Version : 2026-12-27-63411bc
 
 LANCER LE SIMULATEUR
   Double-cliquez sur index.html (Chrome, Edge ou Firefox récent).

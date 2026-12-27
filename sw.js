@@ -11,9 +11,9 @@
  *   intercepté ni mis en cache.
  * ===================================================================== */
 'use strict';
-const VERSION = 'c88e7a11f1f6';
+const VERSION = 'e5c2fe2a2e36';
 const FICHIERS = {
- "app.js": "50d21bcfbc5400c9c867cf945eb1951c568d0d0b16fbd3b49abc772a1650f746",
+ "app.js": "8c7fcc4e1fc8fab439106aa146624b2dd3771c38f04f5870c5bf5d711caec2c4",
  "carte.js": "0000698dc0fa94545f1e2c64a59a3082a64191a6035af86a35a068665b310b11",
  "cartes-uit.js": "3c36fbdb163818cf305e5bd0e684d33a83f5dcdb5089bf19022e4ff54af29839",
  "catalogue.js": "529f7531ccaa95bf1315b6386b075d5336d98ce02cd4a1d817057b45364552bc",
@@ -45,7 +45,7 @@ const FICHIERS = {
  "icone-512.png": "68598855e5d1bdc64f32f0c3db02e4cce9e3eabaa10818166ae92060f363a492",
  "icone-apple-180.png": "c440fb582869b7076b286c01b419381365f9f43ad984160b39044055bb442817",
  "icone-masque-512.png": "f0f32c5de511d66e85914844e3a2c8819baa29fef4c60c0d2f0b955d173ed8a3",
- "index.html": "68a4e4605751175325101eeb7555a69e32c51c7957b40cd23d4d453b574e1b82",
+ "index.html": "0f0e79c7f0ff60d8b393a5b43b012304fb66a3dff9be98314e01e7fee3696749",
  "ip_network.js": "4e1bc9e253d11f46152fae9518d410727e9c7fbb20699d7237870c45fa88d668",
  "kml.js": "8788f98fba4ef25da7b8d2165a9844af9711a00b70a471e64a6f6ea0013ad7be",
  "labs.js": "01d70b9b432263ed0fd56fbe69f98156c5807b222ca28fee0e0ca0671385ccaa",
@@ -63,6 +63,30 @@ const FICHIERS = {
  "tp-complementaires-imprimables.html": "08f1d071073ee8e615fc1b2a426c9792b5f278ad84e89ffa2da6dc4d03eeef20",
  "tutorials.js": "0f40b46298f8e8c2651d0b0d778cdcaf4322455f8405765368de189b41e29638",
  "tutoriels-imprimables.html": "511431bad7131a24111eae9eb431023b0c0fff2ad8d0bb39c621c0ef55a3d6be",
+ "ui/activites.js": "95c0112beaf578617f0f9422bc88ce3bea7aa596010032814b3b11307b5174a3",
+ "ui/altitudes.js": "f147e2d5bc3cda968617ce3d1dad1c6bdc05bd7e0895a5883bed78f748f0f839",
+ "ui/bilans.js": "4448e3cdc92c8d12fa7b575b7ff71630466854d151e97636033265a59530c07f",
+ "ui/canevas.js": "2b382611e39853ec3e57449944dc1344f7a8ab7fdb75656901606a5f6f5d24a6",
+ "ui/carte.js": "c98b4497b86db4626ed059658a828a8b209dedd589033c604f12a6d0fb485536",
+ "ui/cartes-uit.js": "043f13bbcf25f638b5ac0197c676ca5a8e318bcde81b919f4f75fa206e954dfd",
+ "ui/catalogues.js": "9d62a3c23546811e5e521ef75af6bcd0d09bd7b88e7a68a9125e0429e3b07a65",
+ "ui/champs.js": "ec03246a054323240096b0415e9eaaa7a641144685d1baf3634677e2318d82d5",
+ "ui/console.js": "3fba68b1502645b43e7e35277d7c59f86ee5d9c6dd0e8cc880f5325f6719ee1b",
+ "ui/depannage.js": "731381352c40168d530b98296378bffdd98315bd7d1ca51ee4be2131a040a3be",
+ "ui/documentation.js": "036472885fe4f8f24779f16f33e00eb160a8fca8c10f2d65cd1c26b35c9ebc9c",
+ "ui/exports.js": "4322e88d6637686dd2a714dd30bdea8b2320eecc1166f1535f976c3971fc0199",
+ "ui/fond.js": "8e729a8b9e66bf4e1ff9a080e47cdb312803ec5136f3bc2ffb0799c724ed5c8b",
+ "ui/google-earth.js": "bcab5e0c0aa3d15bcaaac3c446e40ba4f23bf9bcdcb5ea443f4e4a6e380c571e",
+ "ui/inspecteur.js": "b39e98497c951390bdf2f870cdcad5d47a2f6bdca439dad45d4fa469eff65f57",
+ "ui/interactions.js": "9d1400bc40e84f213a4d40b3206e2d91871c6dd760f6de8041493abe075e1e3a",
+ "ui/mesures.js": "6ba8ff18d304eec9114f75c9296094ed04a1c0fe8cac909a9914813cb6945cf8",
+ "ui/mimo.js": "bda472eaf878be73ea7e12c0566e04b7d80a983adf24b4c2434b0e01fe187f7a",
+ "ui/recette.js": "89951d5811d2f671644bb31c119915f6a665bac1925da84adfea714e82701a4a",
+ "ui/revisions.js": "7d9bf3f0f5cace6bd607cd552980b427bf40c7d6ede3d1b7f35a4864e284ed8c",
+ "ui/session.js": "5baa11eb90254e82a4ae1e28b4879715f175b70639ee5e7b398dd174594b59f6",
+ "ui/sites.js": "885b2ae2d54c1bef8f9a655162dec0b0242f3c474bb31978a6913d00099287b3",
+ "ui/verifier.js": "b0f18311dc4f9e3871995993b90765c8603e4d8e56b79e868218601be71bce4d",
+ "ui/vue3d.js": "ded860d13383bb73a13ae13b4176d342558be86dc93bfd8804a213791ec05fef",
  "vue3d.js": "2b4c5c47b315c589c04de2137a9ac5328dce202111b363e5f23f6493153ed9a4"
 };
 const PREFIXE = 'mbv-eleve-';
