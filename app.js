@@ -1153,9 +1153,9 @@
       mb.title = 'Mesurer, localiser et réparer les pannes : voyants, interventions, outil « Panne »';
     }
     if (pannesEnseignant) pannesEnseignant.init();
-    $('#st-edition').textContent = TEACHER ? 'Version enseignant' : 'Version élève';
+    $('#st-edition').textContent = TEACHER ? 'Version enseignant' : 'Version apprenant';
     if (apiEnseignant) apiEnseignant.init();
-    $('#st-edition').title = TEACHER ? 'Version complète : corrigés des TP (code enseignant), création et correction des examens. Ne pas distribuer aux élèves.' : 'Version élève : sans corrigés des TP ni outils de l’examinateur.';
+    $('#st-edition').title = TEACHER ? 'Version complète : corrigés des TP (code enseignant), création et correction des examens. Ne pas distribuer aux apprenants.' : 'Version apprenant : sans corrigés des TP ni outils de l’examinateur.';
     requestAnimationFrame(animLoop);
   }
 

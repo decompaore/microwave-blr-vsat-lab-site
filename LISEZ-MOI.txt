@@ -1,5 +1,5 @@
-MicroWave, BLR & VSAT Lab — version élève
-Version : 2026-12-27-5b5504f
+MicroWave, BLR & VSAT Lab — version apprenant
+Version : 2026-12-27-95872f7
 
 LANCER LE SIMULATEUR
   Double-cliquez sur index.html (Chrome, Edge ou Firefox récent).
@@ -23,6 +23,6 @@ RACCOURCIS UTILES
 INSTALLATION SUR LES POSTES WINDOWS DU LYCÉE (administrateur)
   Double-cliquez sur installer-eleve.cmd (les droits administrateur sont demandés).
   L’application est copiée dans « C:\Program Files\MicroWave BLR VSAT Lab »,
-  en lecture seule pour les élèves, avec un raccourci sur le bureau de tous
+  en lecture seule pour les apprenants, avec un raccourci sur le bureau de tous
   les utilisateurs et dans le menu Démarrer. Relancer le script met à jour.
   Désinstallation : installer-eleve.cmd -Desinstaller

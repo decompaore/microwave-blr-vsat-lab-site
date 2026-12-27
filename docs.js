@@ -72,7 +72,7 @@
           id: 'ecran',
           title: 'Les quatre zones de l’écran',
           html: `${FIG_ECRAN}
-            <ol><li><b>Barre supérieure</b> : fichiers (Nouveau, Ouvrir, Sauvegarder, export image), thème clair / sombre (◐), choix du <b>mode de travail</b>, curseur de <b>pluie</b> (0 à 100 mm/h), fenêtres <b>Travaux Pratiques (TP)</b>, <b>Examen</b> et <b>Documentation</b> (à droite ; « Doc » sur un écran étroit ou avec un zoom du navigateur, la barre passant au besoin sur deux lignes). Pendant une épreuve, la barre affiche aussi l’élève, le temps restant, <b>Consignes</b>, <b>Ma copie</b> et <b>Rendre ma copie</b>.</li>
+            <ol><li><b>Barre supérieure</b> : fichiers (Nouveau, Ouvrir, Sauvegarder, export image), thème clair / sombre (◐), choix du <b>mode de travail</b>, curseur de <b>pluie</b> (0 à 100 mm/h), fenêtres <b>Travaux Pratiques (TP)</b>, <b>Examen</b> et <b>Documentation</b> (à droite ; « Doc » sur un écran étroit ou avec un zoom du navigateur, la barre passant au besoin sur deux lignes). Pendant une épreuve, la barre affiche aussi l’apprenant, le temps restant, <b>Consignes</b>, <b>Ma copie</b> et <b>Rendre ma copie</b>.</li>
             <li><b>Boîte à outils</b> (à gauche) : les équipements, classés par famille. Le champ « Rechercher… » filtre la liste.</li>
             <li><b>Canevas</b> (au centre) : le plan du réseau. La barre d’outils du canevas donne les outils (sélection, liaison, flux, ping, panne, suppression), l’échelle du plan et le zoom. En dessous : le <b>journal d’événements</b>, la <b>console</b> (ping / traceroute) et le tableau des <b>flux de trafic</b>.</li>
             <li><b>Inspecteur</b> (à droite) : les réglages de l’élément sélectionné et ses analyses, en quatre onglets : <b>Paramètres</b>, <b>Bilan de liaison</b>, <b>Profil &amp; Fresnel</b>, <b>Réseau</b>.</li></ol>
@@ -84,7 +84,7 @@
           html: `<table><tr><th>Mode</th><th>Usage</th></tr>
             <tr><td><b>Conception RF/IP</b></td><td>Poser, relier, déplacer et paramétrer les équipements ; lire les bilans et le profil.</td></tr>
             <tr><td><b>Météo &amp; Propagation</b></td><td>La pluie est dessinée sur le plan et les atténuations sont affichées. Bouton <b>« Simuler un orage »</b> : la pluie monte de 0 à 100 mm/h puis redescend, et l’on voit la modulation adaptative (ACM) se replier puis remonter.</td></tr>
-            <tr><td><b>Dépannage</b> <small>(version élève)</small></td><td>Voyants des équipements, <b>interventions</b> sur site (remplacer, repointer, refaire un branchement, reprendre un câble) et outil « Panne » (${kbd('C')}) pour couper un lien ou arrêter un équipement (test de résilience). Voir ${link('guide-depannage', '', 'Le mode Dépannage')}.</td></tr>
+            <tr><td><b>Dépannage</b> <small>(version apprenant)</small></td><td>Voyants des équipements, <b>interventions</b> sur site (remplacer, repointer, refaire un branchement, reprendre un câble) et outil « Panne » (${kbd('C')}) pour couper un lien ou arrêter un équipement (test de résilience). Voir ${link('guide-depannage', '', 'Le mode Dépannage')}.</td></tr>
             <!--ens:modes--></table>
             <p>Couleurs des liaisons radio : <span style="color:#22c55e">vert</span> = modulation maximale (ACM optimal), <span style="color:#f59e0b">orange</span> = repli de modulation (pluie, dépointage, obstacle…), <span style="color:#ef4444">rouge</span> = coupure. Les câbles Ethernet et fibre sont gris ; un lien RPL bloqué par l’anneau ERPS est en pointillés.</p>`,
         },
@@ -128,7 +128,7 @@
         {
           id: 'etat',
           title: 'Barre d’état, journal et console',
-          html: `<ul><li><b>Barre d’état</b> (en bas) : mode courant, nombre d’équipements et de liens, <b>santé du réseau</b> (liaisons en service, dégradées, coupées), coordonnées du pointeur (cliquez pour changer de format : degrés-minutes-secondes, décimal, UTM, plan), altitude du terrain, distance depuis le site sélectionné, nom du fichier et <b>version</b> utilisée (élève ou enseignant).</li>
+          html: `<ul><li><b>Barre d’état</b> (en bas) : mode courant, nombre d’équipements et de liens, <b>santé du réseau</b> (liaisons en service, dégradées, coupées), coordonnées du pointeur (cliquez pour changer de format : degrés-minutes-secondes, décimal, UTM, plan), altitude du terrain, distance depuis le site sélectionné, nom du fichier et <b>version</b> utilisée (apprenant ou enseignant).</li>
             <li><b>Journal d’événements</b> : chaque action et chaque changement d’état (coupure, repli de modulation, basculement d’anneau…) y est horodaté.</li>
             <li><b>Console</b> : résultat des ping et traceroute.</li>
             <li><b>Flux de trafic</b> : chaque flux créé, son chemin, son débit et son état.</li>
@@ -419,8 +419,8 @@
           html: `<ol><li>Choisissez le TP et cliquez sur <b>« Charger la topologie du TP »</b> : le réseau de départ s’affiche (la topologie courante est remplacée).</li>
             <li>Le panneau flottant des <b>consignes</b> guide étape par étape. Il se déplace par son titre et se réduit (▾).</li>
             <li>Chaque étape est <b>vérifiée automatiquement</b> : elle passe au vert quand l’objectif est atteint (ex. « marge au fading &gt; 25 dB »).</li>
-            <li>Répondez aux questions sur votre compte rendu, ou sur la <b>fiche élève</b> imprimée.</li></ol>
-            <p>Bouton <b>📄 Fiche élève</b> : fiche à imprimer (en-tête nominatif, tableaux de relevés, questions avec lignes de réponse). « Imprimer toutes les fiches élèves » en bas de la liste les regroupe.</p>
+            <li>Répondez aux questions sur votre compte rendu, ou sur la <b>fiche apprenant</b> imprimée.</li></ol>
+            <p>Bouton <b>📄 Fiche apprenant</b> : fiche à imprimer (en-tête nominatif, tableaux de relevés, questions avec lignes de réponse). « Imprimer toutes les fiches apprenants » en bas de la liste les regroupe.</p>
             <!--ens:tp-->`,
         },
       ],
@@ -428,19 +428,19 @@
     {
       id: 'guide-examen',
       group: G_GUIDE,
-      title: 'Versions élève / enseignant et examens',
+      title: 'Versions apprenant / enseignant et examens',
       sections: [
         {
           id: 'versions',
           title: 'Les deux versions',
           html: `<table><tr><th>Version</th><th>Contenu</th></tr>
-            <tr><td><b>Élève</b></td><td>Tutoriels, TP, exercices corrigés, documentation, fiches élèves, mode Dépannage. Pas de corrigé des TP, pas d’injection ni de révélation des pannes, pas d’outil de création de sujets.</td></tr>
+            <tr><td><b>Apprenant</b></td><td>Tutoriels, TP, exercices corrigés, documentation, fiches apprenants, mode Dépannage. Pas de corrigé des TP, pas d’injection ni de révélation des pannes, pas d’outil de création de sujets.</td></tr>
             <tr><td><b>Enseignant</b></td><td>Tout le contenu, les corrigés des TP, les pannes cachées (mode Diagnostic) et l’espace examinateur : création des sujets et correction des copies.</td></tr></table>
             <p>La version utilisée est indiquée dans la barre d’état, en bas à droite.</p>`,
         },
         {
           id: 'passer',
-          title: 'Passer un examen (élève)',
+          title: 'Passer un examen (apprenant)',
           html: `<ol><li>Cliquez sur <b>Ouvrir</b> (barre supérieure) et choisissez le fichier <code>sujet-….json</code> donné par l’enseignant — ou bouton <b>🎓 Examen</b>, puis « Fichier sujet ».</li>
             <li>Un <b>sujet nominatif</b> affiche « Sujet nominatif : NOM Prénom » et remplit votre identité : vérifiez qu’il s’agit bien de vous. Sinon, saisissez nom, prénom et classe. Lisez les <b>consignes</b>, puis <b>Commencer l’examen</b>.</li>
             <li>La barre supérieure affiche votre nom, le <b>temps restant</b> (en rouge les 5 dernières minutes), <b>📋 Consignes</b> (à relire à tout moment), <b>Ma copie</b> (exercices, TP et dépannage de l’épreuve) et <b>📤 Rendre ma copie</b>.</li>
@@ -1198,7 +1198,7 @@
             <tr><td>${doc('tutoriels-imprimables.html', '📘 Tutoriels')}</td><td>13 tutoriels illustrés de captures d’écran (interface, bond FH, bilan, Fresnel, pluie et ACM, VSAT et pointage, LEO, BLR et VLAN, réseau IP et anneau, dépannage, recette, activités et examen), fiche mémo, grille d’auto-évaluation.</td></tr>
             <tr><td>${doc('tp-complementaires-imprimables.html', '📗 TP complémentaires')}</td><td>4 TP de 2 h avec fiches à compléter : étude d’un bond FH de 32 km, recette d’un réseau régional, dépannage sur sujet avec fiche d’intervention, avant-projet VSAT d’un site minier (appel d’offres).</td></tr>
             <tr><td>${doc('exercices-imprimables.html', '📙 Exercices')}</td><td>Les 40 exercices des 8 séries, avec lignes de réponse, puis leurs corrigés détaillés.</td></tr></table>
-            <p>Les <b>fiches élèves</b> de chaque TP du simulateur s’impriment depuis la fenêtre des TP (bouton « 📄 Fiche élève »).</p>
+            <p>Les <b>fiches apprenants</b> de chaque TP du simulateur s’impriment depuis la fenêtre des TP (bouton « 📄 Fiche apprenant »).</p>
             <!--ens:livrets-->`,
         },
       ],

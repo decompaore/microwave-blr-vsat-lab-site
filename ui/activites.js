@@ -82,7 +82,7 @@
         .map((l) => html`<button class="nav-item ${l.id === cur.id ? 'active' : ''}" data-lab="${(l.id)}"><span class="nav-num">${(l.num)}</span>${(l.title)}<small>${(l.subtitle || '')}</small></button>`)
         ,
     ]);
-    if (tab === 'tp') nav.insertAdjacentHTML('beforeend', html`<button class="btn btn-xs" id="lab-sheets-all" style="margin-top:8px;width:100%" title="Une fiche élève par TP, chacune sur une nouvelle page">📄 Imprimer toutes les fiches élèves</button>`);
+    if (tab === 'tp') nav.insertAdjacentHTML('beforeend', html`<button class="btn btn-xs" id="lab-sheets-all" style="margin-top:8px;width:100%" title="Une fiche apprenant par TP, chacune sur une nouvelle page">📄 Imprimer toutes les fiches apprenants</button>`);
     bindActTabs(nav);
     $$('[data-lab]', nav).forEach((b) => b.addEventListener('click', () => openLabs(b.dataset.lab, tab)));
     if ($('#lab-sheets-all')) $('#lab-sheets-all').addEventListener('click', () => printStudentSheets(labsList()));
@@ -106,8 +106,8 @@
     }
     let solBtn = '';
     if (codeEnseignant) solBtn = codeEnseignant.boutonCorrection(cur);
-    poser(det, html`<div class="lab-header"><div><div class="small-muted">${(cur.num)} · durée ${(cur.duration || '2 h')} · niveau ${(cur.level || 'Bac Pro')}</div><h3>${(cur.title)}</h3><div class="lab-tags">${(cur.tags || []).map((t) => html`<span class="tag ${t}">${(t.toUpperCase())}</span>`)}</div></div><div class="btn-row" style="margin:0"><button class="btn btn-accent" id="lab-start">Charger la topologie du TP</button>${solBtn}${hasAnswerKeys() ? html`<button class="btn ${S.teacher ? 'btn-teacher-on' : ''}" id="lab-teacher" title="Afficher / masquer le corrigé (réservé à l’enseignant)">${S.teacher ? '🔓 Masquer le corrigé' : '🔒 Corrigé enseignant'}</button>` : ''}<button class="btn" id="lab-sheet" title="Fiche à distribuer aux élèves : en-tête nominatif, relevés de mesures, questions avec lignes de réponse (jamais de corrigé)">📄 Fiche élève</button><button class="btn" id="lab-print" title="Imprimer cette page${S.teacher ? ' avec le corrigé' : ''}">🖨 Imprimer</button></div></div>
-      ${S.teacher ? html`<div class="teacher-banner">Mode enseignant : le corrigé est affiché sous chaque question. Pensez à le masquer avant de laisser le poste aux élèves.</div>` : ''}
+    poser(det, html`<div class="lab-header"><div><div class="small-muted">${(cur.num)} · durée ${(cur.duration || '2 h')} · niveau ${(cur.level || 'Bac Pro')}</div><h3>${(cur.title)}</h3><div class="lab-tags">${(cur.tags || []).map((t) => html`<span class="tag ${t}">${(t.toUpperCase())}</span>`)}</div></div><div class="btn-row" style="margin:0"><button class="btn btn-accent" id="lab-start">Charger la topologie du TP</button>${solBtn}${hasAnswerKeys() ? html`<button class="btn ${S.teacher ? 'btn-teacher-on' : ''}" id="lab-teacher" title="Afficher / masquer le corrigé (réservé à l’enseignant)">${S.teacher ? '🔓 Masquer le corrigé' : '🔒 Corrigé enseignant'}</button>` : ''}<button class="btn" id="lab-sheet" title="Fiche à distribuer aux apprenants : en-tête nominatif, relevés de mesures, questions avec lignes de réponse (jamais de corrigé)">📄 Fiche apprenant</button><button class="btn" id="lab-print" title="Imprimer cette page${S.teacher ? ' avec le corrigé' : ''}">🖨 Imprimer</button></div></div>
+      ${S.teacher ? html`<div class="teacher-banner">Mode enseignant : le corrigé est affiché sous chaque question. Pensez à le masquer avant de laisser le poste aux apprenants.</div>` : ''}
       ${cur.context ? html`<h4>Contexte</h4><div class="doc">${brut(cur.context)}</div>` : ''}
       ${cur.objectives ? html`<h4>Objectifs</h4><ul>${cur.objectives.map((o) => html`<li>${(o)}</li>`)}</ul>` : ''}
       <h4>Déroulement pas à pas</h4><ol class="lab-steps">${cur.steps.map((st) => html`<li><b>${(st.title)}</b><div class="doc" style="font-size:13px">${brut(st.html || '')}</div>${st.question ? html`<div class="question">❓ ${brut(st.question)}</div>` : ''}${S.teacher && st.answer ? html`<div class="answer"><div class="answer-title">✔ Corrigé</div>${brut(st.answer)}</div>` : ''}</li>`)}</ol>
@@ -136,7 +136,7 @@
       )
       .join('');
     return `<section class="sheet">
-      <header class="sh-head"><span>MicroWave, BLR &amp; VSAT Lab — Fiche élève</span><span>${esc(lab.num)} · ${esc(lab.duration || '2 h')}</span></header>
+      <header class="sh-head"><span>MicroWave, BLR &amp; VSAT Lab — Fiche apprenant</span><span>${esc(lab.num)} · ${esc(lab.duration || '2 h')}</span></header>
       <h1>${esc(lab.num)} — ${esc(lab.title)}</h1>
       ${lab.subtitle ? `<p class="sh-sub">${esc(lab.subtitle)}</p>` : ''}
       <table class="sh-id"><tr><td>Nom :</td><td></td><td>Prénom :</td><td></td></tr><tr><td>Classe :</td><td></td><td>Date :</td><td></td></tr><tr><td>Fichier sauvegardé :</td><td></td><td>Note :</td><td class="sh-note">/ 20</td></tr></table>
@@ -165,7 +165,7 @@
     };
     window.addEventListener('afterprint', done);
     stat('printSheet');
-    log(`Fiche${labs.length > 1 ? 's' : ''} élève prête${labs.length > 1 ? 's' : ''} à imprimer (${labs.map((l) => l.num).join(', ')}).`, 'info');
+    log(`Fiche${labs.length > 1 ? 's' : ''} apprenant prête${labs.length > 1 ? 's' : ''} à imprimer (${labs.map((l) => l.num).join(', ')}).`, 'info');
     window.print();
   }
 

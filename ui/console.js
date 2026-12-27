@@ -155,7 +155,7 @@
     h.textContent = radio.length || fl.length ? `Radio : ${radio.length - down - deg - idle} OK / ${deg} dégradé(s) / ${down} coupé(s)${idle ? ` / ${idle} en veille` : ''} · Flux : ${flOk}/${fl.length} OK` : '';
     h.className = down || (fl.length && flOk < fl.length) ? 'error' : deg ? 'warn' : 'ok';
     $('#st-file').textContent = S.topo.settings.title;
-    document.title = S.topo.settings.title + ' — MicroWave, BLR & VSAT Lab' + (TEACHER ? ' (enseignant)' : ' (élève)');
+    document.title = S.topo.settings.title + ' — MicroWave, BLR & VSAT Lab' + (TEACHER ? ' (enseignant)' : ' (apprenant)');
   }
 
   return { log, toast, term, showConsoleTab, runPing, openFlowDialog, renderFlowsTable, updateStatusBar };

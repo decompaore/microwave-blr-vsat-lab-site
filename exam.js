@@ -53,10 +53,10 @@
   const SUJET_FORMAT = 'mbv-exam-sujet';
   const COPIE_FORMAT = 'mbv-exam-copie';
   const CORRIGE_FORMAT = 'mbv-exam-corrige'; // corrigé du dépannage (audit S2) : gardé par l'examinateur, jamais distribué
-  const LS_SERIES = 'mbv-examen-series-v1'; // listes d'élèves des sujets individuels (copies manquantes)
+  const LS_SERIES = 'mbv-examen-series-v1'; // listes d'apprenants des sujets individuels (copies manquantes)
 
   let ctx = null; // { nav, detail, api }
-  let exam = null; // examen en cours (élève)
+  let exam = null; // examen en cours (apprenant)
   let lastCopie = null; // dernière copie rendue (pour la télécharger à nouveau)
   let teacherOk = false; // espace examinateur déverrouillé (session)
   let view = 'home'; // home | create | grade
@@ -489,7 +489,7 @@
     captureCurrent();
     const saved = exam.tps[id] && exam.tps[id].topology;
     ctx.api.startLab(id);
-    if (ctx.api.currentLabId() !== id) return; // chargement annulé par l'élève
+    if (ctx.api.currentLabId() !== id) return; // chargement annulé par l'apprenant
     if (saved) ctx.api.load(saved);
     exam.tps[id].evaluatedAt = exam.tps[id].evaluatedAt || Date.now();
     save();

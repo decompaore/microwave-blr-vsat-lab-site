@@ -114,7 +114,7 @@
     openDialog(
       'Vérifier un projet reçu',
       `<div class="mnt revisions">
-      <p>Contrôle un projet <b>sans l’ouvrir sur le canevas</b> ni le modifier. Pour chaque indice : <b>intégrité</b> du contenu figé (empreinte SHA-256), <b>signatures électroniques</b> des visas (et nom de la personne si sa clé est connue de ce poste), <b>recalcul</b> des résultats figés par le moteur de ce poste. Utile pour un dossier reçu d’un bureau d’études, d’un sous-traitant ou d’un élève.</p>
+      <p>Contrôle un projet <b>sans l’ouvrir sur le canevas</b> ni le modifier. Pour chaque indice : <b>intégrité</b> du contenu figé (empreinte SHA-256), <b>signatures électroniques</b> des visas (et nom de la personne si sa clé est connue de ce poste), <b>recalcul</b> des résultats figés par le moteur de ce poste. Utile pour un dossier reçu d’un bureau d’études, d’un sous-traitant ou d’un apprenant.</p>
       <div class="inline" style="flex-wrap:wrap;gap:6px"><button class="btn btn-xs btn-accent" id="verif-fichier">Choisir un projet (.json)…</button><input type="file" id="verif-file" accept=".json" hidden><button class="btn btn-xs" id="verif-ouvert">Vérifier le projet ouvert</button></div>
       <div class="field" style="margin-top:8px"><label for="verif-emp">Empreinte d’un dossier imprimé</label><input type="text" id="verif-emp" maxlength="100" placeholder="ex. 2d71 1642 b726 b044 (8 caractères au moins)"></div>
       <div id="verif-emp-res" class="small"></div>
