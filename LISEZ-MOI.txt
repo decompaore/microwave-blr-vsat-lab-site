@@ -1,5 +1,5 @@
 MicroWave, BLR & VSAT Lab — version apprenant
-Version : 2027-01-01-7b735f8
+Version : 2027-01-01-34d4c69
 
 LANCER LE SIMULATEUR
   Double-cliquez sur index.html (Chrome, Edge ou Firefox récent).
