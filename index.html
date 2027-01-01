@@ -73,6 +73,7 @@
       <symbol id="ico-save" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 4h13l3 3v13H4z"/><path d="M8 4v5h7V4M7 20v-6h10v6"/></g></symbol>
       <symbol id="ico-3d" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="m2 19 6-9 4 5 3-4 7 8z"/><path d="M12 2.5 18 6v5M12 2.5 6 6"/></g></symbol>
       <symbol id="ico-terre" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.7 3.9 5.7 3.9 9s-1.3 6.3-3.9 9c-2.6-2.7-3.9-5.7-3.9-9s1.3-6.3 3.9-9z"/></g></symbol>
+      <symbol id="ico-couverture" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13v8M9.5 21h5"/><circle cx="12" cy="11" r="1.6"/><path d="M8.2 7.2a5.4 5.4 0 0 0 0 7.6M15.8 7.2a5.4 5.4 0 0 1 0 7.6M5.4 4.4a9.4 9.4 0 0 0 0 13.2M18.6 4.4a9.4 9.4 0 0 1 0 13.2"/></g></symbol>
       <symbol id="ico-carte" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></g></symbol>
       <symbol id="ico-image" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="1.5"/><circle cx="9" cy="9.5" r="1.8"/><path d="m21 16-5-5-9 9"/></g></symbol>
       <symbol id="ico-close" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></symbol>
@@ -260,6 +261,7 @@
           <span id="zoom-value" class="zoom-value">100 %</span>
           <button class="tool" id="btn-zoom-in" title="Zoom avant (+)"><svg><use href="#ico-zoomin"/></svg></button>
           <button class="tool" id="btn-zoom-fit" title="Tout afficher (0)"><svg><use href="#ico-fit"/></svg></button>
+          <button class="tool" id="btn-couverture" title="Carte de couverture sur zone : niveau reçu des cellules 4G / 5G ou des stations BLR en chaque point, calculé par tranches"><svg><use href="#ico-couverture"/></svg></button>
           <button class="tool" id="btn-export-png" title="Exporter la carte en image PNG (vue affichée : fond, quadrillage, échelle, nord, cartouche avec légende et sources)"><svg><use href="#ico-carte"/></svg></button>
           <button class="tool" id="btn-google-earth" title="Exporter le réseau pour Google Earth (fichier KMZ : sites, bonds en 3D, zones de Fresnel, secteurs BLR, pointage VSAT)"><svg><use href="#ico-terre"/></svg></button>
           <button class="tool" id="btn-vue3d" title="Vue 3D du relief (altitudes importées ou terrain d’exercice ; sans Internet)"><svg><use href="#ico-3d"/></svg></button>
@@ -290,6 +292,7 @@
         </div>
         <div class="carte-attribution" id="carte-attribution" hidden></div>
         <div class="dt-legende" id="dt-legende" hidden></div>
+        <div class="couv-panneau" id="couv-panneau" hidden></div>
         <div class="fond-legende" id="fond-legende" hidden></div>
         <div class="canvas-hint" id="canvas-hint">Glissez des équipements depuis la boîte à outils, ou chargez un TP.</div>
         <div class="toast-zone" id="toast-zone" aria-live="polite"></div>
@@ -484,6 +487,7 @@ Utilisez l’outil Ping (P) puis cliquez sur deux terminaux.
   <!-- Modules de l'interface (refonte, étape 4) : chargés avant app.js, qui les assemble -->
   <script src="ui/verifier.js"></script>
   <script src="ui/mesures.js"></script>
+  <script src="ui/couverture.js"></script>
   <script src="ui/altitudes.js"></script>
   <script src="ui/catalogues.js"></script>
   <script src="ui/cartes-uit.js"></script>

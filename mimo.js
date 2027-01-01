@@ -481,6 +481,24 @@
     return { n1, n2, o1, o2, total: L * M, faisceaux: out };
   }
 
+  /** Mémoire des poids des faisceaux du livre de codes : clé = panneau et réglage (sans le pointage). */
+  const MEMO_POIDS_LIVRE = new Map();
+  function poidsFaisceauxDe(k, reglage, lc) {
+    const r0 = Object.assign({}, reglage);
+    delete r0.pointage;
+    const cle = JSON.stringify([k.id, k.trxV, k.trxH, k.kV, k.kH, k.dH, k.dV, k.lignes, k.colonnes, k.mode, k.fGHz, k.inclinaisonElecDeg, k.pertesDb, r0]);
+    let ws = MEMO_POIDS_LIVRE.get(cle);
+    if (!ws) {
+      ws = lc.faisceaux.map((f) => {
+        const r = Object.assign({}, r0, { numerique: { u: f.u, v: f.v } });
+        if (k.mode === 'hybride') r.analogique = { u: f.u, v: f.v };
+        return poids(k, r);
+      });
+      if (MEMO_POIDS_LIVRE.size > 50) MEMO_POIDS_LIVRE.clear();
+      MEMO_POIDS_LIVRE.set(cle, ws);
+    }
+    return ws;
+  }
   /**
    * Meilleur faisceau du livre de codes vers une direction (repère du site) et perte de quantification
    * par rapport au faisceau idéal pointé exactement sur elle.
@@ -488,14 +506,16 @@
   function meilleurFaisceau(cfg, dir, reglage = {}, livre) {
     const k = cfg.ne ? cfg : config(cfg);
     const lc = livre || livreCodes(k);
+    // Poids de chaque faisceau : ne dépendent que du panneau et du réglage (pas de la direction visée), gardés en mémoire
+    const pf = livre ? null : poidsFaisceauxDe(k, reglage, lc);
     let best = null;
-    for (const f of lc.faisceaux) {
+    lc.faisceaux.forEach((f, i) => {
       const r = Object.assign({}, reglage, { numerique: { u: f.u, v: f.v } });
       if (k.mode === 'hybride') r.analogique = { u: f.u, v: f.v };
       delete r.pointage;
-      const g = gainDbi(k, dir, r);
+      const g = gainDbi(k, dir, r, pf ? pf[i] : undefined);
       if (!best || g > best.gainDbi) best = { l: f.l, m: f.m, u: f.u, v: f.v, gainDbi: g };
-    }
+    });
     const ideal = gainDbi(k, dir, Object.assign({}, reglage, { pointage: dir }));
     return Object.assign(best, { idealDbi: ideal, perteQuantifDb: ideal - best.gainDbi, nombre: lc.faisceaux.length, total: lc.total });
   }
@@ -638,7 +658,7 @@
    *       terrain, hBS (m, au-dessus du sol), dKm, azDeg (terminal vu depuis l'axe du panneau), dhM (hauteur du
    *       terminal − hauteur de l'antenne, m, altitudes comprises ; sinon 1,5 − hBS), hUT (1,5 m),
    *       terminal { gainDbi, bodyLossDb, nfDb, rx (antennes) }, envLossDb, thresholdDbm, mediane, hiddenLossDb,
-   *       recalage { a, b, dMinKm, dMaxKm }, sansRayon }.
+   *       recalage { a, b, dMinKm, dMaxKm }, sansRayon, reliefDb (diffraction due au relief au point, dB), reliefTexte }.
    * Rend { band, rsrp (SS-RSRP), snr, rate { kbps, cqi, couches }, radiusKm, lossDb, nRb, gains, scenario, los, steps }.
    */
   function celluleNr(o) {
@@ -676,14 +696,16 @@
     };
     const dh = o.dhM !== undefined ? o.dhM : hUT - hBS;
     const p = evalPoint(o.dKm, o.azDeg || 0, dh, true);
+    // Diffraction due au relief au point (au-delà de la Terre lisse), si le projet l'ajoute ; jamais dans le rayon
+    const relDb = o.reliefDb || 0;
     // rsrpSeul (prédiction des mesures en roulant) : SS-RSRP seulement, sans recherche du faisceau de trafic
     if (o.rsrpSeul) {
       const gs = gainsVers(k, p.dir, reglage, true);
-      return { nr: true, band: { id: B.id, label: B.label, dlMHz: B.fGHz * 1000 }, rsrp: fixe(gs.ssbDbi) - p.plDb - p.msf + p.cRc, lossDb: p.plDb, gains: gs, scenario: scen, los: p.los, direction: p.dir };
+      return { nr: true, band: { id: B.id, label: B.label, dlMHz: B.fGHz * 1000 }, rsrp: fixe(gs.ssbDbi) - p.plDb - relDb - p.msf + p.cRc, lossDb: p.plDb + relDb, gains: gs, scenario: scen, los: p.los, direction: p.dir };
     }
     const g = gainsVers(k, p.dir, reglage);
-    const rsrp = fixe(g.ssbDbi) - p.plDb - p.msf + p.cRc;
-    const sTr = fixe(g.traficDbi) - p.plDb - p.msf + p.cRc;
+    const rsrp = fixe(g.ssbDbi) - p.plDb - relDb - p.msf + p.cRc;
+    const sTr = fixe(g.traficDbi) - p.plDb - relDb - p.msf + p.cRc;
     const snr = sTr - nRe;
     const rate = debitNr(k, nRb, snr, rx);
     const thr = o.thresholdDbm !== undefined ? o.thresholdDbm : -115;
@@ -720,14 +742,15 @@
       st('master', 'Direction du terminal vue du panneau', 'azimut relatif, élévation = atan(Δh / d)', `Δh = ${fmt(dh, 0)} m`, p.dir.elDeg, '°', `Azimut ${f1(p.dir.azDeg)}° par rapport à l’axe du panneau.`),
       st('licence', 'Gain du meilleur faisceau SSB vers le terminal', 'G_SSB = max sur les faisceaux de balayage', `${g.nSsb} faisceaux SSB ; n° ${g.ssbIndice}`, g.ssbDbi, 'dBi'),
       st('licence', 'Gain du faisceau de trafic vers le terminal', 'G_trafic = faisceau du livre de codes (type I)', `meilleur faisceau parmi ${g.faisceau.total} ; idéal ${f1(g.idealDbi)} dBi`, g.traficDbi, 'dBi', `Perte de quantification ${fmt(g.quantifDb, 2)} dB.`),
+      ...(o.reliefDb !== undefined ? [st('licence', 'Diffraction due au relief (au-delà de la Terre lisse)', 'L_relief = max(L_diffraction(relief) − L_diffraction(Terre lisse), 0)', o.reliefTexte || '', relDb, 'dB', 'Le modèle du 3GPP suppose un terrain à peu près plat : seul l’affaiblissement ajouté par le relief lui est ajouté.')] : []),
       ...(o.recalage ? [st('licence', 'Correction du modèle recalé sur les mesures', 'C = a + b·log(d), d borné à la plage mesurée', `C = ${fmt(o.recalage.a, 2)} + ${fmt(o.recalage.b, 2)} × log(${fmt(Math.min(Math.max(o.dKm, o.recalage.dMinKm), o.recalage.dMaxKm), 2)})`, p.cRc, 'dB')] : []),
       st('master', 'Marge d’ombrage (90 % des emplacements)', 'M_SF = 1,28 × σ_SF, σ_SF = P_LOS·σ_LOS + (1 − P_LOS)·σ_NLOS', `σ_SF = ${fmt(p.sigma, 2)} dB`, p.msf, 'dB'),
-      st('bac', 'SS-RSRP au terminal', 'SS-RSRP = P_tot − 10·log(12·N_RB) + G_SSB − PL − M_SF + G_term − L_corps − L_env', `= ${f1(pDbm)} − 10·log(12 × ${nRb}) + ${f1(g.ssbDbi)} − ${f1(p.plDb)} − ${f1(p.msf)} + ${f1(gUe)} − ${f1(term.bodyLossDb || 0)} − ${f1(o.envLossDb || 0)}`, rsrp, 'dBm', rsrp >= thr ? 'Couverture suffisante : le terminal reste sur la cellule.' : 'Sous le seuil de couverture.'),
+      st('bac', 'SS-RSRP au terminal', `SS-RSRP = P_tot − 10·log(12·N_RB) + G_SSB − PL${o.reliefDb !== undefined ? ' − L_relief' : ''} − M_SF + G_term − L_corps − L_env`, `= ${f1(pDbm)} − 10·log(12 × ${nRb}) + ${f1(g.ssbDbi)} − ${f1(p.plDb)}${o.reliefDb !== undefined ? ` − ${f1(relDb)}` : ''} − ${f1(p.msf)} + ${f1(gUe)} − ${f1(term.bodyLossDb || 0)} − ${f1(o.envLossDb || 0)}`, rsrp, 'dBm', rsrp >= thr ? 'Couverture suffisante : le terminal reste sur la cellule.' : 'Sous le seuil de couverture.'),
       st('licence', 'Rapport signal sur bruit (faisceau de trafic)', 'SNR = P_RE + G_trafic − PL − M_SF + G_term − pertes − N_RE ; N_RE = −174 + 10·log(SCS) + NF', `N_RE = −174 + 10·log(${B.scsKHz}·10³) + ${f1(nfUe)} = ${f1(nRe)} dBm`, snr, 'dB', `Gain du faisceau de trafic sur le faisceau SSB : ${fmt(g.traficDbi - g.ssbDbi, 1)} dB.`),
       st('bac', 'Débit descendant', 'D = couches × efficacité(CQI) × 12·N_RB·SCS × (1 − OH) × part DL', rate.cqi ? `${rate.couches} couche(s) × ${fmt(rate.cqi.eff, 3)} × 12 × ${nRb} × ${B.scsKHz} kHz × ${fmt(1 - B.oh, 2)} × ${fmt(PART_DL_TDD, 1)}` : 'SNR insuffisant', rate.kbps / 1000, 'Mbit/s', rate.cqi ? `CQI ${rate.cqi.cqi} (${rate.cqi.mod}) ; ${rate.couches === 2 ? 'deux couches (une par polarisation)' : 'une couche'}.` : ''),
     ];
     if (radiusKm !== null) steps.push(st('licence', 'Rayon de couverture (SS-RSRP, dans l’axe du panneau)', 'd_max tel que SS-RSRP(d_max) = seuil', `seuil ${fmt(thr, 0)} dBm`, radiusKm, 'km'));
-    return { band: { id: B.id, label: B.label, dlMHz: B.fGHz * 1000 }, rsrp, snr, rate, radiusKm, lossDb: p.plDb, nRb, gains: g, scenario: scen, los: p.los, direction: p.dir, steps, nr: true, rx };
+    return { band: { id: B.id, label: B.label, dlMHz: B.fGHz * 1000 }, rsrp, snr, rate, radiusKm, lossDb: p.plDb + relDb, nRb, gains: g, scenario: scen, los: p.los, direction: p.dir, steps, nr: true, rx };
   }
 
   /**

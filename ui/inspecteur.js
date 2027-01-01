@@ -590,6 +590,7 @@
       }
       <div class="field"><label>Objectif de disponibilité</label><select id="set-objective">${obj.map((v) => `<option value="${v}" ${v === cl.objective ? 'selected' : ''}>${fmt(v, 3)} % (${RP.downtimeText(((100 - v) / 100) * 365.25 * 86400)} de coupure / an)</option>`).join('')}</select></div>
       <div class="field"><label>Interférences entre bonds FH</label><div class="inline"><input type="checkbox" id="set-interf" ${st.interference ? 'checked' : ''}><span class="small-muted">calculer le brouillage (plan de fréquences)</span></div></div>
+      <div class="field"><label>Relief des cellules 4G / 5G</label><div class="inline"><input type="checkbox" id="set-diff-cellules" ${st.diffractionCellules ? 'checked' : ''}><span class="small-muted">ajouter la diffraction due au relief (collines, MNT)</span></div></div>
       <div class="small-muted" id="uit-resume">…</div>
       <div class="inline" style="margin-top:6px"><button class="btn btn-xs" id="set-uit" title="Importer les cartes numériques des recommandations UIT-R (pluie, hauteur de pluie, réfractivité…), les supprimer, lire leur valeur en un point">Gérer les cartes UIT…</button></div>
       <div class="small-muted" id="cat-resume" style="margin-top:8px">…</div>
@@ -621,6 +622,14 @@
       stat('modeles_' + (uit ? 'uit' : 'pedagogique'));
       set('modeles', uit ? 'uit' : 'pedagogique');
       log(uit ? 'Modèles UIT-R complets : pluie R0,01, trajets multiples P.530-19 et gaz P.676-13 lus dans les cartes numériques importées sur ce poste, au centre de chaque bond FH.' : 'Modèles pédagogiques : valeurs indicatives du climat choisi.', 'info');
+    });
+    $('#set-diff-cellules').addEventListener('change', (e) => {
+      pushHistory();
+      if (e.target.checked) S.topo.settings.diffractionCellules = true;
+      else delete S.topo.settings.diffractionCellules;
+      stat('diffraction_cellules');
+      changer('reglage');
+      log(e.target.checked ? 'Cellules 4G / 5G : diffraction due au relief ajoutée (affaiblissement des collines ou du relief réel au-delà de celui d’une Terre lisse ; immeubles et forêts déjà dans le modèle).' : 'Cellules 4G / 5G : modèle statistique seul (terrain supposé plat).', 'info');
     });
     $('#set-interf').addEventListener('change', (e) => {
       set('interference', e.target.checked);

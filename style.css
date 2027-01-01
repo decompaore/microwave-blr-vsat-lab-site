@@ -4244,3 +4244,79 @@ figure.f-fig figcaption {
 .mimo .level-switch .small-muted {
   display: none;
 }
+
+/* Carte de couverture sur zone : panneau flottant du canevas, légende, calque */
+.couv-panneau {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  width: 290px;
+  max-height: calc(100% - 90px);
+  overflow: auto;
+  padding: 8px 10px;
+  background: var(--overlay);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+  color: var(--text-2);
+  z-index: 3;
+}
+.couv-panneau[hidden] {
+  display: none;
+}
+.couv-panneau .couv-tete {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  color: var(--text);
+}
+.couv-panneau .couv-ligne {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 5px 0;
+  flex-wrap: wrap;
+}
+.couv-panneau .couv-ligne > label:first-child {
+  min-width: 92px;
+}
+.couv-panneau select {
+  max-width: 170px;
+}
+.couv-panneau .couv-progres {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.couv-panneau progress {
+  flex: 1;
+}
+.couv-panneau .couv-perimee {
+  color: var(--t-warn);
+  margin: 6px 0;
+}
+.couv-panneau .couv-legende {
+  margin: 6px 0;
+  line-height: 1.6;
+}
+.couv-panneau .couv-titre {
+  font-weight: 600;
+}
+.couv-panneau .couv-cle {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 6px;
+  vertical-align: -2px;
+  border: 1px solid var(--border);
+}
+.couv-panneau .couv-emetteurs {
+  margin: 4px 0;
+  font-size: 11px;
+}
+.couv-terminaux { margin-top: 4px; font-size: 11px; }
+.couv-terminaux .couv-hors-ligne td { color: var(--t-err); }
+.couverture-carte.perimee {
+  filter: saturate(0.35);
+}

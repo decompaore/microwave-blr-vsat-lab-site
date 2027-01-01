@@ -3459,6 +3459,161 @@
     build: build27,
   });
 
+  /* =================== TP 28 : couverture radio sur zone =================== */
+  /** Bourg rural : BTS 4G (B20) et BTS BLR 3,5 GHz (secteur de 90° vers l'est, 17 dBm) sur le Pylône Centre ;
+   *  village derrière une colline de 150 m (15 km à l'est), dispensaire au sud-ouest (7,8 km), hors du secteur BLR. */
+  function build28() {
+    const ip = (o) => ({ ip: '10.45.0.' + o, prefix: 24, gateway: '10.45.0.1' });
+    const nodes = [
+      N('mobileCore', 'Cœur mobile', 200, 180, { loopback: '10.255.0.1' }),
+      N('server', 'Serveur opérateur', 340, 180, { ip: '10.0.0.10', prefix: 24, gateway: '10.0.0.1' }),
+      N('switch', 'Switch agrégation', 480, 180, {}),
+      N('tower', 'Pylône Centre', 300, 600, { groundM: 300, heightM: 40 }),
+      N('gnodeb', 'BTS Centre', 300, 560, { siteId: 'Pylône Centre', ip: '10.0.0.2', prefix: 24, gateway: '10.0.0.1', cellHeightM: 38, terrain: 'rural' }),
+      N('blrBts', 'BTS BLR Centre', 340, 560, { siteId: 'Pylône Centre', band: '3.5', channelMHz: 20, txPowerDbm: 17, sectorDeg: 90, azimuthDeg: 90, heightM: 36 }),
+      N('obstacle', 'Colline de l’Est', 800, 600, { kind: 'hill', heightM: 150, widthKm: 3, groundM: 300 }),
+      N('ue', 'Tél. Marché', 350, 640, ip(21)),
+      N('ue', 'Tél. Lycée', 520, 560, ip(22)),
+      N('ue', 'Tél. Village', 1050, 610, ip(23)),
+      N('building', 'Mairie', 470, 640, { floors: 3, groundM: 300 }),
+      N('blrCpe', 'CPE Mairie', 460, 630, { siteId: 'Mairie', heightM: 9 }),
+      N('building', 'Dispensaire', 40, 890, { floors: 2, groundM: 300 }),
+      N('blrCpe', 'CPE Dispensaire', 30, 880, { siteId: 'Dispensaire', heightM: 6 }),
+    ];
+    const links = [
+      Lk('BTS Centre', 'Cœur mobile', { capacityMbps: 1000 }, 'fiber'),
+      Lk('Cœur mobile', 'Serveur opérateur', { capacityMbps: 10000 }, 'fiber'),
+      Lk('BTS BLR Centre', 'Switch agrégation', { capacityMbps: 1000 }, 'fiber'),
+      Lk('Tél. Marché', 'BTS Centre'),
+      Lk('Tél. Lycée', 'BTS Centre'),
+      Lk('Tél. Village', 'BTS Centre'),
+      Lk('BTS BLR Centre', 'CPE Mairie'),
+      Lk('BTS BLR Centre', 'CPE Dispensaire'),
+    ];
+    return { settings: { scaleKm: 1, rainMmH: 0 }, nodes, links, flows: [] };
+  }
+  /** Liaison radio d'un terminal (cellule ou BLR) et l'émetteur à l'autre bout. */
+  const lienDe28 = (api, nom, medium) => {
+    const t = api.node(nom);
+    if (!t) return null;
+    const l = api.links(medium).find((x) => x.a === t.id || x.b === t.id);
+    if (!l) return null;
+    return { l, em: api.node(l.a === t.id ? l.b : l.a), s: l.state };
+  };
+  const enService28 = (x) => !!x && !!x.s && x.s.status !== 'down';
+  const canal28 = (n) => `${n.props.cellBand || 'B20'}:${n.props.cellChannelMHz || 10}`;
+  LABS.push({
+    id: 'tp28',
+    num: 'TP 28',
+    title: 'Couverture radio sur zone : relief, second site et brouillage',
+    subtitle: 'Calculer la carte de couverture d’un bourg rural en 4G et en BLR, tenir compte du relief, ajouter un site, choisir les fréquences et rétablir un abonné hors secteur',
+    duration: '3 h',
+    tags: ['blr', 'd2d'],
+    mode: 'design',
+    level: 'Licence / Master',
+    context:
+      '<p>Un opérateur dessert un <b>bourg rural</b> depuis le <b>Pylône Centre</b> : une <b>BTS 4G</b> en bande B20 (800 MHz) et une <b>BTS BLR à 3,5 GHz</b> (secteur de 90° orienté à l’est, 17 dBm) qui raccorde la mairie. Deux plaintes arrivent : les habitants du <b>village</b>, à 15 km à l’est derrière une <b>colline de 150 m</b>, n’ont pas de réseau, et le <b>dispensaire</b>, raccordé la semaine dernière au sud-ouest, n’a aucun service.</p><p>Vous utilisez la <b>carte de couverture</b> (bouton <b>couverture</b> de la barre du canevas) pour comprendre les deux pannes de conception et les corriger, puis joindre la carte au dossier.</p>',
+    objectives: [
+      'Calculer une carte de couverture et la lire : niveau, surface couverte, terminaux hors couverture.',
+      'Expliquer pourquoi un modèle statistique (Okumura-Hata) ne voit pas une colline, et ajouter la diffraction du relief.',
+      'Dimensionner un second site et lire le meilleur serveur et la zone de recouvrement.',
+      'Mesurer le brouillage entre cellules de même fréquence (C/I, SINR, débit) et choisir un plan de fréquences.',
+      'Relier la couverture d’une station BLR à son diagramme de secteur.',
+      'Exporter une carte de couverture exploitable dans un dossier technique.',
+    ],
+    releves: [
+      ['Part de la zone couverte en 4G, sans puis avec le relief', '%'],
+      ['Niveau reçu par le Tél. Village, sans puis avec le relief', 'dBm'],
+      ['Niveau du CPE Dispensaire et seuil de la BLR', 'dBm'],
+      ['Part de la zone servie par les deux BTS (recouvrement)', '%'],
+      ['Part de la zone couverte à C/I < 10 dB et débit moyen : même bande, puis bandes différentes', '% / Mbit/s'],
+      ['Niveau du CPE Dispensaire après correction', 'dBm'],
+    ],
+    steps: [
+      {
+        title: 'La couverture du bourg',
+        html: '<p>Cliquez sur le bouton <b>couverture</b> de la barre du canevas. Choisissez <b>Cellules 4G / 5G</b>, gardez le pas automatique et cliquez sur <b>Calculer</b>. Lisez la légende (niveau reçu), la part de la zone couverte et le tableau des terminaux du projet.</p>',
+        question: 'Le Tél. Village est-il couvert d’après la carte ? Avec quel niveau ? Quel modèle le simulateur emploie-t-il pour ce calcul, et que suppose-t-il du terrain ?',
+        check: (api) => {
+          const n = api.stats().couverture_calcul_gnodeb || 0;
+          return { ok: n >= 1, msg: n ? 'Carte de couverture des cellules calculée ✔' : 'Calculez la carte de couverture des cellules 4G / 5G (bouton couverture).' };
+        },
+      },
+      {
+        title: 'Le relief compte',
+        html: '<p>Cliquez sur le <b>fond du canevas</b> et, dans les réglages du projet, cochez <b>Relief des cellules 4G / 5G</b>. Le panneau de la couverture indique que la carte est à recalculer : cliquez sur <b>Calculer</b>. Relevez de nouveau la part couverte et le niveau du Tél. Village, et regardez le bilan de la liaison Tél. Village ↔ BTS Centre (onglet Bilan).</p>',
+        question: 'De combien la colline affaiblit-elle le signal du village ? Pourquoi le modèle d’Okumura-Hata seul ne la voyait-il pas ? Pourquoi le rayon de la cellule affiché dans le bilan ne change-t-il pas ?',
+        check: (api) => {
+          const on = api.settings().diffractionCellules === true;
+          const n = api.stats().couverture_calcul_gnodeb || 0;
+          const v = lienDe28(api, 'Tél. Village', 'cell');
+          return { ok: on && n >= 2, msg: `${on ? 'Diffraction du relief activée' : 'Cochez Relief des cellules 4G / 5G (réglages du projet)'} · ${n} carte(s) des cellules${v && v.s ? ` · Tél. Village : ${v.s.status === 'down' ? 'hors service' : 'en service'}` : ''}${on && n >= 2 ? ' ✔' : ''}` };
+        },
+      },
+      {
+        title: 'Le dispensaire sans service',
+        html: '<p>Dans le panneau de la couverture, choisissez <b>Stations BLR</b> et calculez la carte. Repérez la forme de la zone couverte autour du Pylône Centre et relevez le niveau du <b>CPE Dispensaire</b> dans le tableau des terminaux, puis son bilan (onglet Bilan de la liaison BLR).</p>',
+        question: 'Le dispensaire n’est qu’à 7,8 km du pylône. Pourquoi n’est-il pas couvert ? Que montre la forme de la zone couverte ?',
+        check: (api) => {
+          const n = api.stats().couverture_calcul_blrBts || 0;
+          return { ok: n >= 1, msg: n ? 'Carte de couverture de la BLR calculée ✔' : 'Calculez la carte des stations BLR.' };
+        },
+      },
+      {
+        title: 'Un second site pour le village',
+        html: '<p>Placez un <b>pylône</b> de 30 m au-delà de la colline, à environ 1 km du village, et installez-y une <b>BTS/gNodeB</b> (hauteur de la cellule 28 m, environnement rural). Raccordez-la au <b>Cœur mobile</b> par une fibre. Supprimez la liaison Tél. Village ↔ BTS Centre et reliez le Tél. Village à la nouvelle BTS. Recalculez la carte des cellules.</p>',
+        question: 'Quelle part de la zone est couverte maintenant ? Affichez le mode <b>Meilleur serveur</b> : où passe la frontière entre les deux cellules ? Quelle part de la zone est servie par les deux BTS ?',
+        check: (api) => {
+          const v = lienDe28(api, 'Tél. Village', 'cell');
+          const autre = !!v && !!v.em && v.em.type === 'gnodeb' && v.em.name !== 'BTS Centre';
+          const on = api.settings().diffractionCellules === true;
+          const ok = autre && enService28(v) && on;
+          return { ok, msg: !on ? 'Gardez la diffraction du relief activée.' : !autre ? 'Reliez le Tél. Village à une nouvelle BTS placée au-delà de la colline.' : `Tél. Village servi par ${v.em.name} : ${enService28(v) ? 'en service ✔' : 'hors service (rapprochez le site du village ou rehaussez la cellule)'}` };
+        },
+      },
+      {
+        title: 'Brouillage entre les deux cellules',
+        html: '<p>Les deux BTS émettent dans la même bande (B20, 10 MHz) : chacune brouille l’autre. Affichez les modes <b>C/I</b> puis <b>Débit</b> de la carte des cellules et relevez la part de la zone couverte à C/I &lt; 10 dB et le débit moyen. Changez ensuite la <b>bande</b> de la nouvelle BTS (B3 — 1 800 MHz par exemple), recalculez et relevez les mêmes valeurs.</p>',
+        question: 'Où le C/I est-il le plus faible, et pourquoi ? Que gagne-t-on en séparant les fréquences ? Quel est le prix de ce choix pour un opérateur ?',
+        check: (api) => {
+          const s = api.stats();
+          const vus = (s.couverture_ci || 0) >= 1 && (s.couverture_debit || 0) >= 1;
+          const bts = api.nodes('gnodeb');
+          const v = lienDe28(api, 'Tél. Village', 'cell');
+          const c0 = api.node('BTS Centre');
+          const separe = !!c0 && !!v && !!v.em && v.em.name !== 'BTS Centre' && canal28(v.em) !== canal28(c0);
+          const ok = vus && separe && enService28(v) && bts.length >= 2;
+          return { ok, msg: `${vus ? 'Modes C/I et Débit consultés' : 'Affichez les modes C/I et Débit'} · ${separe ? 'fréquences séparées' : 'les deux BTS sont sur la même fréquence'}${ok ? ' ✔' : ''}` };
+        },
+      },
+      {
+        title: 'Rétablir le dispensaire',
+        html: '<p>Rétablissez le service du dispensaire sans dégrader celui de la mairie : par exemple, ajoutez sur le Pylône Centre une seconde <b>BTS BLR</b> (secteur de 90°) orientée vers le dispensaire, raccordée au <b>Switch agrégation</b>, et reliez-lui le CPE Dispensaire ; réglez sa puissance pour que la liaison soit <b>optimale</b> (en vert). Recalculez la carte des stations BLR.</p>',
+        question: 'Quel azimut avez-vous choisi, et pourquoi ? Pourquoi ne suffit-il pas d’augmenter la puissance de la première BTS BLR ? Les deux secteurs se brouillent-ils ?',
+        check: (api) => {
+          const d = lienDe28(api, 'CPE Dispensaire', 'blr');
+          const m = lienDe28(api, 'CPE Mairie', 'blr');
+          const okD = !!d && !!d.s && d.s.status === 'optimal';
+          const okM = !!m && !!m.s && m.s.status === 'optimal';
+          return { ok: okD && okM, msg: `CPE Dispensaire : ${d && d.s ? d.s.status : 'non relié'} · CPE Mairie : ${m && m.s ? m.s.status : 'non relié'}${okD && okM ? ' ✔' : ' (les deux liaisons doivent être optimales)'}` };
+        },
+      },
+      {
+        title: 'La carte pour le dossier',
+        html: '<p>Affichez la carte des cellules en mode <b>Niveau</b> et exportez l’<b>image de la carte</b> (bouton carte de la barre du canevas) : la légende de la couverture, le modèle employé et la date figurent dans le cartouche. Vous pouvez aussi l’exporter vers <b>Google Earth</b> (case Carte de couverture).</p>',
+        question: 'Quelles informations faut-il indiquer avec une carte de couverture pour qu’un lecteur sache ce qu’elle promet (récepteur, seuil, modèle, charge du réseau, pluie) ?',
+        check: (api) => {
+          const s = api.stats();
+          const n = (s.carte_png || 0) + (s.google_earth || 0);
+          return { ok: n >= 1, msg: n ? 'Carte exportée ✔' : 'Exportez l’image de la carte (ou le fichier Google Earth).' };
+        },
+      },
+    ],
+    conclusion:
+      '<p>Une carte de couverture n’est juste que si son <b>modèle</b> l’est : les modèles statistiques supposent un terrain moyen et ignorent une colline, qu’il faut ajouter par la <b>diffraction du relief</b>. Un second site rétablit la couverture, mais deux cellules sur la même fréquence se <b>brouillent</b> là où leurs niveaux sont proches : le C/I, et donc le débit, y chutent. Séparer les fréquences supprime ce brouillage au prix d’une bande de plus. En BLR, c’est le <b>diagramme du secteur</b> qui dessine la zone couverte : un abonné placé derrière l’antenne ne se rattrape pas en augmentant la puissance. Enfin, une carte n’a de valeur dans un dossier que si elle dit ce qu’elle suppose : récepteur, seuil, modèle, charge et date.</p>',
+    build: build28,
+  });
+
   /* --- Direct-to-Device : scénarios d'usage opérateur mobile --- */
   /**
    * Cœur d'un opérateur mobile : cœur EPC/5GC, serveur, station sol NTN (fibre) et,

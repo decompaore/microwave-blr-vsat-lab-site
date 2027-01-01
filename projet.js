@@ -536,7 +536,7 @@
   }
 
   const FORMAT = 'mbv-lab';
-  const VERSION = 9; // version du format de fichier (augmentée quand une migration devient nécessaire)
+  const VERSION = 10; // version du format de fichier (augmentée quand une migration devient nécessaire)
 
   /** Projet → objet enregistrable en JSON (historique, session, examen). */
   function ecrire(topo) {
@@ -624,6 +624,8 @@
     7: (j) => j,
     // Version 9 : antennes actives Massive MIMO des gNodeB et BTS BLR (props.antenne…) ; absentes = antenne passive, résultats inchangés
     8: (j) => j,
+    // Version 10 : diffraction due au relief des cellules 4G / 5G (« settings.diffractionCellules ») ; absente = sans, résultats inchangés
+    9: (j) => j,
   };
   const RELIEFS = ['dessine', 'reel'];
   const MODELES = ['pedagogique', 'uit'];
@@ -719,6 +721,10 @@
     if (topo.settings.modeleRecale !== undefined && typeof topo.settings.modeleRecale !== 'boolean') {
       delete topo.settings.modeleRecale;
       avertissements.push('Réglage « modèle recalé » illisible : modèle de propagation sans recalage.');
+    }
+    if (topo.settings.diffractionCellules !== undefined && typeof topo.settings.diffractionCellules !== 'boolean') {
+      delete topo.settings.diffractionCellules;
+      avertissements.push('Réglage « diffraction du relief des cellules » illisible : cellules calculées sans le relief.');
     }
     if (topo.settings.sansEquipements !== undefined && typeof topo.settings.sansEquipements !== 'boolean') {
       delete topo.settings.sansEquipements;
@@ -1418,7 +1424,7 @@
   const REGLAGES_IGNORES = ['rainMmH', 'fond', 'labId', 'projet']; // « projet » : informations du dossier (nom, client, sections), sans effet sur l'étude
   const LIBELLES = {
     heightM: 'hauteur (m)', groundM: 'altitude du sol (m)', txPowerDbm: 'puissance d’émission (dBm)', band: 'bande (GHz)', channelMHz: 'canal (MHz)', channelNo: 'n° de canal', diameterM: 'diamètre (m)', polarization: 'polarisation', maxMod: 'modulation maximale', acm: 'modulation adaptative', xpic: 'XPIC', config: 'configuration', azimuthDeg: 'azimut (°)', sectorDeg: 'secteur (°)', catalogueId: 'antenne du catalogue', radioId: 'fiche radio', antenne: 'antenne (passive ou active)', inclinaisonElecDeg: 'inclinaison électrique (°)', inclinaisonMecaDeg: 'inclinaison mécanique (°)', puissanceW: 'puissance totale (W)', nrCanalMHz: 'canal NR (MHz)', muMimo: 'précodage MU-MIMO', couchesMax: 'couches MU-MIMO simultanées', pilotesCellules: 'cellules voisines sur les mêmes pilotes', pilotesEcartDb: 'écart des pilotes voisins (dB)', facteurPuissance: 'facteur de puissance réelle (exposition)', lat: 'latitude', lon: 'longitude', coordMode: 'position', siteId: 'site', ip: 'adresse IP', vlan: 'VLAN', floors: 'étages', widthKm: 'emprise (km)', kind: 'nature', orbit: 'orbite', bucW: 'BUC (W)', nfDb: 'facteur de bruit (dB)',
-    title: 'titre', scaleKm: 'échelle (km par carreau)', refLat: 'origine (lat.)', refLon: 'origine (long.)', relief: 'relief du terrain', modeles: 'modèles de propagation', modeleRecale: 'modèles recalés', climate: 'climat', recette: 'recette', projet: 'informations du dossier', sansEquipements: 'fichier sans équipements',
+    title: 'titre', scaleKm: 'échelle (km par carreau)', refLat: 'origine (lat.)', refLon: 'origine (long.)', relief: 'relief du terrain', modeles: 'modèles de propagation', modeleRecale: 'modèles recalés', diffractionCellules: 'diffraction du relief des cellules', climate: 'climat', recette: 'recette', projet: 'informations du dossier', sansEquipements: 'fichier sans équipements',
   };
   const valTxt = (v) => {
     if (v === undefined) return '—';

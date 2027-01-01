@@ -728,5 +728,75 @@
     }),
   });
 
+  /* ===================== T9 : la carte de couverture ===================== */
+  TUTORIALS.push({
+    id: 't9',
+    num: 'T9',
+    title: 'La carte de couverture',
+    subtitle: 'Calculer la couverture de deux cellules 4G, lire le meilleur serveur et le brouillage, ajouter le relief, exporter la carte',
+    duration: '15 min',
+    tags: ['d2d'],
+    mode: 'design',
+    context: '<p>Deux <b>BTS 4G</b> (bande B20, 800 MHz) desservent une campagne coupée par une <b>colline</b>. Au lieu de calculer une liaison à la fois, vous allez calculer la <b>carte de couverture</b> de toute la zone : niveau reçu en chaque point, cellule qui sert chaque point, brouillage entre les deux cellules.</p>',
+    objectives: ['Calculer une carte de couverture', 'Lire le meilleur serveur', 'Lire le brouillage (C/I)', 'Tenir compte du relief', 'Exporter la carte'],
+    steps: [
+      {
+        title: 'Calculer la carte',
+        html: '<p>Cliquez sur le bouton <b>couverture</b> de la barre du canevas (à droite des boutons d’export). Dans le panneau, gardez <b>Cellules 4G / 5G</b> et le pas automatique, puis cliquez sur <b>Calculer</b>. La carte se remplit ligne par ligne ; la légende donne la marge au-dessus du seuil, le tableau indique si chaque smartphone est couvert.</p>',
+        check: (api) => {
+          const n = api.stats().couverture_calcul_gnodeb || 0;
+          return { ok: n >= 1, msg: n ? 'Carte de couverture calculée ✔' : 'Calculez la carte (bouton couverture, puis Calculer).' };
+        },
+      },
+      {
+        title: 'Quelle cellule sert chaque point ?',
+        html: '<p>Dans le panneau, choisissez l’affichage <b>Meilleur serveur</b> : une couleur par BTS (le tableau des émetteurs donne la légende). La frontière passe là où les deux niveaux reçus sont égaux. Pas besoin de recalculer : les modes d’affichage relisent la même carte. Le tableau des terminaux signale que le <b>Tél. Ferme</b>, rattaché à la BTS Ouest, serait mieux servi par la BTS Est.</p>',
+        check: (api) => {
+          const n = api.stats().couverture_serveur || 0;
+          return { ok: n >= 1, msg: n ? 'Meilleur serveur affiché ✔' : 'Choisissez l’affichage Meilleur serveur.' };
+        },
+      },
+      {
+        title: 'Le brouillage entre les cellules',
+        html: '<p>Choisissez l’affichage <b>C/I</b> : les deux BTS émettent sur la même fréquence, chacune brouille l’autre. Le C/I est faible (rouge) le long de la frontière, où le brouilleur est presque aussi fort que le serveur. Regardez aussi l’affichage <b>Débit</b> et la ligne « C/I &lt; 10 dB » des statistiques.</p>',
+        check: (api) => {
+          const n = api.stats().couverture_ci || 0;
+          return { ok: n >= 1, msg: n ? 'Brouillage (C/I) affiché ✔' : 'Choisissez l’affichage C/I.' };
+        },
+      },
+      {
+        title: 'Ajouter le relief',
+        html: '<p>Le modèle d’Okumura-Hata ne voit pas la colline. Cliquez sur le <b>fond du canevas</b> et, dans les réglages du projet, cochez <b>Relief des cellules 4G / 5G</b>. Le panneau signale que la carte est à recalculer : cliquez sur <b>Calculer</b> et revenez à l’affichage <b>Niveau</b>. L’ombre de la colline apparaît.</p>',
+        check: (api) => {
+          const on = api.settings().diffractionCellules === true;
+          const n = api.stats().couverture_calcul_gnodeb || 0;
+          return { ok: on && n >= 2, msg: `${on ? 'Relief activé' : 'Cochez Relief des cellules 4G / 5G'} · ${n >= 2 ? 'carte recalculée' : 'recalculez la carte'}${on && n >= 2 ? ' ✔' : ''}` };
+        },
+      },
+      {
+        title: 'Exporter la carte',
+        html: '<p>Cliquez sur le bouton <b>carte</b> de la barre du canevas : l’image PNG reprend le calque de couverture, avec sa légende, le modèle et la date dans le cartouche.</p>',
+        check: (api) => {
+          const n = api.stats().carte_png || 0;
+          return { ok: n >= 1, msg: n ? 'Carte exportée ✔' : 'Exportez l’image de la carte (bouton carte).' };
+        },
+      },
+    ],
+    build: () => ({
+      settings: { scaleKm: 1, rainMmH: 0 },
+      nodes: [
+        N('tower', 'Pylône Ouest', 300, 600, { groundM: 300, heightM: 40 }),
+        N('gnodeb', 'BTS Ouest', 300, 560, { siteId: 'Pylône Ouest', cellHeightM: 38, terrain: 'rural' }),
+        N('tower', 'Pylône Est', 900, 600, { groundM: 300, heightM: 40 }),
+        N('gnodeb', 'BTS Est', 900, 560, { siteId: 'Pylône Est', cellHeightM: 38, terrain: 'rural' }),
+        N('obstacle', 'Colline', 470, 740, { kind: 'hill', heightM: 150, widthKm: 3, groundM: 300 }),
+        N('ue', 'Tél. Ferme', 640, 880, {}),
+        N('ue', 'Tél. Route', 600, 560, {}),
+      ],
+      links: [Lk('Tél. Ferme', 'BTS Ouest'), Lk('Tél. Route', 'BTS Est')],
+      flows: [],
+    }),
+  });
+
   MBV.Tutorials = { list: TUTORIALS };
 })(typeof window !== 'undefined' ? window : globalThis);

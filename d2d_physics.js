@@ -1072,7 +1072,8 @@
       const pRe = (o.txDbm != null ? o.txDbm : 46) - Util.linToDb(12 * nRb);
       const rx = o.recepteur ? o.recepteur.gainDbi - o.recepteur.pertesDb : term.gainDbi - term.bodyLossDb - env.lossDb;
       const fixed = pRe + (o.gainDbi != null ? o.gainDbi : 17) - 2 + rx - msf - (o.hiddenLossDb || 0);
-      const rsrp = fixed - loss;
+      const relDb = o.reliefDb || 0; // diffraction due au relief (au-delà de la Terre lisse), si le projet l'ajoute
+      const rsrp = fixed - loss - relDb;
       const nRe = -174 + Util.linToDb(15000) + term.nfDb;
       const snr = rsrp - nRe;
       const rate = D2D.linkRate(snr, nRb * RB_KHZ, 'LTE', 'dl');
@@ -1082,11 +1083,12 @@
       const steps = [
         st('licence', `Affaiblissement de parcours (${f <= 1500 ? 'Okumura-Hata' : 'COST-231 Hata'}, ${terrain})`, 'L = A + B·log f − 13,82·log h_b − a(h_m) + (44,9 − 6,55·log h_b)·log d + correction', `f = ${f0(f)} MHz ; h_b = ${f0(hb)} m ; d = ${f2(d)} km`, loss + corrRecal, 'dB'),
         ...(rc ? [st('licence', 'Correction du modèle recalé sur les mesures', 'C = a + b·log(d), d borné à la plage mesurée', `C = ${f2(rc.a)} + ${f2(rc.b)} × log(${f2(dRc)})`, corrRecal, 'dB', `Retirée de l’affaiblissement : L recalé = ${f1(loss + corrRecal)} − (${f1(corrRecal)}) = ${f1(loss)} dB.`)] : []),
+        ...(o.reliefDb !== undefined ? [st('licence', 'Diffraction due au relief (au-delà de la Terre lisse)', 'L_relief = max(L_diffraction(relief) − L_diffraction(Terre lisse), 0)', o.reliefTexte || '', relDb, 'dB', 'Okumura-Hata suppose un terrain à peu près plat : seul l’affaiblissement ajouté par le relief lui est ajouté.')] : []),
         st('master', 'Marge d’ombrage terrestre (90 % des emplacements)', 'M_SF = 1,28 × σ', `M_SF = 1,28 × ${sigma}`, msf, 'dB'),
-        st('bac', 'RSRP de la cellule terrestre', 'RSRP = P_tx − 10·log(12·N_RB) + G_bts − 2 − L − M_SF + G_term − L_corps − L_env', `RSRP = ${f0(o.txDbm != null ? o.txDbm : 46)} − 10·log(12 × ${nRb}) + ${f0(o.gainDbi != null ? o.gainDbi : 17)} − 2 − ${f1(loss)} − ${f1(msf)} + ${f1(term.gainDbi)} − ${f0(term.bodyLossDb)} − ${f0(env.lossDb)}`, rsrp, 'dBm', rsrp >= thr ? 'Couverture terrestre suffisante : le terminal y reste.' : 'Sous le seuil de couverture : le terminal cherche une autre cellule (satellite).'),
+        st('bac', 'RSRP de la cellule terrestre', `RSRP = P_tx − 10·log(12·N_RB) + G_bts − 2 − L${o.reliefDb !== undefined ? ' − L_relief' : ''} − M_SF + G_term − L_corps − L_env`, `RSRP = ${f0(o.txDbm != null ? o.txDbm : 46)} − 10·log(12 × ${nRb}) + ${f0(o.gainDbi != null ? o.gainDbi : 17)} − 2 − ${f1(loss)}${o.reliefDb !== undefined ? ` − ${f1(relDb)}` : ''} − ${f1(msf)} + ${f1(term.gainDbi)} − ${f0(term.bodyLossDb)} − ${f0(env.lossDb)}`, rsrp, 'dBm', rsrp >= thr ? 'Couverture terrestre suffisante : le terminal y reste.' : 'Sous le seuil de couverture : le terminal cherche une autre cellule (satellite).'),
         st('licence', 'Rayon de couverture de la cellule', 'd_max tel que RSRP(d_max) = seuil', `seuil ${f0(thr)} dBm`, radiusKm, 'km'),
       ];
-      return { band, rsrp, snr, rate, radiusKm, lossDb: loss, nRb, steps };
+      return { band, rsrp, snr, rate, radiusKm, lossDb: loss + relDb, nRb, steps };
     },
 
     /* ---------------- Coexistence ---------------- */

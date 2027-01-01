@@ -12,7 +12,7 @@
   const MBV = (root.MBV = root.MBV || {});
   MBV.Ui = MBV.Ui || {};
   MBV.Ui.exports = function (ctx) {
-  const { S, fmt, angleCourt, applyTheme, applyView, carteUi, currentTheme, fitView, fond, fondActif, HORIZON_Y, kmPerPx, log, MAST_PX_PER_M, num, renderBackground, rendreFond, stat, svg, SVGNS, toast, U, wrap } = ctx;
+  const { S, fmt, angleCourt, applyTheme, applyView, carteUi, couvAffichee, currentTheme, fitView, fond, fondActif, HORIZON_Y, kmPerPx, log, MAST_PX_PER_M, num, renderBackground, rendreFond, stat, svg, SVGNS, toast, U, wrap } = ctx;
   function svgString() {
     const clone = svg.cloneNode(true);
     const props = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'opacity', 'font-size', 'font-family', 'font-weight', 'text-anchor', 'color', 'paint-order', 'stroke-linecap', 'letter-spacing', 'dominant-baseline'];
@@ -96,7 +96,8 @@
       im.src = src;
     });
   /**
-   * Image PNG de la carte. o : { ajuster (vue recadrée sur les sites au sol), echelle (pixels par pixel d'écran, 2 par défaut), titre }.
+   * Image PNG de la carte. o : { ajuster (vue recadrée sur les sites au sol), echelle (pixels par pixel d'écran, 2 par défaut), titre,
+   * couverture (false : sans la carte de couverture affichée ; sinon reprise avec sa légende) }.
    * Thème clair le temps du rendu, quadrillage latitude / longitude si aucun n'est choisi ; vue et thème rétablis.
    * @returns {{ png, largeur, hauteur, systeme, sources, legende, echelleKm }} ou null (pas de segment terrestre visible)
    */
@@ -116,6 +117,9 @@
         await rendreFond();
       }
       renderBackground();
+      // Carte de couverture affichée : reprise avec sa légende (retirée sur demande : dossier, réseau tel que conçu)
+      const couv = o.couverture === false ? null : couvAffichee();
+      if (o.couverture === false && document.getElementById('couverture-carte')) document.getElementById('couverture-carte').remove();
       const r = wrap.getBoundingClientRect();
       const haut = Math.max(0, Math.min(r.height - 40, S.view.y + HORIZON_Y * S.view.k));
       const H0 = Math.round(r.height - haut);
@@ -159,8 +163,28 @@
       const systeme = systemeCarte();
       cx.fillText(systeme, 10, y + 31);
       cx.fillText(`Carte du réseau · établie le ${new Date().toLocaleDateString('fr-FR')} · MicroWave, BLR & VSAT Lab · nord en haut`, 10, y + 49);
-      const lg = fondActif() && fond.img ? fond.legende : null;
+      const lg = !couv && fondActif() && fond.img ? fond.legende : null;
       const xl = Math.round(W * 0.48);
+      if (couv && W > 760) {
+        // Légende de la carte de couverture : titre, puis classes sur deux colonnes
+        const lc = couv.legende;
+        cx.font = police(10, true);
+        cx.fillStyle = '#111827';
+        cx.fillText(lc.titre.length > 60 ? lc.titre.slice(0, 59) + '…' : lc.titre, xl, y + 8);
+        cx.font = police(9.5);
+        const col = Math.min(170, W * 0.17);
+        lc.lignes.slice(0, 8).forEach((l, i) => {
+          const lx = xl + Math.floor(i / 4) * col;
+          const ly = y + 23 + (i % 4) * 13;
+          cx.fillStyle = l.couleur;
+          cx.fillRect(lx, ly, 10, 10);
+          cx.strokeStyle = '#6b7280';
+          cx.strokeRect(lx + 0.5, ly + 0.5, 9, 9);
+          cx.fillStyle = '#374151';
+          const t = l.texte.length > 30 ? l.texte.slice(0, 29) + '…' : l.texte;
+          cx.fillText(t, lx + 14, ly);
+        });
+      }
       if (lg && W > 760) {
         const bw = Math.min(200, W * 0.2);
         cx.font = police(10, true);
@@ -185,12 +209,12 @@
         }
         cx.textAlign = 'left';
       }
-      const sources = sourcesCarte();
+      const sources = sourcesCarte().concat(couv ? [`Couverture : modèles du simulateur${couv.resultat.grille.emetteurs.some((e) => e.recalage) ? ' recalés sur les mesures' : ''}, grille au pas de ${couv.resultat.grille.pasM} m, sans pluie${couv.perimee ? ' (réseau modifié depuis le calcul)' : ''}`] : []);
       cx.font = police(9.5);
       cx.fillStyle = '#4b5563';
       cx.textAlign = 'right';
       const xs = W - 10;
-      const largeurMax = lg && W > 760 ? W - xl - Math.min(200, W * 0.2) - 30 : W * 0.45;
+      const largeurMax = couv && W > 760 ? W - xl - 2 * Math.min(170, W * 0.17) - 20 : lg && W > 760 ? W - xl - Math.min(200, W * 0.2) - 30 : W * 0.45;
       const lignes = [];
       for (const t of sources.length ? sources : ['Fond : plan du simulateur (aucune donnée cartographique importée)']) {
         let cur = '';
@@ -205,7 +229,7 @@
       }
       lignes.slice(0, 5).forEach((t, i) => cx.fillText(t, xs, y + 10 + i * 12.5));
       cx.textAlign = 'left';
-      return { png: cv.toDataURL('image/png'), largeur: cv.width, hauteur: cv.height, systeme, sources, legende: lg ? { zMin: lg.zMin, zMax: lg.zMax } : null, echelleKm: S.echelleKm };
+      return { png: cv.toDataURL('image/png'), largeur: cv.width, hauteur: cv.height, systeme, sources, legende: lg ? { zMin: lg.zMin, zMax: lg.zMax } : null, couverture: couv ? { titre: couv.legende.titre, mode: couv.mode } : null, echelleKm: S.echelleKm };
     } finally {
       carteUi.quadForce = null;
       carteUi.enImage = false;

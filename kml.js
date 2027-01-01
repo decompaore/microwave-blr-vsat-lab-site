@@ -162,6 +162,18 @@
     return `<Placemark><name>${echapper(x.nom)}</name><styleUrl>#liaison-${statutDe(x.statut)}</styleUrl>${bulle(x.infos)}${marque('pointage')}${ligneAbs(x.points)}</Placemark>${ideal}`;
   }
 
+  /**
+   * Carte de couverture posée sur le sol (GroundOverlay) : x = { nom, fichier (image du KMZ), emprise { nord, sud, est,
+   * ouest }, opacite, description }. Grille régulière en latitude / longitude : l'image tombe exactement sur l'emprise.
+   */
+  function couvertureKml(x) {
+    const E = x.emprise;
+    if (!E || ![E.nord, E.sud, E.est, E.ouest].every(fini) || !x.fichier) return '';
+    const alpha = Math.round(Math.max(0, Math.min(1, fini(x.opacite) ? x.opacite : 0.6)) * 255).toString(16).padStart(2, '0');
+    const desc = x.description ? `<description><![CDATA[${String(x.description).replace(/\]\]>/g, ']]&gt;')}]]></description>` : '';
+    return `<GroundOverlay><name>${echapper(x.nom)}</name>${desc}${marque('couverture')}<color>${alpha}ffffff</color><Icon><href>${echapper(x.fichier)}</href></Icon><LatLonBox><north>${+E.nord.toFixed(7)}</north><south>${+E.sud.toFixed(7)}</south><east>${+E.est.toFixed(7)}</east><west>${+E.ouest.toFixed(7)}</west></LatLonBox></GroundOverlay>`;
+  }
+
   /** Point de vue initial : centre des sites, à une distance qui les montre tous, incliné de 55°. */
   function vue(sites) {
     if (!sites.length) return '';
@@ -199,6 +211,7 @@
       dossier('Secteurs BLR', (d.secteurs || []).map((x) => secteurKml(x)).filter(Boolean), false),
       dossier('Faisceaux des antennes actives', (d.faisceaux || []).map((x) => secteurKml(x, 'faisceau')).filter(Boolean), false),
       dossier('Pointage VSAT', (d.pointages || []).map(pointageKml).filter(Boolean), false),
+      dossier('Cartes de couverture', (d.couvertures || []).map(couvertureKml).filter(Boolean), true),
       '</Document>',
       '</kml>',
       '',
@@ -234,46 +247,56 @@
     }
     return Uint8Array.from(o);
   }
-  /** KMZ (octets) contenant doc.kml. Date fixe (1er janvier 2020) : même texte → mêmes octets. */
-  function kmz(texte) {
-    const nom = utf8('doc.kml');
-    const data = utf8(texte);
-    const crc = crc32(data);
+  /**
+   * KMZ (octets) contenant doc.kml, puis les fichiers joints [{ nom, octets }] (images des cartes de couverture).
+   * ZIP sans compression ; date fixe (1er janvier 2020) : mêmes entrées → mêmes octets.
+   */
+  function kmz(texte, fichiers = []) {
+    const entrees = [{ nom: utf8('doc.kml'), data: utf8(texte) }].concat(fichiers.map((f) => ({ nom: utf8(f.nom), data: f.octets })));
     const heure = 0;
     const jour = ((2020 - 1980) << 9) | (1 << 5) | 1;
-    const loc = new DataView(new ArrayBuffer(30));
-    loc.setUint32(0, 0x04034b50, true);
-    loc.setUint16(4, 20, true);
-    loc.setUint16(6, 0x0800, true);
-    loc.setUint16(8, 0, true);
-    loc.setUint16(10, heure, true);
-    loc.setUint16(12, jour, true);
-    loc.setUint32(14, crc, true);
-    loc.setUint32(18, data.length, true);
-    loc.setUint32(22, data.length, true);
-    loc.setUint16(26, nom.length, true);
-    loc.setUint16(28, 0, true);
-    const cen = new DataView(new ArrayBuffer(46));
-    cen.setUint32(0, 0x02014b50, true);
-    cen.setUint16(4, 20, true);
-    cen.setUint16(6, 20, true);
-    cen.setUint16(8, 0x0800, true);
-    cen.setUint16(10, 0, true);
-    cen.setUint16(12, heure, true);
-    cen.setUint16(14, jour, true);
-    cen.setUint32(16, crc, true);
-    cen.setUint32(20, data.length, true);
-    cen.setUint32(24, data.length, true);
-    cen.setUint16(28, nom.length, true);
-    cen.setUint32(42, 0, true);
-    const tailleLocal = 30 + nom.length + data.length;
+    const locaux = [];
+    const centraux = [];
+    let decalage = 0;
+    for (const e of entrees) {
+      const crc = crc32(e.data);
+      const loc = new DataView(new ArrayBuffer(30));
+      loc.setUint32(0, 0x04034b50, true);
+      loc.setUint16(4, 20, true);
+      loc.setUint16(6, 0x0800, true);
+      loc.setUint16(8, 0, true);
+      loc.setUint16(10, heure, true);
+      loc.setUint16(12, jour, true);
+      loc.setUint32(14, crc, true);
+      loc.setUint32(18, e.data.length, true);
+      loc.setUint32(22, e.data.length, true);
+      loc.setUint16(26, e.nom.length, true);
+      loc.setUint16(28, 0, true);
+      const cen = new DataView(new ArrayBuffer(46));
+      cen.setUint32(0, 0x02014b50, true);
+      cen.setUint16(4, 20, true);
+      cen.setUint16(6, 20, true);
+      cen.setUint16(8, 0x0800, true);
+      cen.setUint16(10, 0, true);
+      cen.setUint16(12, heure, true);
+      cen.setUint16(14, jour, true);
+      cen.setUint32(16, crc, true);
+      cen.setUint32(20, e.data.length, true);
+      cen.setUint32(24, e.data.length, true);
+      cen.setUint16(28, e.nom.length, true);
+      cen.setUint32(42, decalage, true);
+      locaux.push(new Uint8Array(loc.buffer), e.nom, e.data);
+      centraux.push(new Uint8Array(cen.buffer), e.nom);
+      decalage += 30 + e.nom.length + e.data.length;
+    }
+    const tailleCentral = centraux.reduce((a, x) => a + x.length, 0);
     const fin = new DataView(new ArrayBuffer(22));
     fin.setUint32(0, 0x06054b50, true);
-    fin.setUint16(8, 1, true);
-    fin.setUint16(10, 1, true);
-    fin.setUint32(12, 46 + nom.length, true);
-    fin.setUint32(16, tailleLocal, true);
-    const parts = [new Uint8Array(loc.buffer), nom, data, new Uint8Array(cen.buffer), nom, new Uint8Array(fin.buffer)];
+    fin.setUint16(8, entrees.length, true);
+    fin.setUint16(10, entrees.length, true);
+    fin.setUint32(12, tailleCentral, true);
+    fin.setUint32(16, decalage, true);
+    const parts = locaux.concat(centraux, [new Uint8Array(fin.buffer)]);
     const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0));
     let o = 0;
     for (const p of parts) {
@@ -283,5 +306,5 @@
     return out;
   }
 
-  MBV.Kml = { COULEURS, LIBELLE_STATUT, MAX_POINTS, echapper, couleurKml, coordonnee, alleger, ecrire, kmz, crc32, utf8, deplacer, RAYON_TERRE_M };
+  MBV.Kml = { COULEURS, LIBELLE_STATUT, MAX_POINTS, echapper, couleurKml, coordonnee, alleger, ecrire, kmz, couvertureKml, crc32, utf8, deplacer, RAYON_TERRE_M };
 })(typeof window !== 'undefined' ? window : globalThis);

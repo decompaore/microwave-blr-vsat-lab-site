@@ -206,7 +206,7 @@
     const T = MBV.Terrain;
     const profils = S.topo.settings.relief === 'reel';
     if ((!profils && !fond.points.length) || !T || !T.Stock.disponible()) return Promise.resolve(null);
-    const pts = fond.points.slice();
+    const pts = fond.points.concat(couvPoints());
     if (profils) {
       for (const n of S.topo.nodes) if (isSite(n) || (n.props && n.props.groundM !== undefined)) pts.push(geoOf(n));
       for (const l of S.topo.links) {
@@ -472,7 +472,7 @@
     }
     dessinerQuadrillage(v);
     dessinerEchelle(v);
-    // Mesures en roulant affichées (points du parcours choisi)
+    dessinerCouverture(); // carte de couverture (sous le quadrillage), puis mesures en roulant affichées
     dessinerParcours();
     // Pluie
     const r = rain();
@@ -542,6 +542,7 @@
   Object.assign(tard, { render });
   /* --- Mesures de terrain (phase 5) : relevés RSL ponctuels des bonds FH, comparés au calcul : ui/mesures.js --- */
   const { mesResume, openMesures, dessinerParcours, dtResume, activerRecalage, openParcours, mesuresBilanHtml, jrnResume, openJournaux } = MBV.Ui.mesures({ S, $, $$, html, brut, joindre, poser, fmt, applyView, nomFichierProjet, telechargerTexte, changer, el, extDe, L, log, M, MOT, openDialog, pushHistory, renderBackground, stat, toast, U, visibleWorld, wrap, tard });
+  const { dessinerCouverture, couvPoints, couvEtat, couvAffichee } = MBV.Ui.couverture({ S, $, html, poser, fmt, el, ETAT, HORIZON_Y, L, log, M, MOT, renderBackground, stat, suivreFenetre, terrainPreparer, toast }); // carte de couverture : ui/couverture.js
   /* --- Bilan de liaison : ui/bilans.js --- */
   const { stepsHtml, kpi, renderBudget, profilVerdict, renderProfile, profileChartSvg, renderNetworkPane } = MBV.Ui.bilans({ S, $, $$, html, brut, joindre, poser, esc, fmt, bindRecetteFiche, C_KM_MS, changer, climate, clockTxt, computeAll, constellationOf, coreThreshold, D2, d2dMoving, d2dProfileOf, d2dTermParams, distKm, HALF_TXT, ipaneBudget, ipaneNetwork, ipaneProfile, isEndpoint, LEVEL_LABEL, levelSwitch, levelVisible, linkById, linkName, M, mesuresBilanHtml, MOT, nodeName, num, openJournaux, openMesures, polar, pushHistory, RADIO_MEDIA, radioLinksOf, rateTxt, recetteFicheHtml, render, RP, siteOf, stat, SVGNS, TOWER_MAX_M, TOWER_MIN_M, U, updateStatusBar, vlanColor, tard });
   Object.assign(tard, { renderNetworkPane, renderBudget });
@@ -609,7 +610,7 @@
     }
     if (!opts.keepView) fitView();
     // Calcul, dessin, inspecteur, flux, barre d'état et activité (sans préparation ni session : laissées à l'appelant)
-    changer('chargement');
+    changer('chargement', { nouveau: !opts.keepView });
     if (!opts.silent) log(`Topologie « ${S.topo.settings.title} » chargée (${S.topo.nodes.length} équipements, ${S.topo.links.length} liens).`, 'ok');
     if (!opts.silent) revSignaturesApresChargement();
   }
@@ -686,9 +687,9 @@
   /** Export SVG autonome (styles calculés intégrés, icônes incluses). */
   /** Image SVG autonome du canevas tel qu'affiché (styles calculés intégrés, icônes incluses). */
   /* --- exports du canevas : SVG et image de la carte : ui/exports.js --- */
-  const { svgString, exportSvg, libelleSourceMnt, imageCarte, exportCartePng } = MBV.Ui.exports({ S, fmt, angleCourt, applyTheme, applyView, carteUi, currentTheme, fitView, fond, fondActif, HORIZON_Y, kmPerPx, log, MAST_PX_PER_M, num, renderBackground, rendreFond, stat, svg, SVGNS, toast, U, wrap });
+  const { svgString, exportSvg, libelleSourceMnt, imageCarte, exportCartePng } = MBV.Ui.exports({ S, fmt, angleCourt, applyTheme, applyView, carteUi, couvAffichee, currentTheme, fitView, fond, fondActif, HORIZON_Y, kmPerPx, log, MAST_PX_PER_M, num, renderBackground, rendreFond, stat, svg, SVGNS, toast, U, wrap });
   /* --- Export vers Google Earth (kml.js) : ui/google-earth.js --- */
-  const { openGoogleEarth, exportGoogleEarth } = MBV.Ui.googleEarth({ S, $, enseignant, catTelecharger, computeAll, log, MOT, openDialog, serialize, stat, toast });
+  const { openGoogleEarth, exportGoogleEarth } = MBV.Ui.googleEarth({ S, $, enseignant, catTelecharger, computeAll, couvAffichee, log, MOT, openDialog, serialize, stat, toast });
   /* --- Vue 3D du relief (vue3d.js, Google Earth partie B) : ui/vue3d.js --- */
   const { v3d, openVue3d, v3dDessinerMaintenant, exportVue3dPng, imageVue3d, v3dClic, v3dBrancher } = MBV.Ui.vue3d({ S, $, html, poser, fmt, activateInspectorTab, closeModals, computeAll, geoOf, groundOf, HORIZON_Y, isSite, libelleSourceMnt, log, M, MOT, openModal, render, renderInspector, select, stat, suivreFenetre, toast, visibleWorld });
   /* --- Dossier technique du projet (version enseignant, ui/enseignant/) ; null ailleurs --- */
@@ -721,7 +722,6 @@
     const first = $('#dialog-body input');
     if (first) first.focus();
   }
-
   /* --- Activités : tutoriels, TP, exercices : ui/activites.js --- */
   const { labsList, findActivity, isTutorial, openLabs, studentSheetHtml, printStudentSheets, hasAnswerKeys, startLab, startExample, closeLab, renderCoach, evaluateLab, initCoach, codeEnseignant } = MBV.Ui.activites({ enseignant, tard, S, $, $$, html, brut, poser, esc, closeModals, loadTopology, lockedMsg, log, openDialog, openModal, pushHistory, randomFaults, setMode, stat, TEACHER, toast, U });
   Object.assign(tard, { evaluateLab, findActivity, renderCoach });
@@ -809,7 +809,7 @@
     },
     /** Mises à jour de l'interface (refonte, étape 3) : calculs du moteur, rendus du canevas, derniers motifs. */
     etatInterface: () => ({ calculs: S.compteurs.calculs, rendus: S.compteurs.rendus, journal: ETAT.journal(), abonnes: ETAT.abonnes() }),
-    fondEtat: () => ({ legende: fond.legende && { zMin: fond.legende.zMin, zMax: fond.legende.zMax, graduations: fond.legende.graduations.map((g) => g.z), visible: !$('#fond-legende').hidden }, message: fond.message, courbes: fond.courbes && Object.assign({}, fond.courbes), image: !!fond.img }),
+    couverture: () => couvEtat(), fondEtat: () => ({ legende: fond.legende && { zMin: fond.legende.zMin, zMax: fond.legende.zMax, graduations: fond.legende.graduations.map((g) => g.z), visible: !$('#fond-legende').hidden }, message: fond.message, courbes: fond.courbes && Object.assign({}, fond.courbes), image: !!fond.img }),
     /** Comparaisons des mesures de terrain du projet (moteur) : parcours en roulant et journaux de supervision. */
     parcoursCalc: (id) => {
       const p = ((S.topo.mesures && S.topo.mesures.parcours) || []).find((x) => x.id === id);

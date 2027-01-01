@@ -761,6 +761,239 @@
     return out;
   }
 
-  MBV.Carte = { MAX_PIXELS_CARTE, controlerEmprise, lireWorldFile, lireKml, couleurAltitude, eclairage, PALETTES, PALETTE_LIBELLE, OMBRAGE_DEFAUT, OMBRAGE_MAX, pasRond, legende, rendre, EQUIDISTANCES, MAITRESSE, equidistanceAuto, courbesNiveau, dessinerCourbes, PAQUET_FORMAT, PAQUET_VERSION, ATTRIBUTION_OSM, CLASSES_LIGNE, CLASSES_SURFACE, CLASSES_LIEU, STYLES, lirePaquet, ouvrirPaquet, dessinerVecteurs, URL_TUILES_OSM, ZOOM_MAX_TUILES, MAX_TUILES_VUE, PARALLELE_TUILES, controlerUrlTuiles, urlTuile, coinTuile, tuileDe, zoomPour, tuilesDe };
+  /* ------------------------------------------------------------------
+   * Carte de couverture (couverture sur zone, étape 2) : image d'une carte calculée par le moteur
+   * (moteur.preparerCouverture), une couleur par maille de la grille, classes de marge au-dessus du seuil.
+   * ------------------------------------------------------------------ */
+  /** Bornes basses des classes de marge (dB au-dessus du seuil du meilleur serveur), de la meilleure à la plus faible. */
+  const CLASSES_COUVERTURE = Object.freeze([30, 20, 10, 0]);
+  /** Couleurs des classes (RGB), puis celle des points sous le seuil (hors couverture, avec transparence). */
+  const COULEURS_COUVERTURE = Object.freeze([
+    [26, 152, 80],
+    [145, 207, 96],
+    [254, 224, 139],
+    [252, 141, 89],
+  ]);
+  const COULEUR_HORS_COUVERTURE = Object.freeze([120, 120, 120, 110]);
+  /** Couleur des points servis sans débit, ou à C/I négatif (brouillage plus fort que le signal). */
+  const COULEUR_BROUILLE = Object.freeze([215, 48, 39]);
+  /** Couleurs des émetteurs (affichage du meilleur serveur), reprises dans l'ordre de la grille. */
+  const COULEURS_SERVEURS = Object.freeze([
+    [31, 119, 180],
+    [255, 127, 14],
+    [44, 160, 44],
+    [148, 103, 189],
+    [23, 190, 207],
+    [227, 119, 194],
+    [188, 189, 34],
+    [140, 86, 75],
+    [0, 0, 128],
+    [255, 215, 0],
+  ]);
+  /** Bornes basses des classes de C/I (dB) ; au-dessous de la dernière : brouillage plus fort que le signal. */
+  const CLASSES_CI = Object.freeze([20, 10, 5, 0]);
+  /** Bornes basses des classes de débit, en fraction du débit le plus élevé de la carte. */
+  const CLASSES_DEBIT = Object.freeze([0.75, 0.5, 0.25, 0]);
+  /** Modes d'affichage d'une carte de couverture. */
+  const MODES_COUVERTURE = Object.freeze({ niveau: 'Niveau reçu (marge au seuil)', serveur: 'Meilleur serveur', ci: 'C/I (brouillage entre émetteurs)', debit: 'Débit au point' });
+  const cssRgb = (c) => (c.length > 3 ? `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${Math.round((c[3] / 255) * 100) / 100})` : `rgb(${c[0]}, ${c[1]}, ${c[2]})`);
+  const dbTxt = (v) => String(Math.round(v * 10) / 10).replace('.', ',').replace('-', '\u2212');
+  /** Classe d'une marge (dB) : 0 (meilleure) à 3, −1 sous le seuil ou marge inconnue. */
+  function classeCouverture(marge) {
+    if (!(marge >= 0)) return -1;
+    let k = 0;
+    while (k < CLASSES_COUVERTURE.length - 1 && marge < CLASSES_COUVERTURE[k]) k++;
+    return k;
+  }
+  /** Classe d'une valeur selon des bornes basses décroissantes : 0 à n − 1, n au-dessous de la dernière (ou valeur inconnue). */
+  function classeBornes(v, bornes) {
+    if (!(v >= bornes[bornes.length - 1])) return bornes.length;
+    let k = 0;
+    while (k < bornes.length - 1 && v < bornes[k]) k++;
+    return k;
+  }
+  /** Bornes du débit (Mbit/s) d'une carte : fractions du débit le plus élevé, la dernière juste au-dessus de 0. */
+  const bornesDebit = (r) => CLASSES_DEBIT.map((x) => (x ? x * r.stats.debitMaxMbps : 1e-9));
+  /** Couleur d'un point servi selon le mode (null : non dessiné). */
+  function couleurPoint(r, k, mode, bornesD) {
+    if (mode === 'serveur') return COULEURS_SERVEURS[r.serveur[k] % COULEURS_SERVEURS.length];
+    if (mode === 'ci') {
+      const c = classeBornes(r.ci[k], CLASSES_CI);
+      return c < CLASSES_CI.length ? COULEURS_COUVERTURE[c] : COULEUR_BROUILLE;
+    }
+    if (mode === 'debit') {
+      const c = classeBornes(r.debit[k], bornesD);
+      return c < bornesD.length ? COULEURS_COUVERTURE[c] : COULEUR_BROUILLE;
+    }
+    return COULEURS_COUVERTURE[classeCouverture(r.marge[k])];
+  }
+  const mbps = (v) => (v >= 10 ? String(Math.round(v)) : String(Math.round(v * 10) / 10).replace('.', ','));
+  /**
+   * Légende d'une carte : { titre, lignes [{ couleur (CSS), texte }], seuilDbm }. Mode 'niveau' : niveaux absolus si tous
+   * les émetteurs ont le même seuil (cas courant : seuil du cœur mobile, même canal BLR), sinon marges au-dessus du seuil ;
+   * 'serveur' : une couleur par émetteur ; 'ci' : classes de C/I ; 'debit' : classes du débit (resultat : débit maximal).
+   */
+  function legendeCouverture(grille, mode = 'niveau', resultat = null) {
+    const hors = { couleur: cssRgb(COULEUR_HORS_COUVERTURE), texte: 'hors couverture (sous le seuil)', hors: true };
+    if (mode === 'serveur') return { titre: 'Meilleur serveur', lignes: grille.emetteurs.map((e, k) => ({ couleur: cssRgb(COULEURS_SERVEURS[k % COULEURS_SERVEURS.length]), texte: e.nom })).concat([hors]), seuilDbm: null };
+    if (mode === 'ci') {
+      const C = CLASSES_CI;
+      const lignes = C.map((m, k) => ({ couleur: cssRgb(COULEURS_COUVERTURE[k]), texte: k === 0 ? `C/I \u2265 ${m} dB (ou aucun brouilleur)` : `${m} \u00e0 ${C[k - 1]} dB` }));
+      lignes.push({ couleur: cssRgb(COULEUR_BROUILLE), texte: 'C/I < 0 dB : brouilleur plus fort que le serveur' }, hors);
+      return { titre: 'C/I du meilleur serveur (émetteurs du même canal)', lignes, seuilDbm: null };
+    }
+    if (mode === 'debit') {
+      const b = resultat ? bornesDebit(resultat) : CLASSES_DEBIT.slice();
+      const lignes = b.map((v, k) => ({ couleur: cssRgb(COULEURS_COUVERTURE[k]), texte: k === 0 ? `\u2265 ${mbps(v)} Mbit/s` : k === b.length - 1 ? `moins de ${mbps(b[k - 1])} Mbit/s` : `${mbps(v)} \u00e0 ${mbps(b[k - 1])} Mbit/s` }));
+      lignes.push({ couleur: cssRgb(COULEUR_BROUILLE), texte: 'servi sans débit (brouillage)' }, hors);
+      return { titre: grille.genre === 'blrBts' ? 'Capacité radio au point (SINR)' : 'Débit crête d’un utilisateur seul (SINR)', lignes, seuilDbm: null };
+    }
+    const s = grille.emetteurs.map((e) => e.seuilDbm);
+    const meme = s.every((v) => Math.abs(v - s[0]) < 0.05);
+    const g = grille.grandeur === 'rsrp' ? 'RSRP' : 'RSL';
+    const C = CLASSES_COUVERTURE;
+    const lignes = C.map((m, k) => ({
+      couleur: cssRgb(COULEURS_COUVERTURE[k]),
+      texte: meme ? (k === 0 ? `${g} \u2265 ${dbTxt(s[0] + m)} dBm` : `${dbTxt(s[0] + m)} \u00e0 ${dbTxt(s[0] + C[k - 1])} dBm`) : k === 0 ? `marge \u2265 ${m} dB` : `marge de ${m} \u00e0 ${C[k - 1]} dB`,
+    }));
+    lignes.push({ couleur: cssRgb(COULEUR_HORS_COUVERTURE), texte: meme ? `< ${dbTxt(s[0])} dBm : hors couverture` : 'sous le seuil : hors couverture', hors: true });
+    return { titre: `${g} du meilleur serveur`, lignes, seuilDbm: meme ? s[0] : null };
+  }
+  /**
+   * Image RGBA d'une carte de couverture (complète ou partielle : points non calculés transparents).
+   * o : { resultat (moteur), largeur, hauteur, geoDe(i, j) → { lat, lon } (centre du pixel), mode (MODES_COUVERTURE,
+   * défaut 'niveau'), hors (dessiner les points sous le seuil, défaut true) }. Chaque pixel prend la couleur de la maille de la grille qui le contient (aucune
+   * interpolation : une maille = un point calculé). Rend { pixels, peints }.
+   */
+  function imageCouverture(o) {
+    const r = o.resultat;
+    const G = r.grille;
+    const W = o.largeur;
+    const H = o.hauteur;
+    const E = G.emprise;
+    const hors = o.hors !== false;
+    const mode = o.mode || 'niveau';
+    const bornesD = mode === 'debit' ? bornesDebit(r) : null;
+    const px = new Uint8ClampedArray(W * H * 4);
+    let peints = 0;
+    for (let j = 0; j < H; j++)
+      for (let i = 0; i < W; i++) {
+        const p = o.geoDe(i, j);
+        const gj = Math.floor((E.nord - p.lat) / G.dLat);
+        const gi = Math.floor((p.lon - E.ouest) / G.dLon);
+        if (gj < 0 || gj >= G.ny || gi < 0 || gi >= G.nx) continue;
+        const k = gj * G.nx + gi;
+        if (Number.isNaN(r.meilleur[k])) continue;
+        const servi = r.serveur[k] >= 0;
+        if (!servi && !hors) continue;
+        const col = servi ? couleurPoint(r, k, mode, bornesD) : COULEUR_HORS_COUVERTURE;
+        const q = (j * W + i) * 4;
+        px[q] = col[0];
+        px[q + 1] = col[1];
+        px[q + 2] = col[2];
+        px[q + 3] = col.length > 3 ? col[3] : 255;
+        peints++;
+      }
+    return { pixels: px, peints };
+  }
+
+  /* --- Image PNG sans page (dossier technique, Google Earth, Node) : zlib sans compression (blocs « stockés ») --- */
+  const TABLE_CRC_PNG = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crcPng(o, debut, fin) {
+    let c = 0xffffffff;
+    for (let i = debut; i < fin; i++) c = TABLE_CRC_PNG[(c ^ o[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  /**
+   * Fichier PNG (RGBA 8 bits, sans entrelacement) de pixels RGBA largeur × hauteur. Données zlib en blocs stockés
+   * (lisibles par tout lecteur PNG, pas de compression : les cartes de couverture restent petites, une maille = un pixel).
+   * @returns {Uint8Array}
+   */
+  function png(pixels, largeur, hauteur) {
+    const ligne = largeur * 4 + 1;
+    const brut = new Uint8Array(ligne * hauteur);
+    for (let j = 0; j < hauteur; j++) brut.set(pixels.subarray ? pixels.subarray(j * largeur * 4, (j + 1) * largeur * 4) : pixels.slice(j * largeur * 4, (j + 1) * largeur * 4), j * ligne + 1);
+    const BLOC = 65535;
+    const nb = Math.max(1, Math.ceil(brut.length / BLOC));
+    const z = new Uint8Array(2 + brut.length + nb * 5 + 4);
+    z[0] = 0x78;
+    z[1] = 0x01;
+    let o = 2;
+    for (let b = 0; b < nb; b++) {
+      const part = brut.subarray(b * BLOC, Math.min(brut.length, (b + 1) * BLOC));
+      z[o] = b === nb - 1 ? 1 : 0;
+      z[o + 1] = part.length & 0xff;
+      z[o + 2] = part.length >>> 8;
+      z[o + 3] = ~part.length & 0xff;
+      z[o + 4] = (~part.length >>> 8) & 0xff;
+      z.set(part, o + 5);
+      o += 5 + part.length;
+    }
+    let a1 = 1;
+    let a2 = 0;
+    for (let i = 0; i < brut.length; i++) {
+      a1 = (a1 + brut[i]) % 65521;
+      a2 = (a2 + a1) % 65521;
+    }
+    const adler = ((a2 << 16) | a1) >>> 0;
+    z[o] = adler >>> 24;
+    z[o + 1] = (adler >>> 16) & 0xff;
+    z[o + 2] = (adler >>> 8) & 0xff;
+    z[o + 3] = adler & 0xff;
+    const morceau = (type, data) => {
+      const m = new Uint8Array(12 + data.length);
+      const v = new DataView(m.buffer);
+      v.setUint32(0, data.length);
+      for (let i = 0; i < 4; i++) m[4 + i] = type.charCodeAt(i);
+      m.set(data, 8);
+      v.setUint32(8 + data.length, crcPng(m, 4, 8 + data.length));
+      return m;
+    };
+    const ihdr = new Uint8Array(13);
+    const vh = new DataView(ihdr.buffer);
+    vh.setUint32(0, largeur);
+    vh.setUint32(4, hauteur);
+    ihdr.set([8, 6, 0, 0, 0], 8);
+    const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), morceau('IHDR', ihdr), morceau('IDAT', z), morceau('IEND', new Uint8Array(0))];
+    const out = new Uint8Array(parts.reduce((t, x) => t + x.length, 0));
+    let q = 0;
+    for (const x of parts) {
+      out.set(x, q);
+      q += x.length;
+    }
+    return out;
+  }
+  const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  /** Base 64 d'octets (sans btoa, aussi sous Node). */
+  function base64(o) {
+    let t = '';
+    for (let i = 0; i < o.length; i += 3) {
+      const n = (o[i] << 16) | ((o[i + 1] || 0) << 8) | (o[i + 2] || 0);
+      t += B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + (i + 1 < o.length ? B64[(n >> 6) & 63] : '=') + (i + 2 < o.length ? B64[n & 63] : '=');
+    }
+    return t;
+  }
+  /**
+   * Carte de couverture en PNG, une maille = un pixel, du nord vers le sud (grille régulière en latitude / longitude :
+   * posée telle quelle sur l'emprise, par exemple en GroundOverlay de Google Earth).
+   * o : { resultat, mode, hors }. Rend { octets, largeur, hauteur, emprise, dataUrl }.
+   */
+  function couverturePng(o) {
+    const G = o.resultat.grille;
+    const E = G.emprise;
+    const im = imageCouverture({ resultat: o.resultat, largeur: G.nx, hauteur: G.ny, mode: o.mode, hors: o.hors, geoDe: (i, j) => ({ lat: E.nord - (j + 0.5) * G.dLat, lon: E.ouest + (i + 0.5) * G.dLon }) });
+    const octets = png(im.pixels, G.nx, G.ny);
+    return { octets, largeur: G.nx, hauteur: G.ny, emprise: Object.assign({}, E), peints: im.peints, dataUrl: 'data:image/png;base64,' + base64(octets) };
+  }
+
+  MBV.Carte = { png, base64, couverturePng, MAX_PIXELS_CARTE, CLASSES_COUVERTURE, COULEURS_COUVERTURE, COULEUR_HORS_COUVERTURE, COULEUR_BROUILLE, COULEURS_SERVEURS, CLASSES_CI, CLASSES_DEBIT, MODES_COUVERTURE, classeCouverture, classeBornes, legendeCouverture, imageCouverture, controlerEmprise, lireWorldFile, lireKml, couleurAltitude, eclairage, PALETTES, PALETTE_LIBELLE, OMBRAGE_DEFAUT, OMBRAGE_MAX, pasRond, legende, rendre, EQUIDISTANCES, MAITRESSE, equidistanceAuto, courbesNiveau, dessinerCourbes, PAQUET_FORMAT, PAQUET_VERSION, ATTRIBUTION_OSM, CLASSES_LIGNE, CLASSES_SURFACE, CLASSES_LIEU, STYLES, lirePaquet, ouvrirPaquet, dessinerVecteurs, URL_TUILES_OSM, ZOOM_MAX_TUILES, MAX_TUILES_VUE, PARALLELE_TUILES, controlerUrlTuiles, urlTuile, coinTuile, tuileDe, zoomPour, tuilesDe };
   if (typeof module !== 'undefined' && module.exports) module.exports = MBV.Carte;
 })(typeof window !== 'undefined' ? window : globalThis);

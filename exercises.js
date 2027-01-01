@@ -720,7 +720,89 @@
     };
   })();
 
-  const SERIES = [S1, S2, S3, S4, S5, S6, S7, S8];
+  /* ------------------------------------------------------------------
+   * SÉRIE 9 — Couverture radio sur zone
+   * ------------------------------------------------------------------ */
+  const S9 = (() => {
+    // 1 : grille au pas de 500 m, 2 500 points dont 1 840 couverts
+    const s1 = (1840 * 0.5 * 0.5);
+    const p1 = (1840 / 2500) * 100;
+    // 2 : arête en lame de couteau à 806 MHz, d1 = 10 km, d2 = 5 km, 60 m au-dessus de la visée (UIT-R P.526)
+    const lam2 = 0.299792458 / 0.806;
+    const nu2 = 60 * Math.sqrt((2 * (10e3 + 5e3)) / (lam2 * 10e3 * 5e3));
+    const j2 = nu2 <= -0.78 ? 0 : 6.9 + 20 * log10(Math.sqrt(Math.pow(nu2 - 0.1, 2) + 1) + nu2 - 0.1);
+    // 3 : C/I avec deux brouilleurs : C = −80 dBm, I = −88 et −91 dBm
+    const i3 = 10 * log10(Math.pow(10, -8.8) + Math.pow(10, -9.1));
+    const ci3 = -80 - i3;
+    // 4 : SINR à partir du SNR (15 dB) et du C/I (8 dB)
+    const s4 = -10 * log10(Math.pow(10, -1.5) + Math.pow(10, -0.8));
+    // 5 : diagramme d'un secteur BLR de 90° : perte = min(12·(θ/θ3dB)², 25) à 60° et à 132° de l'axe
+    const sect = (t) => Math.min(12 * Math.pow(t / 90, 2), 25);
+    const a5 = sect(60);
+    const b5 = sect(132);
+    return {
+      id: 's9',
+      num: 'S9',
+      title: 'Couverture radio sur zone',
+      subtitle: 'Surface couverte, diffraction par une colline, brouillage entre cellules, SINR, diagramme de secteur (Bac Pro → Master)',
+      exercises: [
+        {
+          id: 's9e1',
+          title: 'Surface couverte',
+          statement: '<p>Une carte de couverture est calculée sur une grille carrée au <b>pas de 500 m</b> : <b>2 500 points</b> (50 × 50), dont <b>1 840</b> ont un niveau au-dessus du seuil. Chaque point représente la maille qui l’entoure. Calculez la surface couverte et la part couverte de la zone.</p>',
+          fields: [
+            { label: 'Surface couverte', unit: 'km²', answer: s1, tol: 0.5 },
+            { label: 'Part couverte', unit: '%', answer: p1, tol: 0.1 },
+          ],
+          hint: 'Une maille de 500 m × 500 m vaut 0,25 km².',
+          correction: `<p>Maille : 0,5 × 0,5 = 0,25 km² → surface couverte = 1 840 × 0,25 = <b>${fmt(s1, 0)} km²</b>.</p><p>Part couverte = 1 840 / 2 500 = <b>${fmt(p1, 1)} %</b> (zone de 2 500 × 0,25 = 625 km²).</p><p class="small-muted">Sur une grille en latitude et longitude, la surface d’une maille diminue avec le cosinus de la latitude : le simulateur en tient compte.</p>`,
+        },
+        {
+          id: 's9e2',
+          title: 'Une colline entre la BTS et le village',
+          statement: '<p>Une BTS 4G émet à <b>806 MHz</b>. Une colline, à <b>10 km</b> de la BTS et à <b>5 km</b> du village, dépasse de <b>60 m</b> la ligne droite qui joint les deux antennes. Calculez le paramètre de diffraction ν et la perte de diffraction d’une arête en lame de couteau.</p>',
+          fields: [
+            { label: 'ν', unit: '', answer: nu2, tol: 0.02 },
+            { label: 'Perte', unit: 'dB', answer: j2, tol: 0.2 },
+          ],
+          hint: 'λ = c / f ; ν = h·√(2(d1 + d2) / (λ·d1·d2)) ; J(ν) = 6,9 + 20·log(√((ν − 0,1)² + 1) + ν − 0,1) (UIT-R P.526).',
+          correction: `<p>λ = 3·10⁸ / 806·10⁶ = ${fmt(lam2, 3)} m.</p><p>ν = 60 × √(2 × 15 000 / (${fmt(lam2, 3)} × 10 000 × 5 000)) = <b>${fmt(nu2, 2)}</b>.</p><p>J(ν) = 6,9 + 20·log(√(${fmt(nu2 - 0.1, 2)}² + 1) + ${fmt(nu2 - 0.1, 2)}) = <b>${fmt(j2, 1)} dB</b>.</p><p class="small-muted">Le modèle d’Okumura-Hata ne voit pas cette colline : le simulateur ajoute la diffraction du relief (réglage « Relief des cellules 4G / 5G »), moins la part déjà due à la Terre lisse.</p>`,
+        },
+        {
+          id: 's9e3',
+          title: 'Brouillage par deux cellules voisines',
+          statement: '<p>Un smartphone reçoit sa cellule à <b>−80 dBm</b>. Deux cellules voisines, sur la même fréquence et à pleine charge, lui arrivent à <b>−88 dBm</b> et <b>−91 dBm</b>. Calculez la puissance totale des brouilleurs et le rapport C/I.</p>',
+          fields: [
+            { label: 'Brouilleurs', unit: 'dBm', answer: i3, tol: 0.1 },
+            { label: 'C/I', unit: 'dB', answer: ci3, tol: 0.1 },
+          ],
+          hint: 'Les puissances s’additionnent en milliwatts, pas en dBm.',
+          correction: `<p>I = 10·log(10^(−8,8) + 10^(−9,1)) = 10·log(${fmt(Math.pow(10, -8.8) * 1e9, 3)}·10⁻⁹ + ${fmt(Math.pow(10, -9.1) * 1e9, 3)}·10⁻⁹) = <b>${fmt(i3, 1)} dBm</b>.</p><p>C/I = −80 − (${fmt(i3, 1)}) = <b>${fmt(ci3, 1)} dB</b>.</p>`,
+        },
+        {
+          id: 's9e4',
+          title: 'Du SNR et du C/I au SINR',
+          statement: '<p>Au même point, le rapport signal sur bruit vaut <b>15 dB</b> et le rapport signal sur brouillage <b>8 dB</b>. Calculez le SINR.</p>',
+          fields: [{ label: 'SINR', unit: 'dB', answer: s4, tol: 0.1 }],
+          hint: 'Le bruit et le brouillage s’ajoutent : 1/SINR = 1/SNR + 1/(C/I), en rapports.',
+          correction: `<p>1/SINR = 10^(−1,5) + 10^(−0,8) = ${fmt(Math.pow(10, -1.5), 4)} + ${fmt(Math.pow(10, -0.8), 4)} = ${fmt(Math.pow(10, -1.5) + Math.pow(10, -0.8), 4)} → SINR = <b>${fmt(s4, 1)} dB</b>.</p><p>Le SINR est toujours inférieur au plus faible des deux rapports : ici le brouillage limite le débit, et augmenter la puissance de la BTS n’y change rien (elle augmente aussi le brouillage qu’elle cause aux voisines).</p>`,
+        },
+        {
+          id: 's9e5',
+          title: 'Diagramme d’un secteur BLR',
+          statement: '<p>Une station BLR a une antenne de secteur d’ouverture <b>90°</b>. Le simulateur retient une perte de diagramme de min(12·(θ/90)², 25) dB à θ degrés de l’axe. Calculez la perte pour un abonné à <b>60°</b> de l’axe, puis pour un abonné à <b>132°</b> (derrière l’antenne).</p>',
+          fields: [
+            { label: 'À 60°', unit: 'dB', answer: a5, tol: 0.1 },
+            { label: 'À 132°', unit: 'dB', answer: b5, tol: 0.1 },
+          ],
+          hint: 'Le second calcul dépasse le plafond de 25 dB (rapport avant / arrière de l’antenne).',
+          correction: `<p>À 60° : 12 × (60/90)² = <b>${fmt(a5, 2)} dB</b>.</p><p>À 132° : 12 × (132/90)² = ${fmt(12 * Math.pow(132 / 90, 2), 1)} dB, plafonné à <b>${fmt(b5, 0)} dB</b>. Un abonné derrière l’antenne se sert par un second secteur orienté vers lui, pas en augmentant la puissance.</p>`,
+        },
+      ],
+    };
+  })();
+
+  const SERIES = [S1, S2, S3, S4, S5, S6, S7, S8, S9];
 
   /* ------------------------------------------------------------------
    * PROGRESSION (mémorisée dans le navigateur de l'élève)

@@ -32,7 +32,7 @@
   const { REF, CATALOG, D2D_TERMINALS, RADIO_MEDIA, num } = MBV.Projet;
   const fmt = U.fmt;
   /** Version du moteur : à augmenter à chaque changement VOULU d'un résultat (enregistrée dans les fichiers). */
-  const VERSION = '1.10';
+  const VERSION = '1.11';
   /** Méthodes de calcul (enregistrées dans les fichiers). */
   const METHODES = {
     espaceLibre: 'UIT-R P.525',
@@ -55,7 +55,9 @@
   });
   /** Méthodes de calcul d'un projet selon ses réglages (enregistrées dans les fichiers). */
   const METHODE_RECALAGE = 'Modèle recalé sur des mesures en roulant : C = a + b·log10(d), d borné à la plage mesurée, validation croisée en blocs contigus';
-  const methodes = (settings) => Object.assign({}, settings && settings.modeles === 'uit' ? METHODES_UIT : METHODES, settings && settings.modeleRecale === true ? { recalage: METHODE_RECALAGE } : {});
+  /** Diffraction due au relief ajoutée aux cellules 4G / 5G (réglage du projet settings.diffractionCellules). */
+  const METHODE_DIFFRACTION_CELLULES = 'Okumura-Hata, COST-231 et 3GPP TR 38.901 + excès de diffraction dû au relief sur la Terre lisse (UIT-R P.452-17 § 4.2, Bullington ; relief dessiné : UIT-R P.526, arête unique)';
+  const methodes = (settings) => Object.assign({}, settings && settings.modeles === 'uit' ? METHODES_UIT : METHODES, settings && settings.modeleRecale === true ? { recalage: METHODE_RECALAGE } : {}, settings && settings.diffractionCellules === true ? { diffractionCellules: METHODE_DIFFRACTION_CELLULES } : {});
   const RHO_DEFAUT = 7.5; // g/m³ : densité de vapeur d'eau de l'atmosphère de référence (UIT-R P.835) si la carte P.836 manque
   const C_KM_MS = 299.792458; // km par ms
   const STATUS_RANK = { optimal: 0, degraded: 1, down: 2 };
@@ -734,21 +736,111 @@
     const azimutPanneau = (relDeg) => ((((relDeg + 60) % 120) + 120) % 120) - 60;
     /** Nombre d'antennes de réception d'un terminal mobile (5G NR à 3,5 GHz : 4 pour un smartphone). */
     const RX_TERMINAL = { smartphone: 4, smartphoneHpue: 4, vehicle: 2, iot: 1 };
+    /** Le projet ajoute-t-il la diffraction due au relief aux cellules 4G / 5G (settings.diffractionCellules) ? */
+    const diffractionCellules = () => !!(etat.topo.settings && etat.topo.settings.diffractionCellules === true);
+    /** Collines dessinées (relief seulement : ni immeubles ni forêts, déjà dans les modèles statistiques) entre deux points du plan. */
+    function collinesEntre(A, B, D) {
+      const dx = B.x - A.x;
+      const dy = B.y - A.y;
+      const len2 = dx * dx + dy * dy;
+      const out = [];
+      if (len2 < 1) return out;
+      for (const o of etat.topo.nodes) {
+        if (o.type !== 'obstacle' || (o.props.kind || 'hill') !== 'hill') continue;
+        const t = ((o.x - A.x) * dx + (o.y - A.y) * dy) / len2;
+        if (t <= 0.01 || t >= 0.99) continue;
+        const dPerpKm = Math.hypot(o.x - (A.x + t * dx), o.y - (A.y + t * dy)) * kmPerPx();
+        const r = num(o.props.widthKm, 2) / 2;
+        if (dPerpKm >= r) continue;
+        out.push({ dKm: t * D, heightM: num(o.props.heightM, 60), widthKm: Math.max(0.03, 2 * Math.sqrt(r * r - dPerpKm * dPerpKm)), type: 'hill', name: o.name });
+      }
+      return out;
+    }
+    const reliefCelluleCache = new Map();
+    /**
+     * Excès de diffraction dû au relief entre une station de cellule et un point (réglage settings.diffractionCellules) :
+     * les modèles statistiques (Okumura-Hata, COST-231, 3GPP TR 38.901) supposent un terrain à peu près plat ; seul
+     * l'affaiblissement ajouté par le relief à celui d'une Terre lisse leur est ajouté (immeubles et forêts exclus).
+     *  - relief réel (MNT) : L = max(L_Bullington(profil réel) − L_Bullington(Terre lisse équivalente), 0)
+     *    (UIT-R P.452-17 § 4.2.1 et 4.2.2, mêmes fonctions que les bonds FH) ;
+     *  - relief dessiné : L = max(L(collines) − L(sans colline), 0), arête unique au point critique (UIT-R P.526).
+     * c : { geo { lat, lon }, plan { x, y }, solM, hM, dKm }. Rend null si le réglage est inactif, sinon
+     * { db, relief ('reel' | 'dessine'), texte, issue? }.
+     */
+    function reliefCellule(bts, c, fGHz) {
+      if (!diffractionCellules()) return null;
+      const d = Math.max(c.dKm, 0.05);
+      const hb = num(bts.props.cellHeightM, 30);
+      const solA = groundOf(bts);
+      const ga = geoOf(bts);
+      const T = MBV.Terrain;
+      const reel = !!(modele.reliefReel && modele.reliefReel() && T && c.geo);
+      const cle = [bts.id, solA, hb, fGHz, d, c.solM, c.hM, c.pasKm || 0, reel ? `${ga.lat}|${ga.lon}|${c.geo.lat}|${c.geo.lon}|${T.magasin.version}` : `${c.plan.x}|${c.plan.y}|${anchorOf(bts).x}|${anchorOf(bts).y}|${collinesEntre(anchorOf(bts), c.plan, d).map((o) => `${o.dKm}:${o.heightM}:${o.widthKm}`).join(',')}`].join('|');
+      const deja = reliefCelluleCache.get(cle);
+      if (deja) return deja;
+      let r = null;
+      let issue = null;
+      if (reel) {
+        const n = Math.min(2000, Math.max(c.pasKm ? 20 : 100, Math.ceil(d / Math.max(0.03, c.pasKm || 0))));
+        const p = T.magasin.profil(ga, c.geo, n);
+        if (!p.manquantes) {
+          const xs = p.h.map((_, i) => (d * i) / n);
+          const b = RP.deltaBullington(xs, p.h, solA + hb, p.h[n] + c.hM, RP.EARTH_RADIUS_KM * RP.K_FACTOR_DEFAULT, fGHz);
+          const db = Math.max(b.reel.L - b.lisse.L, 0);
+          r = { db, relief: 'reel', texte: `relief réel (MNT ${p.sources.join(' + ')}) : L_Bullington réel ${fmt(b.reel.L, 1)} dB − Terre lisse ${fmt(b.lisse.L, 1)} dB` };
+        } else issue = `Relief réel indisponible au point (case${p.manquantes.length > 1 ? 's' : ''} ${p.manquantes.join(', ')}) : collines dessinées.`;
+      }
+      if (!r) {
+        const obstacles = collinesEntre(anchorOf(bts), c.plan, d);
+        const base = { distanceKm: d, fGHz, siteA: { groundM: solA, antennaM: hb }, siteB: { groundM: c.solM, antennaM: c.hM }, samples: 60 };
+        let db = 0;
+        let texte = 'relief dessiné : aucune colline sur le trajet';
+        if (obstacles.length) {
+          const avec = RP.buildProfile(Object.assign({ obstacles }, base)).diffractionLossDb;
+          const sans = RP.buildProfile(Object.assign({ obstacles: [] }, base)).diffractionLossDb;
+          db = Math.max(avec - sans, 0);
+          texte = `relief dessiné (${obstacles.map((o) => o.name).join(', ')}) : arête ${fmt(avec, 1)} dB − sans colline ${fmt(sans, 1)} dB`;
+        }
+        r = { db, relief: 'dessine', texte };
+      }
+      if (issue) r.issue = issue;
+      if (reliefCelluleCache.size > 5000) reliefCelluleCache.clear();
+      reliefCelluleCache.set(cle, r);
+      return r;
+    }
+    /** Fréquence descendante (GHz) d'une cellule : bande NR de l'antenne active, sinon bande LTE. */
+    function frequenceCellule(bts, aa) {
+      if (aa) return MIMO.bandeNrDe(aa.cfg).fGHz;
+      const b = D2.getBand(bts.props.cellBand || 'B20');
+      return b.dlMHz / 1000;
+    }
+
     /**
      * Cellule terrestre d'une gNodeB vue d'un terminal : antenne passive (4G LTE, D2.terrestrialCell, calcul historique)
      * ou antenne active (5G NR, MIMO.celluleNr). o : { dKm, azDeg, dhM, thresholdDbm, hiddenLossDb, recalage, mediane,
      * recepteur { gainDbi, pertesDb } (antenne de mesure), sansRayon } ; t peut être null si dKm, azDeg et dhM sont donnés.
+     * Diffraction due au relief (settings.diffractionCellules) : vers t, ou vers o.cible { geo, plan, solM, hM, dKm } ;
+     * o.relief (résultat de reliefCellule, ou null) évite de la recalculer.
      */
     function celluleDe(bts, t, o = {}) {
       const bp = bts.props;
       const tp = t ? d2dTermParams(t, { tech: 'LTE' }) : { terminal: undefined, environment: undefined };
       const dKm = o.dKm !== undefined ? o.dKm : distKm(t, bts);
       const aa = antenneActive(bts, undefined, null, { sansPannes: o.sansPannes });
+      // Diffraction due au relief : vers le terminal, ou vers le point donné (o.cible) ; o.relief déjà calculé
+      let rel = o.relief !== undefined ? o.relief : null;
+      if (o.relief === undefined && diffractionCellules() && (t || o.cible)) {
+        const cible = o.cible || { geo: geoOf(t), plan: anchorOf(t), solM: groundOf(t), hM: 1.5, dKm };
+        rel = reliefCellule(bts, cible, frequenceCellule(bts, aa));
+      }
       if (!aa) {
         const cp = { band: bp.cellBand || 'B20', txDbm: num(bp.cellTxDbm, 46), gainDbi: num(bp.cellGainDbi, 17), hbM: num(bp.cellHeightM, 30), channelMHz: num(bp.cellChannelMHz, 10), terrain: bp.terrain || 'rural', dKm };
         if (t) Object.assign(cp, { terminal: tp.terminal, environment: tp.environment });
         for (const k of ['thresholdDbm', 'recalage', 'mediane', 'recepteur', 'hiddenLossDb']) if (o[k] !== undefined) cp[k] = o[k];
-        return D2.terrestrialCell(cp);
+        if (rel) Object.assign(cp, { reliefDb: rel.db, reliefTexte: rel.texte });
+        const c = D2.terrestrialCell(cp);
+        if (rel) c.relief = rel;
+        return c;
       }
       const term = D2.getTerminal(tp.terminal);
       const env = D2.getEnvironment(tp.environment);
@@ -773,7 +865,10 @@
         mediane: o.mediane,
         sansRayon: o.sansRayon,
         rsrpSeul: o.rsrpSeul,
+        reliefDb: rel ? rel.db : undefined,
+        reliefTexte: rel ? rel.texte : undefined,
       });
+      if (rel) cell.relief = rel;
       // Panneau du site tri-sectoriel qui sert le terminal (0 : azimut, 1 : + 120°, 2 : + 240°)
       cell.panneau = (((Math.round(relAz / 120) % 3) + 3) % 3);
       return cell;
@@ -2180,8 +2275,12 @@
      *  - station BLR : RSL = Ptx − 0,5 + G_secteur − perte hors secteur − FSL − gaz − diffraction (profil,
      *    relief réel si le projet l'utilise) + G_rx − pertes.
      * Réglages du projet seulement (ni recette ni pannes matérielles simulées). null si l'émetteur est inconnu.
+     * opts : { pasProfilKm (pas du profil), detail, recale } ; detail (carte de couverture, serveur du point) : rend aussi
+     * snrDb (rapport signal sur bruit) et debitMbps(sinrDb) (débit crête d'un utilisateur seul en 4G / 5G, capacité radio
+     * en BLR) ; recale (carte de couverture) : modèle recalé sur les mesures si le projet l'utilise (recalageDe), correction
+     * C(d) rendue dans recaleDb. Sans recale : modèle brut (comparaison aux mesures en roulant, recalage).
      */
-    function predirePoint(em, lat, lon, rc) {
+    function predirePoint(em, lat, lon, rc, opts = {}) {
       const g0 = geoOf(em);
       const geo = MBV.Projet.geodesique(g0, { lat, lon });
       const dKm = geo.km;
@@ -2189,8 +2288,24 @@
       if (em.type === 'gnodeb') {
         const aa = antenneActive(em);
         const extra = aa ? { azDeg: U.angleDiff(geo.azimutDeg, num(bp.azimuthDeg, 0)), dhM: rc.hauteurM - num(bp.cellHeightM, 30), sansRayon: true, rsrpSeul: true } : {};
-        const c = celluleDe(em, null, Object.assign({ dKm, mediane: true, recepteur: rc, sansPannes: true }, extra));
-        return { pred: c.rsrp, dKm, perteDb: c.lossDb };
+        let cible;
+        if (diffractionCellules()) {
+          const T = MBV.Terrain;
+          const z = modele.reliefReel && modele.reliefReel() && T ? T.altitude(lat, lon) : null;
+          cible = { geo: { lat, lon }, plan: modele.planDe(lat, lon), solM: Number.isFinite(z) ? z : groundOf(em), hM: rc.hauteurM, dKm, pasKm: opts.pasProfilKm };
+        }
+        // detail (carte de couverture, serveur du point) : faisceau de trafic d'une antenne active, SNR et débit
+        if (opts.detail && aa) delete extra.rsrpSeul;
+        const rcc = opts.recale ? recalageDe(em) : null;
+        if (rcc) extra.recalage = { a: rcc.a, b: rcc.b, dMinKm: rcc.dMinKm, dMaxKm: rcc.dMaxKm };
+        const c = celluleDe(em, null, Object.assign({ dKm, mediane: true, recepteur: rc, sansPannes: true, cible }, extra));
+        const r = { pred: c.rsrp, dKm, perteDb: c.lossDb, reliefManquant: c.relief && c.relief.issue ? c.relief.issue : null };
+        if (rcc) r.recaleDb = MBV.Mesures.correction(rcc, dKm);
+        if (opts.detail) {
+          r.snrDb = c.snr;
+          r.debitMbps = aa ? (s) => MIMO.debitNr(aa.cfg, c.nRb, s, c.rx).kbps / 1000 : (s) => D2.linkRate(s, c.nRb * 180, 'LTE', 'dl').kbps / 1000;
+        }
+        return r;
       }
       if (em.type !== 'blrBts') return null;
       const band = RP.getBlrBand(bp.band);
@@ -2202,15 +2317,16 @@
       const gaz = RP.gasSpecificDbPerKm(band.f) * d;
       // Profil : sol du point lu dans le MNT en relief réel, sinon au niveau du site
       let relief = null;
+      let reliefManquant = null;
       let solPoint = groundOf(em);
       if (modele.reliefReel && modele.reliefReel()) {
         const T = MBV.Terrain;
-        const n = Math.min(300, Math.max(50, Math.ceil(d / 0.05)));
+        const n = opts.pasProfilKm ? Math.min(2000, Math.max(20, Math.ceil(d / Math.max(0.05, opts.pasProfilKm)))) : Math.min(300, Math.max(50, Math.ceil(d / 0.05)));
         const pr = T.magasin.profil(g0, { lat, lon }, n);
         if (!pr.manquantes) {
           relief = { d: pr.h.map((_, i) => (d * i) / n), h: pr.h };
           solPoint = pr.h[pr.h.length - 1];
-        }
+        } else reliefManquant = pr.manquantes;
       }
       const prof = RP.buildProfile({ distanceKm: d, fGHz: band.f, siteA: { groundM: groundOf(em), antennaM: heightOf(em) }, siteB: { groundM: solPoint, antennaM: rc.hauteurM }, obstacles: [], relief, samples: 60 });
       const aa = antenneActive(em, band.f, null, { sansPannes: true });
@@ -2218,10 +2334,26 @@
         // Antenne active : faisceau pointé vers le point de mesure, puissance totale, sans perte de branchement
         const g = MIMO.gainsVers(aa.cfg, { azDeg: off, elDeg: MIMO.elevationDeg(d * 1000, solPoint + rc.hauteurM - groundOf(em) - heightOf(em)) }, aa.reglage);
         const pa = 10 * Math.log10(aa.puissanceW * 1000) + g.traficDbi - fsl - gaz - prof.diffractionLossDb + rc.gainDbi - rc.pertesDb;
-        return { pred: pa, dKm, perteDb: fsl + gaz + prof.diffractionLossDb };
+        return detailBlr(em, { pred: pa, dKm, perteDb: fsl + gaz + prof.diffractionLossDb, reliefManquant }, opts);
       }
       const pred = Math.min(num(bp.txPowerDbm, 30), band.txMax) - 0.5 + RP.sectorGainDbi(sectorDeg) - offLoss - fsl - gaz - prof.diffractionLossDb + rc.gainDbi - rc.pertesDb;
-      return { pred, dKm, perteDb: fsl + gaz + prof.diffractionLossDb + offLoss };
+      return detailBlr(em, { pred, dKm, perteDb: fsl + gaz + prof.diffractionLossDb + offLoss, reliefManquant }, opts);
+    }
+    /** Station BLR, option detail : SNR (bruit du canal) et capacité de la modulation la plus élevée que le SINR permet. */
+    function detailBlr(em, r, opts) {
+      const rcc = opts.recale ? recalageDe(em) : null;
+      if (rcc) {
+        r.recaleDb = MBV.Mesures.correction(rcc, r.dKm);
+        r.pred += r.recaleDb;
+        r.perteDb -= r.recaleDb;
+      }
+      if (!opts.detail) return r;
+      const band = RP.getBlrBand(em.props.band);
+      const ch = num(em.props.channelMHz, band.channels[0]);
+      const table = RP.thresholdTable(ch, band.nf, 'BLR');
+      r.snrDb = r.pred - RP.noiseFloorDbm(ch, band.nf, 'BLR');
+      r.debitMbps = (s) => table.reduce((m, t) => (s >= t.snr && t.capacityMbps > m ? t.capacityMbps : m), 0);
+      return r;
     }
     /** Comparaison d'un parcours au calcul (mémoire : réglages de l'émetteur, position, relief, points). */
     function comparaisonParcours(p) {
@@ -2238,6 +2370,304 @@
       if (predCache.size > 50) predCache.clear();
       predCache.set(p.id, { cle, r });
       return r;
+    }
+    /* --- Carte de couverture sur zone (couverture, étape 1) --- */
+    const COUVERTURE_POINTS_MAX = 40000; // points de la grille choisie automatiquement (pas arrondi au-dessus)
+    const COUVERTURE_PAS_MIN_M = 30;
+    const COUVERTURE_MARGE_KM = 10;
+    /**
+     * Récepteur par défaut d'une carte de couverture : smartphone à 1,5 m pour une cellule 4G / 5G (RSRP),
+     * CPE extérieur à 6 m pointé vers la station (gain de la bande) pour une station BLR (RSL).
+     */
+    function recepteurCouverture(em) {
+      if (em.type === 'blrBts') return { hauteurM: 6, gainDbi: RP.getBlrBand(em.props.band).cpeGainOutdoor, pertesDb: 0, nom: 'CPE extérieur à 6 m, pointé vers la station' };
+      return { hauteurM: 1.5, gainDbi: 0, pertesDb: 0, nom: 'smartphone à 1,5 m' };
+    }
+    /** Seuil de couverture d'un émetteur (dBm) : seuil du cœur mobile (RSRP) ou seuil de la modulation la plus robuste du canal (BLR). */
+    function seuilCouverture(em) {
+      if (em.type !== 'blrBts') return coreThreshold();
+      const band = RP.getBlrBand(em.props.band);
+      return RP.thresholdTable(num(em.props.channelMHz, band.channels[0]), band.nf, 'BLR')[0].thresholdDbm;
+    }
+    /**
+     * Canal d'un émetteur pour le brouillage de la carte de couverture : deux émetteurs se brouillent s'ils ont le même
+     * canal (réutilisation 1 : même technologie, même bande, même largeur ; aucun plan de fréquences entre stations).
+     */
+    function canalCouverture(em) {
+      const p = em.props;
+      if (em.type === 'blrBts') {
+        const band = RP.getBlrBand(p.band);
+        return `blr:${band.id}:${num(p.channelMHz, band.channels[0])}`;
+      }
+      const aa = antenneActive(em, undefined, null, { sansPannes: true });
+      if (aa) return `nr:${MIMO.bandeNrDe(aa.cfg).id}:${p.nrCanalMHz || ''}`;
+      return `lte:${p.cellBand || 'B20'}:${p.cellChannelMHz || ''}`;
+    }
+    /** Diamètre de la parabole équivalente à une antenne de gain G (rendement 0,55) : diagramme UIT-R F.699 du CPE. */
+    const diametreEquivalentM = (gDbi, fGHz) => (RP.wavelengthM(fGHz) / Math.PI) * Math.sqrt(Math.pow(10, gDbi / 10) / 0.55);
+    /** Azimut approché (degrés) de a vers b, sur une petite zone. */
+    const azimutApproche = (a, b) => (Math.atan2((b.lon - a.lon) * Math.cos(U.deg2rad((a.lat + b.lat) / 2)), b.lat - a.lat) * 180) / Math.PI;
+    /** Emprise par défaut : boîte des émetteurs, élargie de margeKm de chaque côté. */
+    function empriseCouverture(ems, margeKm) {
+      const gs = ems.map(geoOf);
+      const latC = gs.reduce((a, g) => a + g.lat, 0) / gs.length;
+      const dLat = margeKm / 111.32;
+      const dLon = margeKm / (111.32 * Math.cos(U.deg2rad(latC)));
+      return { sud: Math.min(...gs.map((g) => g.lat)) - dLat, nord: Math.max(...gs.map((g) => g.lat)) + dLat, ouest: Math.min(...gs.map((g) => g.lon)) - dLon, est: Math.max(...gs.map((g) => g.lon)) + dLon };
+    }
+    /**
+     * Prépare une carte de couverture, calculée ligne par ligne par avancer() (l'interface la calcule par tranches,
+     * sans figer la page). Une seule technologie par carte. o : { genre ('gnodeb' | 'blrBts'), emetteurs (ids ;
+     * défaut : tous ceux du genre ; genre du premier si o.genre manque), emprise { sud, nord,
+     * ouest, est } (degrés ; défaut : émetteurs + margeKm, 10 km, et terminaux du projet + 2 km), pasM (défaut : au plus pointsMax points, 40 000 au plus, 30 m au moins),
+     * recepteurs { id : { hauteurM, gainDbi, pertesDb } } (défaut : recepteurCouverture), seuils { id : dBm } }.
+     * Niveau prédit = predirePoint (réglages du projet tel que conçu : ni panne ni recette ; diffraction du relief des
+     * cellules si le projet l'ajoute ; relief réel si réglé), profil échantillonné au pas de la grille (30 m au moins).
+     * Rend { grille, avancer(nLignes) → true quand tout est calculé, resultat() } ; le résultat d'une grille complète
+     * donne aussi les terminaux du projet (terminauxCarte).
+     */
+    function preparerCouverture(o = {}) {
+      // Une technologie par carte (un CPE BLR et un smartphone ne se comparent pas) : o.genre, sinon celle du premier
+      // émetteur donné, sinon les cellules 4G / 5G s'il y en a, sinon les stations BLR
+      const tous = (o.emetteurs ? o.emetteurs.map((id) => nodeById(id)) : etat.topo.nodes).filter((n) => n && GENRES_EMETTEURS[n.type]);
+      const genre = o.genre || (o.emetteurs && tous.length ? tous[0].type : tous.some((n) => n.type === 'gnodeb') ? 'gnodeb' : 'blrBts');
+      const ems = tous.filter((n) => n.type === genre);
+      if (!ems.length) return null;
+      // Terminaux du projet de cette technologie (CPE BLR ; terminaux reliés à une cellule), avec leur station de rattachement
+      const idxEm = new Map(ems.map((em, k) => [em.id, k]));
+      const liste = [];
+      const vus = new Set();
+      for (const l of etat.topo.links) {
+        if (l.medium !== (genre === 'blrBts' ? 'blr' : 'cell')) continue;
+        const ka = idxEm.has(l.a) ? idxEm.get(l.a) : idxEm.has(l.b) ? idxEm.get(l.b) : -1;
+        if (ka < 0) continue;
+        const t = nodeById(l.a === ems[ka].id ? l.b : l.a);
+        if (!t || vus.has(t.id) || GENRES_EMETTEURS[t.type]) continue;
+        vus.add(t.id);
+        liste.push([t, ka]);
+      }
+      if (genre === 'blrBts') for (const t of etat.topo.nodes) if (t.type === 'blrCpe' && !vus.has(t.id)) liste.push([t, -1]);
+      // Emprise par défaut : émetteurs élargis de margeKm, et terminaux du projet élargis de 2 km
+      let E = o.emprise || empriseCouverture(ems, o.margeKm !== undefined ? o.margeKm : COUVERTURE_MARGE_KM);
+      if (!o.emprise && liste.length) {
+        const Et = empriseCouverture(liste.map(([t]) => t), 2);
+        E = { sud: Math.min(E.sud, Et.sud), nord: Math.max(E.nord, Et.nord), ouest: Math.min(E.ouest, Et.ouest), est: Math.max(E.est, Et.est) };
+      }
+      const latC = (E.sud + E.nord) / 2;
+      const hKm = (E.nord - E.sud) * 111.32;
+      const lKm = (E.est - E.ouest) * 111.32 * Math.cos(U.deg2rad(latC));
+      const pasM = o.pasM || Math.max(COUVERTURE_PAS_MIN_M, Math.ceil(Math.sqrt((hKm * lKm * 1e6) / Math.min(o.pointsMax || COUVERTURE_POINTS_MAX, COUVERTURE_POINTS_MAX)) / 10) * 10);
+      const ny = Math.max(1, Math.round((hKm * 1000) / pasM));
+      const nx = Math.max(1, Math.round((lKm * 1000) / pasM));
+      const dLat = (E.nord - E.sud) / ny;
+      const dLon = (E.est - E.ouest) / nx;
+      const nE = ems.length;
+      const rcs = ems.map((em) => Object.assign(recepteurCouverture(em), (o.recepteurs || {})[em.id] || {}));
+      const seuils = ems.map((em) => (o.seuils && Number.isFinite(o.seuils[em.id]) ? o.seuils[em.id] : seuilCouverture(em)));
+      const niveaux = new Float32Array(nx * ny * nE).fill(NaN);
+      // Serveur de chaque point : SNR, C/I (émetteurs du même canal, à pleine charge), SINR, débit
+      const N = nx * ny;
+      const snrs = new Float32Array(N).fill(NaN);
+      const cis = new Float32Array(N).fill(NaN);
+      const sinrs = new Float32Array(N).fill(NaN);
+      const debits = new Float32Array(N).fill(NaN);
+      const canaux = ems.map(canalCouverture);
+      const geos = ems.map(geoOf);
+      // CPE BLR pointé vers son serveur : les autres stations sont reçues hors de l'axe (diagramme F.699)
+      const fBlr = ems.map((em) => (em.type === 'blrBts' ? RP.getBlrBand(em.props.band).f : 0));
+      const dEq = ems.map((em, k) => (em.type === 'blrBts' && rcs[k].gainDbi > 0 ? diametreEquivalentM(rcs[k].gainDbi, fBlr[k]) : 0));
+      const pasProfilKm = Math.max(COUVERTURE_PAS_MIN_M, pasM / 2) / 1000;
+      const manquantes = new Set();
+      let ligne = 0;
+      const grille = { genre, grandeur: genre === 'gnodeb' ? 'rsrp' : 'rsl', emprise: E, nx, ny, pasM, dLat, dLon, emetteurs: ems.map((em, k) => ({ id: em.id, nom: em.name, genre: em.type, grandeur: em.type === 'gnodeb' ? 'rsrp' : 'rsl', seuilDbm: seuils[k], recepteur: rcs[k], lat: geos[k].lat, lon: geos[k].lon, recalage: recalageDe(em) ? Object.assign({}, recalageDe(em)) : null })) };
+      /**
+       * Un point (lat, lon) : niveau de chaque émetteur (NaN hors de portée du modèle), serveur kb (plus grande marge
+       * au-dessus de son seuil, −1 sinon), et pour le serveur : SNR, C/I (Infinity sans brouilleur), SINR, débit.
+       */
+      function calculerPoint(lat, lon) {
+        const niv = new Array(nE).fill(NaN);
+        let kb = -1;
+        let mb = -Infinity;
+        for (let k = 0; k < nE; k++) {
+          const p = predirePoint(ems[k], lat, lon, rcs[k], { pasProfilKm, recale: true });
+          if (!p) continue;
+          niv[k] = p.pred;
+          if (p.reliefManquant) manquantes.add(Array.isArray(p.reliefManquant) ? p.reliefManquant.join(', ') : 'au point');
+          if (p.pred >= seuils[k] && p.pred - seuils[k] > mb) {
+            mb = p.pred - seuils[k];
+            kb = k;
+          }
+        }
+        const r = { niv, kb, marge: kb < 0 ? NaN : mb, snr: NaN, ci: NaN, sinr: NaN, debit: NaN };
+        if (kb < 0) return r;
+        const d = predirePoint(ems[kb], lat, lon, rcs[kb], { pasProfilKm, detail: true, recale: true });
+        const pt = { lat, lon };
+        const azS = dEq[kb] ? azimutApproche(pt, geos[kb]) : 0;
+        const brouilleurs = [];
+        for (let k = 0; k < nE; k++) {
+          const v = niv[k];
+          if (k === kb || canaux[k] !== canaux[kb] || Number.isNaN(v)) continue;
+          brouilleurs.push(dEq[kb] ? v - rcs[k].gainDbi + RP.dishOffAxisGainDbi(dEq[kb], fBlr[kb], U.angleDiff(azimutApproche(pt, geos[k]), azS)) : v);
+        }
+        r.ci = brouilleurs.length ? d.pred - RP.sumDbm(brouilleurs) : Infinity;
+        r.snr = d.snrDb;
+        r.sinr = RP.combineSnrDb(d.snrDb, r.ci);
+        r.debit = d.debitMbps(r.sinr);
+        return r;
+      }
+      /** Calcule nLignes lignes de la grille (du nord vers le sud) ; true quand la grille est complète. */
+      function avancer(nLignes = ny) {
+        const fin = Math.min(ny, ligne + nLignes);
+        for (; ligne < fin; ligne++) {
+          const lat = E.nord - (ligne + 0.5) * dLat;
+          for (let i = 0; i < nx; i++) {
+            const j = ligne * nx + i;
+            const c = calculerPoint(lat, E.ouest + (i + 0.5) * dLon);
+            for (let k = 0; k < nE; k++) niveaux[j * nE + k] = c.niv[k];
+            snrs[j] = c.snr;
+            cis[j] = c.ci;
+            sinrs[j] = c.sinr;
+            debits[j] = c.debit;
+          }
+        }
+        return ligne >= ny;
+      }
+      /**
+       * Terminaux du projet de la technologie de la carte (CPE BLR ; terminaux reliés à une cellule) évalués à leur
+       * position exacte avec le récepteur de la carte : rattachement (station du projet), meilleur serveur, niveau,
+       * marge, C/I, débit, couvert. Calculés une fois la grille complète (mémoire).
+       */
+      /**
+       * Mesures en roulant des émetteurs de la carte, comparées au modèle de la carte (recalé si le projet l'utilise) :
+       * { nom, emetteur, grandeur, n, ecartMoyenDb, rmsDb, ecartBrutDb, recale, verdict } (écart = mesure − modèle,
+       * récepteur du parcours ; points à moins de 50 m exclus). Calculées une fois la grille complète (mémoire).
+       */
+      let mesures = null;
+      function mesuresCarte() {
+        if (mesures) return mesures;
+        const MS = MBV.Mesures;
+        mesures = [];
+        if (!MS) return mesures;
+        for (const p of (etat.topo.mesures && etat.topo.mesures.parcours) || []) {
+          const k = idxEm.get(p.emetteur);
+          if (k === undefined) continue;
+          const c = comparaisonParcours(p);
+          const ok = c ? c.lignes.filter((l) => !l.exclu) : [];
+          if (!ok.length) continue;
+          const rcc = recalageDe(ems[k]);
+          const e = ok.map((l) => l.ecart - (rcc ? MS.correction(rcc, l.dKm) : 0));
+          const moy = e.reduce((a, x) => a + x, 0) / e.length;
+          const rms = Math.sqrt(e.reduce((a, x) => a + x * x, 0) / e.length);
+          mesures.push({ nom: p.nom, emetteur: ems[k].name, grandeur: p.grandeur, n: e.length, ecartMoyenDb: moy, rmsDb: rms, ecartBrutDb: c.stats.moyenne, recale: !!rcc, verdict: Math.abs(moy) <= MS.TOLERANCE_DB ? 'conforme' : moy > 0 ? 'pessimiste' : 'optimiste' });
+        }
+        return mesures;
+      }
+      let terminaux = null;
+      function terminauxCarte() {
+        if (terminaux) return terminaux;
+        terminaux = liste.map(([t, ka]) => {
+          const g = geoOf(t);
+          const c = calculerPoint(g.lat, g.lon);
+          return { id: t.id, nom: t.name, type: t.type, lat: g.lat, lon: g.lon, rattachement: ka >= 0 ? ems[ka].name : '', serveur: c.kb >= 0 ? ems[c.kb].name : '', niveauDbm: c.kb >= 0 ? c.niv[c.kb] : Math.max(...c.niv.filter((v) => !Number.isNaN(v)), -Infinity), margeDb: c.marge, ciDb: c.ci, sinrDb: c.sinr, debitMbps: c.debit, couvert: c.kb >= 0, autreServeur: c.kb >= 0 && ka >= 0 && c.kb !== ka };
+        });
+        return terminaux;
+      }
+      /**
+       * Résultat (grille complète ou partielle) : niveaux par émetteur, meilleur serveur (niveau le plus haut au-dessus
+       * de son seuil, sinon −1), marge du meilleur, nombre de serveurs au-dessus du seuil (recouvrement), statistiques.
+       */
+      function resultat() {
+        const N = nx * ny;
+        const meilleur = new Float32Array(N).fill(NaN);
+        const serveur = new Int16Array(N).fill(-1);
+        const marge = new Float32Array(N).fill(NaN);
+        const nServeurs = new Uint8Array(N);
+        const couverts = new Array(nE).fill(0);
+        let calcules = 0;
+        let couvertsTot = 0;
+        let recouvrement = 0;
+        for (let j = 0; j < N; j++) {
+          let best = -Infinity;
+          let kb = -1;
+          let n = 0;
+          let vu = false;
+          for (let k = 0; k < nE; k++) {
+            const v = niveaux[j * nE + k];
+            if (Number.isNaN(v)) continue;
+            vu = true;
+            if (v > best) best = v;
+            if (v >= seuils[k]) {
+              n++;
+              couverts[k]++;
+              if (kb < 0 || v - seuils[k] > marge[j]) {
+                kb = k;
+                marge[j] = v - seuils[k];
+              }
+            }
+          }
+          if (!vu) continue;
+          calcules++;
+          meilleur[j] = best;
+          serveur[j] = kb;
+          nServeurs[j] = n;
+          if (n) couvertsTot++;
+          if (n > 1) recouvrement++;
+        }
+        // Surface d'une maille (km²), au centre de sa ligne
+        const surface = (j) => (dLat * 111.32) * (dLon * 111.32 * Math.cos(U.deg2rad(E.nord - (Math.floor(j / nx) + 0.5) * dLat)));
+        let sCalc = 0;
+        let sCouv = 0;
+        const sEm = new Array(nE).fill(0);
+        for (let j = 0; j < N; j++) {
+          if (Number.isNaN(meilleur[j])) continue;
+          const s = surface(j);
+          sCalc += s;
+          if (nServeurs[j]) sCouv += s;
+          if (serveur[j] >= 0) sEm[serveur[j]] += s;
+        }
+        // Débit : moyenne sur les points servis, part des points servis sans débit (brouillage trop fort)
+        let nDeb = 0;
+        let sDeb = 0;
+        let maxDeb = 0;
+        let sansDebit = 0;
+        let brouilles = 0;
+        for (let j = 0; j < N; j++) {
+          if (Number.isNaN(debits[j])) continue;
+          nDeb++;
+          sDeb += debits[j];
+          if (debits[j] > maxDeb) maxDeb = debits[j];
+          if (!(debits[j] > 0)) sansDebit++;
+          if (cis[j] < 10) brouilles++;
+        }
+        const avertissements = [];
+        if (manquantes.size) avertissements.push(`Relief réel indisponible sur une partie de la zone (${[...manquantes].slice(0, 6).join(' ; ')}) : relief dessiné à ces points. Importez les tuiles (réglages du projet → Gérer les altitudes…).`);
+        return {
+          grille,
+          complete: ligne >= ny,
+          lignes: ligne,
+          niveaux,
+          meilleur,
+          serveur,
+          marge,
+          nServeurs,
+          snr: snrs,
+          ci: cis,
+          sinr: sinrs,
+          debit: debits,
+          stats: { debitMoyenMbps: nDeb ? sDeb / nDeb : 0, debitMaxMbps: maxDeb, servisSansDebit: sansDebit, ciSous10: brouilles, points: calcules, couverts: couvertsTot, recouvrement, surfaceKm2: sCalc, surfaceCouverteKm2: sCouv, partCouverte: sCalc ? sCouv / sCalc : 0, emetteurs: grille.emetteurs.map((e, k) => ({ id: e.id, nom: e.nom, points: couverts[k], surfaceServieKm2: sEm[k] })) },
+          avertissements,
+          terminaux: ligne >= ny ? terminauxCarte() : [],
+          mesures: ligne >= ny ? mesuresCarte() : [],
+        };
+      }
+      return { grille, avancer, resultat };
+    }
+    /** Carte de couverture calculée d'un coup (Node, essais) : voir preparerCouverture. null sans émetteur. */
+    function couverture(o = {}) {
+      const c = preparerCouverture(o);
+      if (!c) return null;
+      c.avancer();
+      return c.resultat();
     }
     /** Recalage retenu de l'émetteur si le projet utilise le modèle recalé (settings.modeleRecale), sinon null. */
     function recalageDe(em) {
@@ -2425,7 +2855,7 @@
       return '';
     }
 
-    return { antenneActive, celluleDe, azimutPanneau, expositionDe, faisceauxActifs, worst, rain, climate, interferenceOn, angDiff, HALF_TXT, oppHalf, resolveHalves, endName, interferenceAt, failed, PN, hw, deadHw, cableCut, isDead, faultOf, isHidden, revealedIssue, ifCablesOf, endDead, hiddenPointDb, downState, lowerMod, fhEnd, computeFh, computeBlr, recetteCfg, recetteOn, hash32, recU, recetteDelta, recetteVsat, linkName, vsatChain, satGeometryFor, computeSatellite, constellationOf, satHist, trackServing, clockTxt, isD2dTerm, d2dProfileOf, d2dDefaultSats, d2dConstellation, d2dMoving, d2dTermParams, ntnChip, reachUp, coreFrom, d2dCut, dirCap, computeFeeders, d2dSatGeometry, d2dBudget, computeD2d, coreThreshold, rateTxt, fhRadioEnd, fhLinkOfNode, faultCtx, healthSignature, worse, tirerPannes, recetteRows, recetteVerdict, recetteTol, bondsMesurables, calculReleve, comparaisonMesures, emetteursMesurables, predirePoint, comparaisonParcours, recalageDe, recalagesEmetteur, journalCalc, comparaisonJournal, computeWired, computeAll, logLinkChanges, modOf, profilRapide, donneesKml };
+    return { antenneActive, celluleDe, azimutPanneau, expositionDe, faisceauxActifs, worst, rain, climate, interferenceOn, angDiff, HALF_TXT, oppHalf, resolveHalves, endName, interferenceAt, failed, PN, hw, deadHw, cableCut, isDead, faultOf, isHidden, revealedIssue, ifCablesOf, endDead, hiddenPointDb, downState, lowerMod, fhEnd, computeFh, computeBlr, recetteCfg, recetteOn, hash32, recU, recetteDelta, recetteVsat, linkName, vsatChain, satGeometryFor, computeSatellite, constellationOf, satHist, trackServing, clockTxt, isD2dTerm, d2dProfileOf, d2dDefaultSats, d2dConstellation, d2dMoving, d2dTermParams, ntnChip, reachUp, coreFrom, d2dCut, dirCap, computeFeeders, d2dSatGeometry, d2dBudget, computeD2d, coreThreshold, rateTxt, fhRadioEnd, fhLinkOfNode, faultCtx, healthSignature, worse, tirerPannes, recetteRows, recetteVerdict, recetteTol, bondsMesurables, calculReleve, comparaisonMesures, emetteursMesurables, predirePoint, comparaisonParcours, recepteurCouverture, seuilCouverture, preparerCouverture, couverture, recalageDe, recalagesEmetteur, journalCalc, comparaisonJournal, computeWired, computeAll, logLinkChanges, modOf, profilRapide, donneesKml };
   }
 
   /** État minimal d'un projet, pour un calcul sans interface. */
@@ -2469,6 +2899,48 @@
   }
 
   /**
+   * Carte de couverture d'un projet complet, sans interface (le projet reçu n'est pas modifié), sur le réseau tel
+   * que conçu (pannes réparées, coupures et dépointages retirés, ciel clair). o : options de preparerCouverture
+   * (genre, emetteurs, emprise, margeKm, pasM, recepteurs, seuils). Rend le résultat de couverture, ou null sans
+   * émetteur du genre demandé ; avertissements de la lecture du fichier ajoutés.
+   */
+  function couvertureProjet(projet, o = {}) {
+    const c = preparerCouvertureProjet(projet, o);
+    if (!c) return null;
+    c.avancer();
+    return c.resultat();
+  }
+  /**
+   * Même carte calculée par tranches (dossier technique : la page reste utilisable) : { grille, avancer(nLignes),
+   * resultat() } sur le réseau tel que conçu, null sans émetteur du genre demandé.
+   */
+  function preparerCouvertureProjet(projet, o = {}) {
+    const { topo, avertissements } = MBV.Projet.lire(telQueConcu(projet));
+    const etat = nouvelEtat(topo, {});
+    const mod = MBV.Projet.modele(etat);
+    const mot = creer(etat, mod);
+    const c = mot.preparerCouverture(o);
+    if (!c) return null;
+    const indexe = (f) => (...a) => {
+      mod.indexer();
+      try {
+        return f(...a);
+      } finally {
+        mod.desindexer();
+      }
+    };
+    return {
+      grille: c.grille,
+      avancer: indexe(c.avancer),
+      resultat: indexe(() => {
+        const r = c.resultat();
+        r.avertissements = avertissements.concat(r.avertissements);
+        return r;
+      }),
+    };
+  }
+
+  /**
    * Export Google Earth d'un projet complet, sans interface (le projet reçu n'est pas modifié).
    * opts : telQueConcu (pannes réparées, coupures et dépointages retirés, ciel clair), pluieMmH, t,
    * fresnel (éléments 3D, par défaut), etiquettes (noms des sites, par défaut), date.
@@ -2479,11 +2951,47 @@
     const { topo } = MBV.Projet.lire(j);
     if (Number.isFinite(opts.pluieMmH) && !opts.telQueConcu) topo.settings.rainMmH = opts.pluieMmH;
     const etat = nouvelEtat(topo, opts);
-    const mot = creer(etat, MBV.Projet.modele(etat));
+    const mod = MBV.Projet.modele(etat);
+    const mot = creer(etat, mod);
     mot.computeAll();
     const donnees = Object.assign(mot.donneesKml({ fresnel: opts.fresnel }), { etiquettes: opts.etiquettes !== false, date: opts.date || '' });
     if (opts.telQueConcu) donnees.description = 'Réseau tel que conçu (sans panne, coupure ni dépointage, ciel clair).';
-    return { donnees, texte: MBV.Kml.ecrire(donnees) };
+    // Cartes de couverture (opts.couverture : { genres, pasM, pointsMax, mode, hors, opacite }) : images jointes au KMZ
+    const fichiers = [];
+    if (opts.couverture) {
+      const c = opts.couverture;
+      donnees.couvertures = [];
+      mod.indexer();
+      try {
+        for (const genre of c.genres || ['gnodeb', 'blrBts']) {
+          const r = mot.couverture({ genre, pasM: c.pasM, pointsMax: c.pointsMax });
+          if (!r) continue;
+          const k = couvertureVersKml(r, Object.assign({}, c, { indice: fichiers.length + 1 }));
+          donnees.couvertures.push(k.donnee);
+          fichiers.push(k.fichier);
+          for (const a of r.avertissements) donnees.avertissements.push('Couverture : ' + a);
+        }
+      } finally {
+        mod.desindexer();
+      }
+    }
+    return { donnees, texte: MBV.Kml.ecrire(donnees), fichiers };
+  }
+  /**
+   * Carte de couverture → élément de Google Earth (GroundOverlay) et image du KMZ. o : { mode (défaut 'niveau'), hors,
+   * opacite (défaut 0,6), indice }. Rend { donnee (pour Kml.ecrire, couvertures), fichier { nom, octets } }.
+   */
+  function couvertureVersKml(r, o = {}) {
+    const CA = MBV.Carte;
+    const mode = o.mode || 'niveau';
+    const im = CA.couverturePng({ resultat: r, mode, hors: o.hors });
+    const G = r.grille;
+    const leg = CA.legendeCouverture(G, mode, r);
+    const st = r.stats;
+    const techno = G.genre === 'blrBts' ? 'stations BLR' : 'cellules 4G / 5G';
+    const nom = `couverture-${o.indice || 1}-${G.genre === 'blrBts' ? 'blr' : 'cellules'}.png`;
+    const description = `<b>${MBV.Kml.echapper(leg.titre)}</b> (${techno}, ${MBV.Kml.echapper(CA.MODES_COUVERTURE[mode] || mode)})<br>${leg.lignes.map((l) => `<span style="background:${l.couleur};display:inline-block;width:12px;height:12px"></span> ${MBV.Kml.echapper(l.texte)}`).join('<br>')}<br>Pas de la grille ${G.pasM} m · ${fmt(st.partCouverte * 100, 1)} % de la zone couverte · ${G.emetteurs.length} émetteur(s) : ${G.emetteurs.map((e) => MBV.Kml.echapper(e.nom)).join(', ')} · récepteur : ${MBV.Kml.echapper(G.emetteurs[0].recepteur.nom)} · sans pluie${G.emetteurs.some((e) => e.recalage) ? ' · modèle recalé sur les mesures de terrain' : ''}.`;
+    return { donnee: { nom: `Couverture des ${techno} — ${CA.MODES_COUVERTURE[mode] || mode}`, fichier: nom, emprise: im.emprise, opacite: Number.isFinite(o.opacite) ? o.opacite : 0.6, description }, fichier: { nom, octets: im.octets } };
   }
 
   /* ------------------------------------------------------------------
@@ -2693,5 +3201,5 @@
     return out;
   }
 
-  MBV.Moteur = { TOLERANCE_VERIF, comparerResultats, verifierProjet, chercherEmpreinte, VERSION, METHODES, METHODES_UIT, methodes, rhoP836, C_KM_MS, STATUS_RANK, RECETTE_TOL, RECETTE_ECART_MAX, D2D_MEDIA, creer, nouvelEtat, calculer, exporterKml, telQueConcu, normaliser, resultatsRevision, figerRevision, etatRevisions, empreinteProjet, verdictRecette: recetteVerdict };
+  MBV.Moteur = { TOLERANCE_VERIF, comparerResultats, verifierProjet, chercherEmpreinte, VERSION, METHODES, METHODES_UIT, methodes, rhoP836, C_KM_MS, STATUS_RANK, RECETTE_TOL, RECETTE_ECART_MAX, D2D_MEDIA, creer, nouvelEtat, calculer, exporterKml, couvertureVersKml, couvertureProjet, preparerCouvertureProjet, telQueConcu, normaliser, resultatsRevision, figerRevision, etatRevisions, empreinteProjet, verdictRecette: recetteVerdict };
 })(typeof window !== 'undefined' ? window : globalThis);
